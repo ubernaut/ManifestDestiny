@@ -132,11 +132,24 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7170.0 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability` 8.5 s, `fullGameFlow` 38.4 s picking live GPU mote `#7267` `Draco-553 K8V` + direct Cosmic Web halo click, `multiplayerTwoTabs` 5.8 s with live comms; 0 console/page errors; `05`, `06`, `08` screenshots audited visually).
 
-### Next (Milestone 10 candidates)
+### Milestone 10 (Live GH Pages Deploy #9)
 
-- Live headless Chromium smoke test against `https://ubernaut.github.io/ManifestDestiny/` verifying zero runtime/WebGPU errors directly on GitHub Pages.
-- Add **procedural planetary cloud layer / specular glint** on ocean/terrestrial worlds (`SPHERE_WGSL`) and subtle **volumetric lens corona flare** on stars at AU scale.
-- Add **active quest / onboarding checklist** pill for first-time players (Big Bang → Pick Mote → Coalesce → Inspect World → Deploy Probe → Harvest → Build Upgrade → Replicate!).
-- Add **README.md** documenting live URL, controls, 40-OOM ULG2 architecture, PeerCompute multiplayer, and build/test commands.
+- **Left-Panel Flex Compression Fix:** Added `.side-panel > * { flex-shrink: 0; }` in `src/styles/app.css` and set `targetList.style.maxHeight = '145px'` in `src/ui/hudController.js` so `REMOTE PEERS`, `NAVIGATION TARGETS`, action buttons, and `Mesh Comms & Ping` never squash vertically inside `PROBE_PLAY`.
+- **Clouds, Ocean Sun-Glint & Stellar Corona Glow:** Added procedural drifting FBM clouds and tight solar ocean specular glint (`specTight`) on cooled habitable/ocean worlds in `SPHERE_WGSL` (`src/render/unified40OomRenderer.js`), plus additive warm stellar corona glow around resolved stars (`pxR >= 5.0`) in `src/ui/reticleOverlay.js`.
+- **Explorer Mission Tracker:** Created pure `src/core/missionTracker.js` (8 monotonic stages from `genesis_16gyr` to `replicate_probe`) + `tests/unit/missionTracker.test.mjs`, wired monotonically into `src/main.js` (`window.__manifestDestiny.getState().mission`), and rendered a sleek bottom `[X/8]` pill + toggleable popover inside `src/ui/hudController.js` (responsive on both `1280×720` and `390×844`).
+- **README & Live Production Smoke Test:** Authored `README.md` covering live GH Pages link, architecture, controls, and commands. Added `scripts/smoke-live-pages.mjs` and `"smoke:live"` in `package.json` to run headless Vulkan WebGPU Chromium directly against `https://ubernaut.github.io/ManifestDestiny/`.
+
+### Verification (Milestone 10)
+
+- `npm test`: **37/37 passing** (including 4 new `missionTracker.test.mjs` cases).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7174.1 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.1 s, `fullGameFlow` 39.1 s picking live GPU mote `#7267` `Draco-553 K8V`, `multiplayerTwoTabs` 6.8 s; 0 console/page errors; `04`, `06`, `11`, `12` screenshots audited visually — zero panel squashing, clean mission pill on desktop & mobile).
+
+### Next (Milestone 11 candidates)
+
+- Live `planetaryStructureGpu` radial pressure/temperature curve overlay inside `interiorCanvas.js` & multi-layer crust/mantle/core hover tooltips.
+- Procedural nonspherical jagged rock geometry for close-up asteroid belt mining.
+- Multi-star binary/trinary orbit dual illumination.
+- Interstellar colony expansion arcs across the 8,192-star spiral galaxy.
 
 

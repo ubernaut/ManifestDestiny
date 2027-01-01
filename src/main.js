@@ -45,6 +45,7 @@ import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } fro
 import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
 import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
+import { evaluateMissionProgress } from './core/missionTracker.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -195,12 +196,31 @@ async function boot() {
   let selectedWorkshopGizmoPos = null;
   let autoReturnPending = false;
   let currentWeights = computeScaleBlendWeights(24.6);
+  const missionFlags = {
+    reached16Gyr: false,
+    hasPickedStar: false,
+    hasInspectedBody: false,
+    hasDeployedProbe: false,
+    fabricatedCount: 0,
+    peakHarvestedKg: 0
+  };
+  let hydrated = false;
+
+  function computeMissionState() {
+    missionFlags.peakHarvestedKg = Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg());
+    return evaluateMissionProgress({
+      ...missionFlags,
+      hasSystem: Boolean(systemSim),
+      childProbeCount: childFleet.listProbes().length
+    });
+  }
 
   const workshopBridge = createWorkshopCoreBridge({
     device,
     inventory,
     initialAssembly: createStarterVnProbeAssembly(),
     onAssemblyChanged: () => {
+      if (hydrated) missionFlags.fabricatedCount += 1;
       audio.playBuildSuccess();
       persistProgressNow();
       workshopUi?.render();
@@ -269,6 +289,7 @@ async function boot() {
       }
     }
   }
+  hydrated = true;
 
   const workshopUi = createWorkshopUiController({
     bridge: workshopBridge,
@@ -303,6 +324,7 @@ async function boot() {
     if (!systemSim) return;
     const body = systemSim.getBodyById(bodyId);
     if (!body) return;
+    if (!body.isStar) missionFlags.hasInspectedBody = true;
     const sysId = systemSim.getSystemSummary()?.systemId || '';
     planetInspector.inspectBody(body, {
       systemId: sysId,
@@ -322,6 +344,7 @@ async function boot() {
 
   function selectStarMote(starSys, { announce = false } = {}) {
     if (!starSys) return;
+    if (announce) missionFlags.hasPickedStar = true;
     lastPickedMote = {
       index: starSys.bodyIndex,
       id: starSys.id,
@@ -338,6 +361,7 @@ async function boot() {
   }
 
   function enterGalaxySelect(preferredGalaxyId = null) {
+    missionFlags.reached16Gyr = true;
     disposeResidualNebula();
     if (nebularSim) { nebularSim.dispose(); nebularSim = null; }
     if (systemSim) { systemSim.dispose(); systemSim = null; }
@@ -420,6 +444,7 @@ async function boot() {
     if (!galaxySim) return;
     const star = galaxySim.getStarById(starId) || galaxySim.getStarSystems()[0];
     if (!star) return;
+    missionFlags.hasPickedStar = true;
     disposeResidualNebula();
     if (nebularSim) nebularSim.dispose();
     if (systemSim) { systemSim.dispose(); systemSim = null; }
@@ -517,6 +542,7 @@ async function boot() {
     if (!systemSim) return;
     const body = systemSim.getBodyById(bodyId) || systemSim.getBodies().find((b) => !b.isStar);
     if (!body) return;
+    missionFlags.hasDeployedProbe = true;
     const startPos = buildProbeStandOffPosM(body);
     probeState = createProbeState({
       posM: startPos,
@@ -805,6 +831,7 @@ async function boot() {
       probeState,
       capabilities: workshopBridge.getCapabilities(),
       inventorySnap: inventory.snapshot(),
+      mission: computeMissionState(),
       forceRebuild
     };
   }
@@ -1054,7 +1081,8 @@ async function boot() {
       workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
       workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
       capabilities: workshopBridge.getCapabilities(),
-      net: net.getSnapshot()
+      net: net.getSnapshot(),
+      mission: computeMissionState()
     }),
     getCameraState: () => {
       const s = continuousCam.getSnapshot();

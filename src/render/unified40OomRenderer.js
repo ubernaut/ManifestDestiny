@@ -459,16 +459,26 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     }
   }
 
+  var cloudAlpha = 0.0;
+  if (kind != 0u && kind != 2u && inst.extra.w > 0.5 && cool > 0.65) {
+    let cWarp = fbm(n * 3.4 + vec3<f32>(t * 0.025, seed * 1.9, -t * 0.018));
+    let cVal = fbm(n * 6.8 + vec3<f32>(cWarp * 1.35 + t * 0.032, seed * 0.7, -t * 0.022));
+    cloudAlpha = smoothstep(0.50, 0.74, cVal) * 0.68 * smoothstep(0.65, 0.92, cool);
+    albedo = mix(albedo, vec3<f32>(0.94, 0.96, 1.0), cloudAlpha);
+    specAmt = specAmt * (1.0 - cloudAlpha * 0.85);
+  }
+
   let ndl = max(0.0, dot(n, lDir));
   let hVec = normalize(lDir + vDir);
   let spec = pow(max(0.0, dot(n, hVec)), 28.0) * specAmt * ndl;
+  let specTight = pow(max(0.0, dot(n, hVec)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl;
   // Soft sunlit Rayleigh atmospheric scattering (zero bright cyan hard ring at horizon!)
   let ndv = clamp(dot(n, vDir), 0.0, 1.0);
   let dayMask = smoothstep(-0.18, 0.45, dot(n, lDir));
   let rayleigh = pow(1.0 - ndv, 3.6) * (0.28 + 0.72 * ndv) * 2.1;
   let rimCol = mix(inst.c0Kind.rgb, vec3<f32>(0.42, 0.74, 1.0), 0.65) * rayleigh * atm * dayMask * 0.92;
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
-  let lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
+  let lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec + specTight) + rimCol + lavaCol;
   return vec4<f32>(acesFilmic(lit * 1.12), 1.0);
 }
 `;

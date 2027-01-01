@@ -176,6 +176,10 @@ html, body {
   overflow-y: auto;
 }
 
+.side-panel > * {
+  flex-shrink: 0;
+}
+
 .side-panel.wide {
   width: 340px;
 }
@@ -431,6 +435,72 @@ html, body {
   cursor: not-allowed;
 }
 
+.mission-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mission-pill {
+  appearance: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.mission-pill:hover {
+  border-color: var(--border-bright);
+  background: rgba(24, 38, 68, 0.88);
+}
+
+.mission-pill .mission-badge {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.mission-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  background: var(--panel-strong);
+  border: 1px solid var(--border-bright);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 15;
+}
+
+.mission-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.mission-row.done {
+  color: var(--good);
+}
+
+.mission-row.active {
+  color: #e9f8ff;
+  font-weight: 600;
+}
+
 .control-hint {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -603,6 +673,13 @@ html, body {
     width: 100%;
     overflow-x: auto;
     justify-content: space-between;
+  }
+  .mission-pill {
+    font-size: 9.5px;
+    padding: 3px 7px;
+  }
+  .mission-popover {
+    width: min(260px, 90vw);
   }
   .control-hint {
     display: none;

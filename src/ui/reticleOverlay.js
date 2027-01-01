@@ -241,6 +241,24 @@ export function createReticleOverlay(canvasEl) {
         const rgb = Array.isArray(b.color) ? b.color : [0.78, 0.86, 1.0];
 
         if (b.isStar) {
+          if (pxR >= 5.0) {
+            const outerR = Math.min(widthCss * 0.45, Math.max(pxR * 2.4, pxR + 28));
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.30 * markerAlpha;
+            const cGrad = ctx.createRadialGradient(pt.x, pt.y, pxR * 0.78, pt.x, pt.y, outerR);
+            const r8 = Math.round(rgb[0] * 255);
+            const g8 = Math.round(rgb[1] * 255);
+            const b8 = Math.round(rgb[2] * 255);
+            cGrad.addColorStop(0, `rgba(${r8},${g8},${b8},0.85)`);
+            cGrad.addColorStop(0.38, `rgba(${r8},${g8},${b8},0.28)`);
+            cGrad.addColorStop(1, `rgba(${r8},${g8},${b8},0)`);
+            ctx.fillStyle = cGrad;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, outerR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
           // Star diffraction glint dissolves smoothly once true-scale photosphere exceeds ~14 px
           const glintFade = 1.0 - smoothstep(6.0, 16.0, pxR);
           if (glintFade > 0.03) {

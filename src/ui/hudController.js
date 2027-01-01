@@ -186,11 +186,24 @@ export function createHudController({
     ladderBtns[st.id] = b;
     scaleLadder.append(b);
   }
+  const missionWrap = el('div', 'mission-wrap hud-interactive');
+  const missionBtn = el('button', 'mission-pill');
+  missionBtn.type = 'button';
+  missionBtn.dataset.testid = 'mission-pill';
+  const missionBadge = el('span', 'mission-badge', '0/8');
+  const missionText = el('span', '', 'Reach 16.0 Gyr Universe');
+  missionBtn.append(missionBadge, missionText);
+  const missionPopover = el('div', 'mission-popover hidden');
+  missionPopover.dataset.testid = 'mission-popover';
+  missionBtn.addEventListener('click', () => {
+    missionPopover.classList.toggle('hidden');
+  });
+  missionWrap.append(missionBtn, missionPopover);
   const hint = el('div', 'control-hint', 'Drag: Orbit · Wheel: Zoom · Click: Select Body');
   hint.id = 'md-control-hint';
   const toastEl = el('div', 'toast hidden', '');
   toastEl.id = 'md-toast';
-  bottom.append(scaleLadder, hint, toastEl);
+  bottom.append(scaleLadder, missionWrap, hint, toastEl);
 
   // Mobile Touch Flight Pad (shown only in PROBE_PLAY on <=900px viewports)
   const touchPad = el('div', 'touch-pad hud-interactive hidden');
@@ -271,6 +284,7 @@ export function createHudController({
 
   let lastRenderedPhase = null;
   let lastSelectionKey = '';
+  let lastMissionSig = '';
   let lastSysSpeed = 1;
 
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem }) {
@@ -547,7 +561,7 @@ export function createHudController({
 
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
-    targetList.style.maxHeight = '195px';
+    targetList.style.maxHeight = '145px';
     for (const b of bodies) {
       if (b.isStar) continue;
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
@@ -643,6 +657,25 @@ export function createHudController({
     for (const [id, btn] of Object.entries(ladderBtns)) {
       btn.classList.toggle('active', id === activeStop);
       btn.disabled = id === 'probe' ? !canProbe : (id === 'planet' || id === 'system' ? !canSys : !canGal);
+    }
+
+    if (ctx.mission) {
+      const m = ctx.mission;
+      const mSig = `${m.completedCount}|${m.totalCount}|${m.currentStep?.id || 'done'}`;
+      if (mSig !== lastMissionSig) {
+        lastMissionSig = mSig;
+        missionBadge.textContent = `${m.completedCount}/${m.totalCount}`;
+        missionText.textContent = m.allComplete ? 'All Objectives Complete' : (m.currentStep?.title || '');
+        missionPopover.replaceChildren();
+        missionPopover.append(el('div', 'item-top', `Explorer Objectives (${m.completedCount}/${m.totalCount})`));
+        for (const step of m.steps || []) {
+          const marker = step.done ? '✓' : (step.active ? '▸' : '○');
+          const row = el('div', `mission-row${step.done ? ' done' : (step.active ? ' active' : '')}`);
+          row.title = step.hint || '';
+          row.append(el('span', '', marker), el('span', '', step.title));
+          missionPopover.append(row);
+        }
+      }
     }
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
