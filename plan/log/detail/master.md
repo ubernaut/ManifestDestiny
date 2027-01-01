@@ -372,6 +372,17 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **74/74 passing**; `npm run build:pages` OK (`docs/` verified, `1.31s`, `7562.7 KiB`, `index` `288.68 kB`); `npm run test:e2e` **3/3 passing** (`2.0m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`**, **`06-probe-4m-true-scale.png`**, and **`15c-field-workshop-on-surface.png`**.
 - **Next (Milestone 28 candidates):** Investigate floating/horizon boulder height offset spotted on **`15d-atmospheric-surface-landing.png`** (likely ULG2 `boulderVertBuf` Y placement vs curved planet horizon droop at `Alt: 31.6 m`); carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance check on terrain; tone-mapped `SURFACE_SKY_WGSL` contrast refinement under ultra-high pressure (`60+ atm`) greenhouse skies.
 
+### Milestone 28 — ACES-Matched Atmospheric Horizon Blending & Live Surface `TWR` Telemetry (Deploy #27)
+
+- **Seamless ACES-matched atmospheric horizon (`src/render/unified40OomRenderer.js`):**
+  - Added `skyAces` (identical curve to `surfAces`) to `SURFACE_SKY_WGSL`, refined `horizBand` (`0.22 → 0.16`), and deepened distance haze (`0.00055 → 0.00072`, `max 0.96` opacity on thick atmospheres) so high-pressure greenhouse horizons blend seamlessly without clipping to lemon-yellow while preserving bright crisp vacuum stars.
+- **Live surface `TWR` telemetry (`src/main.js`, `src/ui/hudController.js`, `tests/unit/orbitalTelemetry.test.mjs`, `tests/e2e/cycleStability.e2e.mjs`):**
+  - Used actual surface `gravityMS2` for `propulsionBudget.twr` inside `PLANET_SURFACE` (`buildHudContext` & `getState()`).
+  - Streamed live `TWR` in-place onto `#md-surf-live-grav` (`zero` extra rows): **`Draco-553 b (Greenhouse)`** shows **`g = 19.19 m/s² · T = 802 K · TWR 4.1×`** vs **`Norma-367 b-I` (Moon)** **`g = 2.22 m/s² · T = 178 K · TWR 30.2×`**.
+  - Added unit test confirming inverse `twr` scaling with gravity and total mass, and bumped `15d-atmospheric-surface-landing.png` wait (`600 → 1400 ms`).
+- **Verification:** `npm test` **75/75 passing**; `npm run build:pages` OK (`docs/` verified, `1.26s`, `7563.5 KiB`, `index` `289.50 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (seamless Venera-13 golden-ochre horizon!), **`15-planet-surface-landed.png`** (crisp vacuum stars + banded `Norma-367 b` storm spot + `TWR 30.2×`!), and **`09-workshop-built.png`**.
+- **Next (Milestone 29 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; ocean-world (`liquid sea`) surface landing screenshot audit (verify specular rolling water horizon with `SURFACE_SKY_WGSL`); minor `Workshop` panel top-scroll summary verification (`Power` + `Δv / I_sp`).
+
 
 
 

@@ -768,7 +768,7 @@ export function createHudController({
     rightPanel.append(wsBtn);
   }
 
-  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], rebuildLeft = true, rebuildRight = true }) {
+  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, rebuildLeft = true, rebuildRight = true }) {
     if (rebuildLeft) {
       leftPanel.replaceChildren();
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
@@ -781,10 +781,15 @@ export function createHudController({
       const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
       const surfStatusLine = el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`);
       surfStatusLine.id = 'md-surf-live-status';
+      const twrStr = (propulsionBudget?.twr != null && Number.isFinite(propulsionBudget.twr))
+        ? ` · TWR ${propulsionBudget.twr.toFixed(1)}×`
+        : '';
+      const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
+      surfGravLine.id = 'md-surf-live-grav';
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         surfStatusLine,
-        el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K`),
+        surfGravLine,
         el('div', 'item-sub', `P = ${((surfaceState?.pressurePa || 0) / 101325).toFixed(3)} atm`),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
         el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`),
@@ -1041,6 +1046,7 @@ export function createHudController({
           bodySpec,
           comms: netSnap.comms || [],
           discoveredAssays: ctx.discoveredAssays || [],
+          propulsionBudget: ctx.propulsionBudget || null,
           rebuildLeft: leftChanged,
           rebuildRight: rightChanged || leftChanged
         });
@@ -1082,6 +1088,14 @@ export function createHudController({
         const px = Math.round(ss.probeWorldPos?.[0] || 0);
         const pz = Math.round(ss.probeWorldPos?.[2] || 0);
         sEl.textContent = `Status: ${st} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`;
+      }
+      const gEl = document.getElementById('md-surf-live-grav');
+      if (gEl) {
+        const ss = ctx.surfaceState;
+        const twrStr = (ctx.propulsionBudget?.twr != null && Number.isFinite(ctx.propulsionBudget.twr))
+          ? ` · TWR ${ctx.propulsionBudget.twr.toFixed(1)}×`
+          : '';
+        gEl.textContent = `g = ${(ss.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(ss.tempK || 288)} K${twrStr}`;
       }
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
       const mEl = document.getElementById('md-probe-live-mass');

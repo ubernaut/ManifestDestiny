@@ -1087,12 +1087,15 @@ async function boot() {
       wastePowerW: capsNow.powerW * (probeState.miningActive ? 0.35 : 0.14) + (capsNow.nuclearPowerW || 0) * 0.25,
       surfaceAreaM2: capsNow.radiatorAreaM2 || 18
     });
+    const localGForBudget = (state.phase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
+      ? (Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 0)
+      : (orbitalTelemetry?.localG || 0);
     const propulsionBudget = computeProbePropulsionBudget({
       dryMassKg: capsNow.totalMassKg,
       cargoMassKg: inventory.totalMassKg(),
       thrustN: capsNow.thrustN,
       powerW: capsNow.powerW,
-      localG: orbitalTelemetry?.localG || 0
+      localG: localGForBudget
     });
     const colony = computeColonyProgression({
       probePowerW: capsNow.powerW,
@@ -1483,12 +1486,15 @@ async function boot() {
         const c = workshopBridge.getCapabilities(fl);
         const tgt = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
         const ot = tgt ? computeProbeOrbitalTelemetry(probeState, tgt) : null;
+        const localGForBudget = (sm.getState().phase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
+          ? (Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 0)
+          : (ot?.localG || 0);
         return computeProbePropulsionBudget({
           dryMassKg: c.totalMassKg,
           cargoMassKg: inventory.totalMassKg(),
           thrustN: c.thrustN,
           powerW: c.powerW,
-          localG: ot?.localG || 0
+          localG: localGForBudget
         });
       })(),
       bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({

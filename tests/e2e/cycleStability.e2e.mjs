@@ -55,7 +55,7 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
       if (canLand) {
         await page.getByTestId('deploy-and-land').click();
         await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
-        await page.waitForTimeout(600);
+        await page.waitForTimeout(1400);
         if (atmoBody && landTarget.id === atmoBody.id && !capturedAtmo) {
           await page.screenshot({ path: `${shotDir}/15d-atmospheric-surface-landing.png` });
           capturedAtmo = true;

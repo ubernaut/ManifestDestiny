@@ -131,3 +131,11 @@ test('computeProbePropulsionBudget matches exact Tsiolkovsky formula and Earth T
   });
   assert.ok(moreCargo.deltaVMS > ratio2.deltaVMS);
 });
+
+test('computeProbePropulsionBudget TWR scales inversely with local gravity and total mass', () => {
+  const superEarth = computeProbePropulsionBudget({ dryMassKg: 10_000, cargoMassKg: 0, thrustN: 800_000, powerW: 20_000, localG: 17.6 });
+  const moon = computeProbePropulsionBudget({ dryMassKg: 10_000, cargoMassKg: 0, thrustN: 800_000, powerW: 20_000, localG: 2.22 });
+  const heavyMoon = computeProbePropulsionBudget({ dryMassKg: 10_000, cargoMassKg: 10_000, thrustN: 800_000, powerW: 20_000, localG: 2.22 });
+  assert.ok(moon.twr > superEarth.twr * 7.5);
+  assert.ok(Math.abs(heavyMoon.twr - moon.twr * 0.5) < 1e-6);
+});
