@@ -6,6 +6,8 @@ export function createPointerGestureController(actions = {}) {
   const activePointers = new Map();
   let dragging = false;
   let dragMoved = false;
+  let activeButton = -1;
+  let downButton = 0;
   let downX = 0;
   let downY = 0;
   let lastX = 0;
@@ -31,6 +33,8 @@ export function createPointerGestureController(actions = {}) {
     }
     dragging = true;
     dragMoved = false;
+    downButton = Number.isInteger(e.button) ? e.button : 0;
+    activeButton = downButton;
     downX = e.clientX;
     downY = e.clientY;
     lastX = e.clientX;
@@ -83,10 +87,11 @@ export function createPointerGestureController(actions = {}) {
       return;
     }
     if (activePointers.size === 0) {
-      if (allowClick && dragging && !dragMoved) {
-        actions.onClick?.(e.clientX, e.clientY);
+      if (allowClick && dragging && !dragMoved && downButton === 0) {
+        actions.onClick?.(e.clientX, e.clientY, e);
       }
       dragging = false;
+      activeButton = -1;
       lastPinchDistPx = 0;
     }
   }
@@ -114,6 +119,7 @@ export function createPointerGestureController(actions = {}) {
     getState: () => ({
       dragging,
       dragMoved,
+      rightDragging: dragging && activeButton === 2,
       pointerCount: activePointers.size
     })
   });

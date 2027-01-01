@@ -272,6 +272,18 @@ test('stepProbePhysics collision bounce is Galilean-invariant against fast-orbit
   stepProbePhysics(impact, [star, earth], caps, { coOrbitWithTarget: true }, 0.001);
   const relX = impact.velMS[0] - 30_000;
   assert.ok(Math.abs(relX - 60) < 1.0, `Expected +60 m/s relative rebound (0.15 restitution), got ${relX}`);
+
+  // Case 3: Stationary-planet co-orbit frame lock holds deployed probe steady instead of 30 km/s catapult
+  const standOff = createProbeState({
+    posM: [AU_M + R_EARTH_M * 2.5, 0, 0],
+    velMS: [30_000, 0, 0],
+    targetBodyId: 'earth'
+  });
+  for (let i = 0; i < 20; i += 1) {
+    stepProbePhysics(standOff, [star, earth], caps, { coOrbitWithTarget: true, inertialDamper: true }, 0.05);
+  }
+  const driftM = Math.hypot(standOff.posM[0] - (AU_M + R_EARTH_M * 2.5), standOff.posM[1], standOff.posM[2]);
+  assert.ok(driftM < 50, `Expected probe held steady in co-orbit frame (<50m drift), got ${driftM.toFixed(1)} m`);
 });
 
 test('deriveProbeCapabilitiesFromAssembly credits Thorium nuclear power in Power/Rad mass bucket', () => {

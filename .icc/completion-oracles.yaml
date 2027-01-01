@@ -1,0 +1,27 @@
+# ICC completion oracles for Manifest Destiny.
+# Every criterion requires a real executed, source-bound receipt from
+# `bin/icc test-execution-oracle` — never self-attestations.
+
+oracles:
+  - name: vnprobe-controls-overhaul
+    target: vnprobe-controls-overhaul
+    subject_model: Manifest Destiny WebGPU 40-OOM game (unit tests, Vite Pages build, Playwright Vulkan WebGPU E2E)
+    criteria:
+      - id: md-unit-tests
+        kind: runtime_event
+        severity: high
+        label: "Full Node unit test suite passes (camera-relative input, curvature grounding, co-orbit physics, drag suppression, dust parallax)"
+        event_names: [md-unit-tests]
+        event_statuses: [PASS, FAIL]
+      - id: md-pages-build
+        kind: runtime_event
+        severity: high
+        label: "Vite GitHub Pages production bundle builds cleanly and passes verify-pages-build.mjs"
+        event_names: [md-pages-build]
+        event_statuses: [PASS, FAIL]
+      - id: md-e2e-webgpu
+        kind: runtime_event
+        severity: high
+        label: "Playwright Vulkan WebGPU E2E suite passes (6/6 specs including surface controls assertions)"
+        event_names: [md-e2e-webgpu]
+        event_statuses: [PASS, FAIL]

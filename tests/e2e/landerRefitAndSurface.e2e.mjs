@@ -111,7 +111,12 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   await page.screenshot({ path: 'test-results/screenshots/15f-geology-lander-touchdown.png' });
 
   // Verify fixed surface controls in real Chromium WebGPU:
-  // 1) Slow cumulative camera drag rotates yaw WITHOUT spawning a terrain waypoint, and keeps pitch >= 0.05
+  // 1) Single left-click on empty ground must NOT hijack the probe with a waypoint,
+  //    and slow cumulative camera drag rotates yaw without spawning a waypoint while keeping pitch >= 0.05
+  await page.mouse.click(460, 520);
+  await page.waitForTimeout(100);
+  expect((await page.evaluate(() => window.__manifestDestiny.getSurfaceState())).hasWaypoint).toBe(false);
+
   const camBeforeDrag = await page.evaluate(() => window.__manifestDestiny.getCameraState());
   await page.mouse.move(640, 360);
   await page.mouse.down();
@@ -126,8 +131,16 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   expect(camAfterDrag.pitch).toBeGreaterThanOrEqual(0.05);
   expect(surfAfterDrag.hasWaypoint).toBe(false);
 
+  // 1b) Holding D turns camera yaw smoothly in keyboard steerWithAD mode
+  const yawBeforeTurn = camAfterDrag.yaw;
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('KeyD');
+  const camAfterTurn = await page.evaluate(() => window.__manifestDestiny.getCameraState());
+  expect(camAfterTurn.yaw).toBeLessThan(yawBeforeTurn - 0.1);
+
   // 2) Holding W flies FORWARD into the camera's look direction and auto-skims off ground
-  const yawNow = camAfterDrag.yaw;
+  const yawNow = camAfterTurn.yaw;
   const startPos = surfAfterDrag.pos;
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(550);

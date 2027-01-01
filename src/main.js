@@ -53,6 +53,7 @@ import { createPeerComputeUniverse, sanitizeCallsign, sanitizeRoomId } from './n
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
 import {
   buildSpaceMiningBeamPrimitives,
+  buildSpaceMotionDustVerts,
   buildThrusterPlumeOverlay
 } from './render/probeEffects.js';
 import { buildProbeFlightSceneOverlays } from './render/probeSceneBuilder.js';
@@ -1266,6 +1267,9 @@ async function boot() {
     keys.clear();
     touchThrustVec = [0, 0, 0];
     touchBoost = false;
+    if (document.pointerLockElement === canvas) {
+      try { document.exitPointerLock?.(); } catch { /* ignore */ }
+    }
     hudRef?.clearToast();
   });
 
@@ -1404,6 +1408,19 @@ async function boot() {
       hud.update(buildHudContext(true));
     },
     onBackToGalaxy: () => backOutToGalaxySmooth(),
+    onToggleMouseLook: () => {
+      if (document.pointerLockElement === canvas) {
+        try { document.exitPointerLock?.(); } catch { /* ignore */ }
+      } else {
+        try {
+          const p = canvas.requestPointerLock?.();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+          hud.showToast('Mouse Look active (Esc to release, right-drag anytime)', 'info', 2200);
+        } catch {
+          hud.showToast('Pointer Lock unavailable — hold right-click to look', 'info', 2400);
+        }
+      }
+    },
     getSelectedWorkshopPartIndex: () => workshopUi.getSelectedPartIndex(),
     onDeselectWorkshopPart: () => workshopUi.selectPart(-1),
     hasActiveSurfaceWaypoint: () => {
@@ -1538,19 +1555,51 @@ async function boot() {
         })
         .catch(() => {});
     },
-    onClick: (clientX, clientY) => {
-      if (lastRenderFrame) handleCanvasClick(clientX, clientY);
+    onClick: (clientX, clientY, ev) => {
+      if (lastRenderFrame) handleCanvasClick(clientX, clientY, ev);
     },
     onWheelZoom: (deltaY) => {
       continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
     }
   });
   canvas.addEventListener('pointerdown', pointerGestures.onPointerDown);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('pointermove', pointerGestures.onPointerMove);
   window.addEventListener('pointerup', pointerGestures.onPointerUp);
   window.addEventListener('pointercancel', pointerGestures.onPointerCancel);
+  window.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    const phase = sm.getState().phase;
+    if (phase === GAME_PHASES.PLANET_SURFACE) {
+      continuousCam.orbit(-(e.movementX || 0) * 0.0045, (e.movementY || 0) * 0.004, { minPitch: 0.06, maxPitch: 1.25 });
+    } else if (phase === GAME_PHASES.PROBE_PLAY) {
+      continuousCam.orbit(-(e.movementX || 0) * 0.0045, (e.movementY || 0) * 0.004);
+    }
+  });
   canvas.addEventListener('dblclick', async (e) => {
-    if (sm.getState().phase !== GAME_PHASES.GALAXY_SELECT || !galaxySim) return;
+    const phase = sm.getState().phase;
+    if (phase === GAME_PHASES.PLANET_SURFACE && surfaceSim && lastRenderFrame) {
+      const rect = canvas.getBoundingClientRect();
+      const { ray } = computeCanvasRayFromClientPoint(
+        e.clientX,
+        e.clientY,
+        rect,
+        canvas.width,
+        canvas.height,
+        { eye: lastRenderFrame.eye, target: lastRenderFrame.target, fovYRad: WORKSHOP_OVERLAY_FOV_Y_RAD }
+      );
+      const gHit = raycastTerrainHeight(lastRenderFrame.eye, ray.dir, surfaceSim.evalHeightAt);
+      if (gHit) {
+        const wp = surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
+        if (wp) {
+          audio.playMoteSelectPing();
+          hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
+          hud.update(buildHudContext(true));
+        }
+      }
+      return;
+    }
+    if (phase !== GAME_PHASES.GALAXY_SELECT || !galaxySim) return;
     const res = await pickGalaxyMoteAtClientPos(e.clientX, e.clientY, { isHover: false });
     if (res?.starSys) {
       startNebularGenesis(res.starSys.id);
@@ -1558,7 +1607,7 @@ async function boot() {
   });
   canvas.addEventListener('wheel', pointerGestures.onWheel, { passive: false });
 
-  async function handleCanvasClick(clientX, clientY) {
+  async function handleCanvasClick(clientX, clientY, ev = null) {
     if (!lastRenderFrame) return;
     const phase = sm.getState().phase;
     const rect = canvas.getBoundingClientRect();
@@ -1608,13 +1657,16 @@ async function boot() {
         }
         return;
       }
-      const gHit = raycastTerrainHeight(lastRenderFrame.eye, ray.dir, surfaceSim.evalHeightAt);
-      if (gHit) {
-        const wp = surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
-        if (wp) {
-          audio.playMoteSelectPing();
-          hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
-          hud.update(buildHudContext(true));
+      // Single left-click on empty ground must NOT hijack flight; use Shift+Click or double-click for waypoints!
+      if (ev?.shiftKey) {
+        const gHit = raycastTerrainHeight(lastRenderFrame.eye, ray.dir, surfaceSim.evalHeightAt);
+        if (gHit) {
+          const wp = surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
+          if (wp) {
+            audio.playMoteSelectPing();
+            hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
+            hud.update(buildHudContext(true));
+          }
         }
       }
       return;
@@ -2162,10 +2214,13 @@ async function boot() {
             }
             probeState.autopilotApproach = false;
             probeState.transferPlan = null;
-            probeState.freeOrbit = false;
+            if (braking) probeState.freeOrbit = false;
           }
 
-          const driveScale = cam.spanM <= 2e5 ? 1.0 : clamp(cam.spanM * 2e-6, 1.0, 24_000);
+          const tgtDistM = Math.max(0, Number(probeState.distanceToTargetM) || 0);
+          const distDrive = tgtDistM > 5e4 ? clamp(tgtDistM * 3e-5, 1.0, 24_000) : 1.0;
+          const cappedDistDrive = fIn.boost ? distDrive : Math.min(distDrive, 25.0);
+          const driveScale = Math.max(cam.spanM <= 2e5 ? 1.0 : clamp(cam.spanM * 2e-6, 1.0, 24_000), cappedDistDrive);
           const srpNow = computeSolarRadiationPressureAccel(probeState.posM, bodies, {
             areaM2: (caps.solarAreaM2 || 0) + (caps.sunlitAreaM2 || caps.radiatorAreaM2 || 18) * 0.25,
             massKg: caps.totalMassKg + inventory.totalMassKg(),
@@ -2177,7 +2232,7 @@ async function boot() {
             boost: fIn.boost,
             brake: braking,
             inertialDamper: !probeState.freeOrbit,
-            coOrbitWithTarget: Boolean(probeState.freeOrbit),
+            coOrbitWithTarget: true,
             solarRadiationAccel: srpNow.accelMS2,
             driveScale
           }, dtS);
@@ -2253,6 +2308,22 @@ async function boot() {
           if (thrusterPlumeOverlay?.lineVerts) {
             for (let i = 0; i < thrusterPlumeOverlay.lineVerts.length; i += 1) {
               lineList.push(thrusterPlumeOverlay.lineVerts[i]);
+            }
+          }
+          if (followProbeCamera && currentWeights.workshopProbe > 0.1) {
+            const bVel = Array.isArray(targetBody?.velMS) ? targetBody.velMS : [0, 0, 0];
+            const relVel = [
+              probeState.velMS[0] - (Number(bVel[0]) || 0),
+              probeState.velMS[1] - (Number(bVel[1]) || 0),
+              probeState.velMS[2] - (Number(bVel[2]) || 0)
+            ];
+            const dustVerts = buildSpaceMotionDustVerts({
+              relVelMS: relVel,
+              probePosChart: probeRenderPosChart,
+              timeS
+            });
+            for (let i = 0; i < dustVerts.length; i += 1) {
+              lineList.push(dustVerts[i]);
             }
           }
         }
@@ -2365,11 +2436,23 @@ async function boot() {
       if (phase === GAME_PHASES.PLANET_SURFACE) {
         const gpRaw = typeof navigator.getGamepads === 'function' ? navigator.getGamepads()?.[0] : null;
         const gp = gpRaw ? readXboxGamepadInput(gpRaw) : null;
-        const sIn = computeSurfaceDriveInput({ keys, touchThrustVec, touchBoost, gamepad: gp, cameraYawRad: cam.yaw });
+        const isMouseSteer = Boolean(document.pointerLockElement === canvas || pointerGestures.getState().rightDragging);
+        const sIn = computeSurfaceDriveInput({
+          keys,
+          touchThrustVec,
+          touchBoost,
+          gamepad: gp,
+          cameraYawRad: cam.yaw,
+          steerWithAD: !isMouseSteer
+        });
         if (sIn.turnYaw !== 0) {
-          continuousCam.orbit(sIn.turnYaw * 1.85 * dtS, 0, { minPitch: 0.06, maxPitch: 1.25 });
+          continuousCam.orbit(sIn.turnYaw * 2.1 * dtS, 0, { minPitch: 0.06, maxPitch: 1.25 });
         }
-        surfaceSim.step(dtS, sIn);
+        const nextYaw = continuousCam.getSnapshot().yaw;
+        const alignHeadingYaw = (sIn.turnYaw !== 0 || isMouseSteer || (sIn.throttle < 0 && sIn.strafe === 0))
+          ? (nextYaw + Math.PI)
+          : null;
+        surfaceSim.step(dtS, { ...sIn, alignHeadingYaw });
       }
       const sState = surfaceSim.getSurfaceRenderState({ landingClearanceM: computeAssemblyBottomClearanceM(workshopBridge.getAssembly()) });
       const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
@@ -2460,6 +2543,29 @@ async function boot() {
         formatRangeFn: formatTargetRangeM
       });
 
+      const surfPlumeOverlay = (!workshopMode && !sState.landed && sState.throttle > 0.05)
+        ? buildThrusterPlumeOverlay({
+          probePosChart: pPos,
+          thrustDir: sState.thrustDir,
+          throttle: sState.throttle,
+          nuclearPowerW: caps.nuclearPowerW,
+          meterToChart: 1.0,
+          nozzleOffsetM: computeAssemblyAftNozzleOffsetM(workshopBridge.getAssembly()),
+          fovParity: 1.0,
+          headingYaw: sState.headingYaw,
+          timeS
+        })
+        : null;
+      const mergedSurfLines = (() => {
+        const aLen = drillLines ? drillLines.length : 0;
+        const bLen = surfPlumeOverlay?.lineVerts ? surfPlumeOverlay.lineVerts.length : 0;
+        if (aLen === 0 && bLen === 0) return null;
+        const out = new Float32Array(aLen + bLen);
+        if (aLen > 0) out.set(drillLines, 0);
+        if (bLen > 0) out.set(surfPlumeOverlay.lineVerts, aLen);
+        return out;
+      })();
+
       lastRenderFrame = renderer.renderSurfaceScene({
         eye: eyeSurf,
         target: tgtSurf,
@@ -2477,7 +2583,7 @@ async function boot() {
         skySpheres: skyEphemeris.skySpheres,
         skyRings: skyEphemeris.skyRings,
         partBoxes: surfBoxes,
-        lineVerts: drillLines,
+        lineVerts: mergedSurfLines,
         workshopOverlay: {
           alpha: 1.0,
           camera: computeSurfaceWorkshopCamera(
@@ -2545,7 +2651,8 @@ async function boot() {
         surfaceWind,
         nebulaCoreGlow: sunCorona,
         entryVeil,
-        miningBeamOverlay: surfMiningOverlay
+        miningBeamOverlay: surfMiningOverlay,
+        thrusterPlumeOverlay: surfPlumeOverlay
       });
 
       hud.update(buildHudContext(false));

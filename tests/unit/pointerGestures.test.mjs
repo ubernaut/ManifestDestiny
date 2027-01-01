@@ -16,7 +16,7 @@ test('pointerGestures distinguishes single click, orbit drag, and pointercancel'
   pg.onPointerUp({ pointerId: 1, clientX: 101, clientY: 121 });
   assert.deepEqual(clicks, [[101, 121]]);
   assert.deepEqual(orbits, [[1, 1]]);
-  assert.deepEqual(pg.getState(), { dragging: false, dragMoved: false, pointerCount: 0 });
+  assert.deepEqual(pg.getState(), { dragging: false, dragMoved: false, rightDragging: false, pointerCount: 0 });
 
   // Drag (>2px suppresses click)
   clicks.length = 0;
@@ -114,4 +114,21 @@ test('pointerGestures suppresses accidental click after slow cumulative drag (>5
   pg.onPointerUp({ pointerId: 7, clientX: 130, clientY: 100 });
   assert.equal(orbits.length, 20);
   assert.deepEqual(clicks, [], 'Slow cumulative 30px drag must NOT trigger accidental click/waypoint');
+});
+
+test('pointerGestures tracks rightDragging and suppresses onClick on right-button release', () => {
+  const clicks = [];
+  const orbits = [];
+  const pg = createPointerGestureController({
+    onClick: (x, y) => clicks.push([x, y]),
+    onOrbit: (dx, dy) => orbits.push([dx, dy])
+  });
+
+  pg.onPointerDown({ pointerId: 9, button: 2, clientX: 200, clientY: 200 });
+  assert.equal(pg.getState().rightDragging, true);
+  pg.onPointerMove({ pointerId: 9, clientX: 224, clientY: 192 });
+  assert.deepEqual(orbits, [[24, -8]]);
+  pg.onPointerUp({ pointerId: 9, button: 2, clientX: 224, clientY: 192 });
+  assert.equal(pg.getState().rightDragging, false);
+  assert.deepEqual(clicks, [], 'Right-button click/drag must never fire left-click handler');
 });

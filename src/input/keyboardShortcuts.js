@@ -27,6 +27,8 @@ export function createKeyboardShortcutHandler(actions = {}) {
       actions.onToggleProbeFollow?.();
     } else if (e.code === 'KeyG' && (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY)) {
       actions.onBackToGalaxy?.();
+    } else if (e.code === 'KeyV' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE)) {
+      actions.onToggleMouseLook?.();
     } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
       actions.onToggleHelp?.();
     } else if (e.code === 'Escape') {

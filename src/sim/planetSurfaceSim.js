@@ -4,7 +4,8 @@
 // governed by true local gravity `g`, atmospheric density, and surface mineral enrichment!
 import {
   createPlanetarySurfaceSessionWebGpu,
-  evaluatePlanetaryTerrainHeight
+  evaluatePlanetaryTerrainHeight,
+  evaluateRenderedTerrainTriangleHeight
 } from '@ulg/src/runtime/astrophysics/planetarySurfaceVehiclesGpu.js';
 import { clamp, hashStringToSeed, mulberry32 } from '../core/deterministicRng.js';
 import { G_SI, M_EARTH_KG } from '../core/universeConstants.js';
@@ -459,6 +460,31 @@ export function computeSurfaceVerticalStep({
   return { altitudeAglM: alt, velY: vy, landed: isLanded };
 }
 
+export const MAX_SURVEY_RADIUS_M = 275.0;
+
+/**
+ * Evaluates the exact curved GPU terrain surface height at world `(x, z)`,
+ * matching ULG2's vertex-shader parabolic drop `-(x^2 + z^2) / (2 * tinyPlanetCurvatureRadiusM)`
+ * so roving probes, outcrops, and outpost beacons stay grounded instead of floating!
+ */
+export function evaluateCurvedSurfaceHeight(x, z, env, cellSizeM = 9.5) {
+  if (!env?.hasSolidCrust) return 0;
+  const px = Number(x) || 0;
+  const pz = Number(z) || 0;
+  let hBase;
+  try {
+    hBase = evaluateRenderedTerrainTriangleHeight(px, pz, cellSizeM, env);
+  } catch {
+    hBase = NaN;
+  }
+  if (!Number.isFinite(hBase)) {
+    hBase = Number(evaluatePlanetaryTerrainHeight(px, pz, env)) || 0;
+  }
+  const rCurv = Math.max(100.0, Number(env.tinyPlanetCurvatureRadiusM) || 2800.0);
+  const curvDrop = (px * px + pz * pz) / (2.0 * rCurv);
+  return hBase - curvDrop;
+}
+
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
   sphSurfacePatch = null,
@@ -487,6 +513,9 @@ export function createPlanetSurfaceSim(device, {
   let velX = 0;
   let velY = 0;
   let velZ = 0;
+  let thrustDir = [0, 0, 0];
+  let throttle = 0;
+  let atSurveyBoundary = false;
   let headingYaw = Math.PI + 0.22; // Face forward into the horizon away from the landing camera
   let altitudeAglM = 42.0; // Starts in smooth powered retro-burn descent!
   let autoLanding = true;
@@ -498,9 +527,9 @@ export function createPlanetSurfaceSim(device, {
   let coreAssays = [];
   let stepInFlight = false;
   let disposed = false;
-  let lastGroundH = env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(0, 0, env) : 0;
+  const evalH = (x, z) => evaluateCurvedSurfaceHeight(x, z, env, 9.5);
+  let lastGroundH = evalH(0, 0);
   const enrichedProfile = applySiteMineralEnrichment(bodySpec?.elementalProfile, landingSite);
-  const evalH = (x, z) => (env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(x, z, env) : 0);
   const outcrops = generateSurfaceOutcrops(landingSite, geology, evalH, safeSeed);
   const deployedBeacons = [];
   let beaconSeq = 1;
@@ -609,13 +638,49 @@ export function createPlanetSurfaceSim(device, {
     }
     posX += velX * dt;
     posZ += velZ * dt;
-    if (Math.hypot(velX, velZ) > 0.35) {
+    // Softly keep exploration inside the high-res inner GPU clipmap (±304 m) away from the 1.4 m collar seam
+    const radDist = Math.hypot(posX, posZ);
+    if (radDist > MAX_SURVEY_RADIUS_M) {
+      const invR = 1.0 / radDist;
+      const nx = posX * invR;
+      const nz = posZ * invR;
+      posX = nx * MAX_SURVEY_RADIUS_M;
+      posZ = nz * MAX_SURVEY_RADIUS_M;
+      const vOut = velX * nx + velZ * nz;
+      if (vOut > 0) {
+        velX -= nx * vOut;
+        velZ -= nz * vOut;
+      }
+      atSurveyBoundary = true;
+    } else {
+      atSurveyBoundary = false;
+    }
+
+    const alignYaw = controls.alignHeadingYaw;
+    if (alignYaw !== null && alignYaw !== undefined && Number.isFinite(Number(alignYaw))) {
+      headingYaw = stepProbeHeadingYaw(headingYaw, Number(alignYaw), dt, 8.5);
+    } else if (Math.hypot(velX, velZ) > 0.35 && !controls.brake) {
       headingYaw = stepProbeHeadingYaw(headingYaw, Math.atan2(velX, velZ), dt, 7.5);
     }
 
-    if (env.hasSolidCrust) {
-      lastGroundH = evaluatePlanetaryTerrainHeight(posX, posZ, env);
+    // Populate thrustDir & throttle so PLANET_SURFACE renders real Lorentz/nuclear exhaust plumes
+    if (ascentActive) {
+      thrustDir = [0, 1, 0];
+      throttle = 1.0;
+    } else if (!landed) {
+      const hMag = Math.hypot(moveX, moveZ);
+      const tX = moveX;
+      const tY = thrustUp > 0.05 ? 1.0 : (thrustUp < -0.05 ? -0.35 : 0.42);
+      const tZ = moveZ;
+      const tLen = Math.hypot(tX, tY, tZ) || 1;
+      thrustDir = [tX / tLen, tY / tLen, tZ / tLen];
+      throttle = clamp(Math.max(0.28, hMag * 0.72 + (thrustUp > 0.05 ? 0.35 : 0)) * (boost ? 1.0 : 0.85), 0, 1);
+    } else {
+      thrustDir = [0, 0, 0];
+      throttle = 0;
     }
+
+    lastGroundH = evalH(posX, posZ);
 
     if (!stepInFlight) {
       stepInFlight = true;
@@ -785,6 +850,9 @@ export function createPlanetSurfaceSim(device, {
       probeWorldPos,
       velXZ: [velX, velZ],
       speedMS: Math.hypot(velX, velY, velZ),
+      thrustDir,
+      throttle,
+      atSurveyBoundary,
       headingYaw,
       terrainSlopeDeg: computeTerrainSlopeDeg(evalH, posX, posZ, 1.5),
       groundHeightM: lastGroundH,

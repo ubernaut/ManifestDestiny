@@ -14,6 +14,7 @@ import {
   computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
   computeSurfaceVerticalStep,
+  evaluateCurvedSurfaceHeight,
   generateSurfaceOutcrops,
   raycastTerrainHeight,
   resolveSurfaceBiomeLabel
@@ -277,4 +278,22 @@ test('computeSurfaceVerticalStep implements VTOL hover-hold, auto-skim liftoff, 
   }
   assert.equal(skim.landed, false);
   assert.ok(skim.altitudeAglM > 1.2 && skim.altitudeAglM < 1.9, `Expected auto-skim ~1.6m, got ${skim.altitudeAglM}`);
+});
+
+test('evaluateCurvedSurfaceHeight matches ULG2 parabolic curvature drop on asteroids and planets', () => {
+  const astEnv = {
+    hasSolidCrust: true,
+    hasLiquidOcean: false,
+    terrainAmpM: 0,
+    craterStrength: 0,
+    seaLevelM: -999,
+    tinyPlanetCurvatureRadiusM: 460.0,
+    seed: 1,
+    hasSphPatch: false
+  };
+  const h0 = evaluateCurvedSurfaceHeight(0, 0, astEnv, 9.5);
+  const h82 = evaluateCurvedSurfaceHeight(82, 0, astEnv, 9.5);
+  const expectedDrop = (82 * 82) / (2 * 460.0); // ~7.3087 m
+  assert.ok(Math.abs((h0 - h82) - expectedDrop) < 1e-3, `Expected curvature drop ~${expectedDrop.toFixed(3)} m, got ${(h0 - h82).toFixed(3)} m`);
+  assert.equal(evaluateCurvedSurfaceHeight(82, 0, { hasSolidCrust: false }), 0);
 });

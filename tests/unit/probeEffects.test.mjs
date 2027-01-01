@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildChildProbeBeamPrimitives,
   buildSpaceMiningBeamPrimitives,
+  buildSpaceMotionDustVerts,
   buildThrusterPlumeOverlay
 } from '../../src/render/probeEffects.js';
 
@@ -90,4 +91,17 @@ test('buildThrusterPlumeOverlay locks nozzle rim and exhaust axis to headingYaw 
   assert.ok(Math.abs(plume.nozzleChart[2] - 3) < 1e-6, 'Nozzle Z must follow -cos(headingYaw), not raw -thrustDir');
   assert.ok(plume.tipChart[0] < plume.nozzleChart[0], 'Exhaust tip must extend straight aft along -sin(headingYaw)');
   assert.ok(Math.abs(plume.tipChart[2] - plume.nozzleChart[2]) < 1e-6, 'Plume must not pierce sideways through hull mid-slew');
+});
+
+test('buildSpaceMotionDustVerts stays empty below 2 m/s and emits finite velocity-aligned streaks above', () => {
+  assert.deepEqual(buildSpaceMotionDustVerts({ relVelMS: [0, 0, 0] }), []);
+  assert.deepEqual(buildSpaceMotionDustVerts({ relVelMS: [1.5, 0, 0] }), []);
+  const slow = buildSpaceMotionDustVerts({ relVelMS: [0, 0, 20], probePosChart: [0, 0, 0], timeS: 1.2, count: 16 });
+  const fast = buildSpaceMotionDustVerts({ relVelMS: [0, 0, 2000], probePosChart: [0, 0, 0], timeS: 1.2, count: 16 });
+  assert.equal(slow.length, 16 * 14);
+  assert.equal(fast.length, 16 * 14);
+  assert.ok(fast.every(Number.isFinite));
+  const slowLen = Math.abs(slow[9] - slow[2]);
+  const fastLen = Math.abs(fast[9] - fast[2]);
+  assert.ok(fastLen > slowLen, `Expected faster speed streaks (${fastLen}) > slow (${slowLen})`);
 });

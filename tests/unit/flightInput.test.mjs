@@ -54,6 +54,7 @@ test('computeSurfaceDriveInput preserves forward throttle sign parity and boost 
 test('getWheelZoomBoundsForPhase returns expected logarithmic ranges per phase', () => {
   assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.GALAXY_SELECT), { minLog10: 17.5, maxLog10: 25.4 });
   assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.WORKSHOP_BUILD), { minLog10: 0.45, maxLog10: 2.2 });
+  assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.PLANET_SURFACE), { minLog10: 0.69, maxLog10: 1.58 });
   assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.PROBE_PLAY), { minLog10: 0.65, maxLog10: 17.2 });
 });
 
@@ -184,4 +185,21 @@ test('computeSpaceFlightInput maps WASD camera-relatively with pitch, KeyX brake
   assert.ok(pitchDown.thrustVec[1] < -0.7 && pitchDown.thrustVec[2] < -0.7);
   assert.equal(pitchDown.turnYaw, -1);
   assert.equal(pitchDown.braking, true);
+});
+
+test('computeSurfaceDriveInput supports steerWithAD keyboard chase-turn mode vs right-drag strafe mode', () => {
+  const steerLeft = computeSurfaceDriveInput({ keys: new Set(['KeyA', 'KeyQ']), cameraYawRad: 0, steerWithAD: true });
+  assert.equal(steerLeft.turnYaw, 1);
+  assert.equal(steerLeft.steeringActive, true);
+  assert.equal(steerLeft.strafe, -1);
+  assert.equal(steerLeft.worldX, -1);
+
+  const steerRight = computeSurfaceDriveInput({ keys: new Set(['KeyD', 'KeyE']), cameraYawRad: 0, steerWithAD: true });
+  assert.equal(steerRight.turnYaw, -1);
+  assert.equal(steerRight.strafe, 1);
+  assert.equal(steerRight.worldX, 1);
+
+  const mouselook = computeSurfaceDriveInput({ keys: new Set(['KeyA', 'KeyQ']), cameraYawRad: 0, steerWithAD: false });
+  assert.equal(mouselook.turnYaw, 1);
+  assert.equal(mouselook.strafe, -1);
 });

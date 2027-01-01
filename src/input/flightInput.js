@@ -92,21 +92,37 @@ export function computeSpaceFlightInput({
 /**
  * Combines keyboard keys, touch pad vector, and optional gamepad into camera-relative
  * PLANET_SURFACE drive controls (W always flies forward into the view horizon!).
+ * When `steerWithAD` is true (keyboard-only / non-mouselook mode):
+ *   - A/D (and Left/Right) smoothly turn probe & chase camera yaw
+ *   - Q/E sidestep-strafe left/right
+ * When `steerWithAD` is false (right-drag / pointer-lock mouselook):
+ *   - A/D (and Left/Right) strafe camera-left/right
+ *   - Q/E optionally turn yaw
  */
 export function computeSurfaceDriveInput({
   keys = null,
   touchThrustVec = [0, 0, 0],
   touchBoost = false,
   gamepad = null,
-  cameraYawRad = 0
+  cameraYawRad = 0,
+  steerWithAD = false
 } = {}) {
   let strafe = finiteOrZero(touchThrustVec?.[0]);
   let throttle = -finiteOrZero(touchThrustVec?.[2]);
   let ascend = finiteOrZero(touchThrustVec?.[1]);
-  if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) strafe -= 1;
-  if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) strafe += 1;
+  let turnYaw = 0;
   if (hasKey(keys, 'KeyW') || hasKey(keys, 'ArrowUp')) throttle += 1;
   if (hasKey(keys, 'KeyS') || hasKey(keys, 'ArrowDown')) throttle -= 1;
+  if (steerWithAD) {
+    if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) turnYaw += 1;
+    if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) turnYaw -= 1;
+    if (hasKey(keys, 'KeyQ')) strafe -= 1;
+    if (hasKey(keys, 'KeyE')) strafe += 1;
+  } else {
+    if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) strafe -= 1;
+    if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) strafe += 1;
+    turnYaw = (hasKey(keys, 'KeyQ') ? 1 : 0) - (hasKey(keys, 'KeyE') ? 1 : 0);
+  }
   if (hasKey(keys, 'Space')) ascend += 1;
   if (hasKey(keys, 'KeyC')) ascend -= 1;
   if (gamepad?.connected) {
@@ -126,7 +142,6 @@ export function computeSurfaceDriveInput({
     || hasKey(keys, 'ControlRight')
     || (gamepad?.brake > 0.3)
   );
-  const turnYaw = (hasKey(keys, 'KeyQ') ? 1 : 0) - (hasKey(keys, 'KeyE') ? 1 : 0);
   const hLen = Math.hypot(strafe, throttle);
   const normRight = hLen > 1 ? strafe / hLen : strafe;
   const normFwd = hLen > 1 ? throttle / hLen : throttle;
@@ -145,7 +160,8 @@ export function computeSurfaceDriveInput({
     boost,
     brake,
     turnYaw,
-    hasHorizontalInput: strafe !== 0 || throttle !== 0
+    hasHorizontalInput: strafe !== 0 || throttle !== 0,
+    steeringActive: turnYaw !== 0
   };
 }
 
@@ -158,6 +174,10 @@ export function getWheelZoomBoundsForPhase(phase) {
   }
   if (phase === GAME_PHASES.WORKSHOP_BUILD) {
     return { minLog10: 0.45, maxLog10: 2.2 };
+  }
+  if (phase === GAME_PHASES.PLANET_SURFACE) {
+    // 1:1 match to distSurf [5.5 m .. 42.0 m] (CAM_DIST=18, WORLD_VIEW_SPAN=16) -> zero deadzone!
+    return { minLog10: 0.69, maxLog10: 1.58 };
   }
   return { minLog10: 0.65, maxLog10: 17.2 };
 }

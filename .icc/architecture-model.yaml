@@ -1,0 +1,149 @@
+version: 1
+name: manifest-destiny-40oom-architecture
+repo: manifest-destiny
+description: >
+  Architecture model for Manifest Destiny: a multiplayer 40-OOM WebGPU Von Neumann
+  probe game built on ULG2 Workshop physics and PeerCompute networking.
+trace_dirs:
+  - .icc/runtime-traces-oracle-view
+
+components:
+  - id: core-scale-and-camera
+    role: spatial-authority
+    modules:
+      - "src/core/scaleBridge40Oom.js"
+      - "src/core/continuousCamera.js"
+      - "src/core/gameStateMachine.js"
+      - "src/core/orbitalTrajectories.js"
+      - "src/core/sessionHelpers.js"
+    entry_points:
+      - { path: "src/core/continuousCamera.js", symbol: "createContinuousCameraController" }
+      - { path: "src/core/scaleBridge40Oom.js", symbol: "createScaleBridge40Oom" }
+      - { path: "src/core/gameStateMachine.js", symbol: "createGameStateMachine" }
+    description: "Floating-origin f64 40-OOM camera, smooth crossfades, state machine, and orbital trajectory math."
+
+  - id: input-controls
+    role: input
+    modules:
+      - "src/input/flightInput.js"
+      - "src/input/pointerGestures.js"
+      - "src/input/keyboardShortcuts.js"
+    entry_points:
+      - { path: "src/input/flightInput.js", symbol: "computeSpaceFlightInput" }
+      - { path: "src/input/flightInput.js", symbol: "computeSurfaceDriveInput" }
+      - { path: "src/input/pointerGestures.js", symbol: "createPointerGestureController" }
+      - { path: "src/input/keyboardShortcuts.js", symbol: "createKeyboardShortcutHandler" }
+    description: "Pure camera-relative flight/surface input translators, right-drag/cumulative-drag gesture handling, and shortcuts."
+
+  - id: space-and-surface-sim
+    role: simulation
+    modules:
+      - "src/sim/probePhysics.js"
+      - "src/sim/planetSurfaceSim.js"
+      - "src/sim/resourceEconomy.js"
+      - "src/sim/childProbeFleet.js"
+      - "src/sim/planetaryGeologyEngine.js"
+      - "src/sim/planetInspectionSim.js"
+      - "src/sim/nebularGenesisSim.js"
+      - "src/sim/solarSystemSim.js"
+      - "src/sim/cosmologySim.js"
+    entry_points:
+      - { path: "src/sim/probePhysics.js", symbol: "stepProbePhysics" }
+      - { path: "src/sim/planetSurfaceSim.js", symbol: "createPlanetSurfaceSim" }
+      - { path: "src/sim/resourceEconomy.js", symbol: "createElementalInventory" }
+    description: "First-principles cosmology, nebular genesis, solar systems, SPH geology, orbital probe physics, and curved VTOL surface flight."
+
+  - id: unified-40oom-renderer
+    role: renderer
+    modules:
+      - "src/render/unified40OomRenderer.js"
+      - "src/render/surfaceSceneBuilder.js"
+      - "src/render/probeSceneBuilder.js"
+      - "src/render/probeEffects.js"
+      - "src/render/systemSceneBuilder.js"
+      - "src/render/nebularSceneBuilder.js"
+      - "src/render/picking.js"
+    entry_points:
+      - { path: "src/render/unified40OomRenderer.js", symbol: "createUnified40OomRenderer" }
+      - { path: "src/render/probeEffects.js", symbol: "buildThrusterPlumeOverlay" }
+    description: "Single-canvas WebGPU renderer bridging ULG2 Workshop PBR overlay, GPU terrain clipmap, plumes, and picking."
+
+  - id: workshop-economy-and-cad
+    role: workshop
+    modules:
+      - "src/workshop/workshopCoreBridge.js"
+      - "src/workshop/workshopUiController.js"
+      - "src/workshop/vnProbeBlueprints.js"
+    entry_points:
+      - { path: "src/workshop/workshopCoreBridge.js", symbol: "createWorkshopCoreBridge" }
+      - { path: "src/workshop/workshopUiController.js", symbol: "createWorkshopUiController" }
+    description: "Strictly resource-gated ULG2 Workshop manufacturing, 49-material bank, CAD transforms, and Undo/Redo."
+
+  - id: peercompute-multiplayer
+    role: networking
+    modules:
+      - "src/net/peerComputeUniverse.js"
+      - "src/net/universePresence.js"
+    entry_points:
+      - { path: "src/net/peerComputeUniverse.js", symbol: "createPeerComputeUniverse" }
+      - { path: "src/net/universePresence.js", symbol: "selectMostPopulatedSpiralGalaxy" }
+    description: "PeerCompute libp2p/WebRTC/GossipSub/Yjs CRDT shared universe state, claims, depletion, beacons, assays, and comms."
+
+  - id: hud-and-overlays
+    role: ui
+    modules:
+      - "src/ui/hudController.js"
+      - "src/ui/hudFormatters.js"
+      - "src/ui/reticleOverlay.js"
+      - "src/ui/spectrographCanvas.js"
+      - "src/ui/interiorCanvas.js"
+      - "src/ui/audioSynth.js"
+    entry_points:
+      - { path: "src/ui/hudController.js", symbol: "createHudController" }
+      - { path: "src/ui/reticleOverlay.js", symbol: "createReticleOverlay" }
+    description: "Safe-DOM HUD (zero innerHTML), radar/reticle overlay, Planck/Wien spectrograph, interior cutaway, and WebAudio synthesis."
+
+invariants:
+  - id: renderer-bridges-ulg2-workshop
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/render/unified40OomRenderer.js"
+      pattern: "createUnified40OomRenderer"
+    dependency:
+      constructor: "createWorkshopRendererWebGpu"
+      paths:
+        - "src/render/unified40OomRenderer.js"
+
+  - id: surface-uses-curved-triangle-height
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/sim/planetSurfaceSim.js"
+      pattern: "createPlanetSurfaceSim"
+    dependency:
+      constructor: "evaluateRenderedTerrainTriangleHeight"
+      paths:
+        - "src/sim/planetSurfaceSim.js"
+
+  - id: main-uses-camera-relative-controls
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "stepProbePhysics"
+    dependency:
+      constructor: "computeSurfaceDriveInput"
+      paths:
+        - "src/main.js"
+
+  - id: main-uses-space-motion-dust
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "stepProbePhysics"
+    dependency:
+      constructor: "buildSpaceMotionDustVerts"
+      paths:
+        - "src/main.js"

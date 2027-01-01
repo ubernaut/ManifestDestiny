@@ -205,3 +205,58 @@ export function buildThrusterPlumeOverlay({
     lineVerts
   });
 }
+
+/**
+ * Generates subtle 3D star-dust parallax streaks drifting past the 4 m probe
+ * opposite `relVelMS` (`probe.velMS - targetBody.velMS`) so orbital thrusts give
+ * immediate visceral speed feedback whenever `speed > 2 m/s`.
+ */
+export function buildSpaceMotionDustVerts({
+  relVelMS = [0, 0, 0],
+  probePosChart = [0, 0, 0],
+  timeS = 0,
+  count = 28,
+  boxRadius = 11.0
+} = {}) {
+  const vx = Number(relVelMS?.[0]) || 0;
+  const vy = Number(relVelMS?.[1]) || 0;
+  const vz = Number(relVelMS?.[2]) || 0;
+  const speed = Math.hypot(vx, vy, vz);
+  if (!Number.isFinite(speed) || speed <= 2.0) return [];
+
+  const dirX = vx / speed;
+  const dirY = vy / speed;
+  const dirZ = vz / speed;
+  const r = Math.max(4.0, Number(boxRadius) || 11.0);
+  const span = r * 2.0;
+  const t = Number(timeS) || 0;
+  const logSpd = Math.log10(speed);
+  const driftRate = Math.min(24.0, 2.2 + logSpd * 3.8);
+  const streakLen = Math.min(2.6, 0.22 + logSpd * 0.42);
+  const alpha = Math.min(0.68, 0.16 + logSpd * 0.11);
+
+  const px0 = Number(probePosChart?.[0]) || 0;
+  const py0 = Number(probePosChart?.[1]) || 0;
+  const pz0 = Number(probePosChart?.[2]) || 0;
+  const wrap = (v) => ((((v + r) % span) + span) % span) - r;
+
+  const verts = [];
+  const n = Math.max(4, Math.min(64, Math.floor(Number(count) || 28)));
+  for (let i = 0; i < n; i += 1) {
+    // Deterministic low-discrepancy distribution around probe
+    const h1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+    const h2 = Math.sin(i * 78.233 + 3.45) * 43758.5453;
+    const h3 = Math.sin(i * 39.425 + 7.89) * 43758.5453;
+    const fx = (h1 - Math.floor(h1)) * span - r;
+    const fy = (h2 - Math.floor(h2)) * span - r;
+    const fz = (h3 - Math.floor(h3)) * span - r;
+    const sx = px0 + wrap(fx - dirX * driftRate * t);
+    const sy = py0 + wrap(fy - dirY * driftRate * t);
+    const sz = pz0 + wrap(fz - dirZ * driftRate * t);
+    verts.push(
+      sx, sy, sz, 0.72, 0.90, 1.0, alpha,
+      sx - dirX * streakLen, sy - dirY * streakLen, sz - dirZ * streakLen, 0.36, 0.68, 1.0, 0.04
+    );
+  }
+  return verts;
+}
