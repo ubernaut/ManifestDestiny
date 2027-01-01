@@ -27,7 +27,9 @@ import {
   formatStarArchLabel,
   formatStarEvolutionTooltip,
   formatStarGalacticAndHzLine,
+  formatStarMassLumLine,
   formatStarSpectralCode,
+  formatStarSpectralSummary,
   formatSurfaceActivityLine,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
@@ -55,7 +57,9 @@ export {
   formatStarArchLabel,
   formatStarEvolutionTooltip,
   formatStarGalacticAndHzLine,
+  formatStarMassLumLine,
   formatStarSpectralCode,
+  formatStarSpectralSummary,
   formatSurfaceActivityLine,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
@@ -562,11 +566,11 @@ export function createHudController({
       const feH = Number(pStar.feH ?? selStar.metallicityFeH ?? 0);
       const lum = Number(pStar.luminositySolar) || 0;
       const starMetrics = computeStellarPreviewMetrics(selStar);
-      const evoTitle = formatStarEvolutionTooltip(starMetrics);
+      const evoTitle = formatStarEvolutionTooltip(starMetrics, selStar);
       const stats = el('div', 'ws-card');
       const moteLine = Number.isInteger(selStar.bodyIndex) ? `GPU Mote: #${selStar.bodyIndex} (live orbit)` : null;
       if (moteLine) stats.append(el('div', 'item-sub', moteLine));
-      const massLine = el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${lum < 0.01 ? lum.toExponential(2) : lum.toFixed(2)} L☉`);
+      const massLine = el('div', 'item-sub', formatStarMassLumLine(selStar, starMetrics));
       massLine.dataset.testid = 'star-mass-lum';
       massLine.title = evoTitle;
       const archSnowLine = el('div', 'item-sub', formatStarArchAndSnowLine(selStar, starMetrics));
@@ -576,7 +580,7 @@ export function createHudController({
       galHzLine.dataset.testid = 'star-gal-hz';
       galHzLine.title = evoTitle;
       stats.append(
-        el('div', 'item-sub', `Spectral: ${formatStarSpectralCode(selStar)} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
+        el('div', 'item-sub', `Spectral: ${formatStarSpectralSummary(selStar)} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
         el('div', 'item-sub', `Class: ${pStar.generationLabel || 'Main Sequence'}`),
         massLine,
         el('div', 'item-sub', `[Fe/H]: ${feH >= 0 ? '+' : ''}${feH.toFixed(2)} · C/O: ${(selStar.cToO ?? 0.55).toFixed(2)}`),

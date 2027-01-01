@@ -811,6 +811,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **152/152 passing** (`1.86s`); `npm run build:pages` OK (`docs/` verified, `1.25s`, `7650.3 KiB`, `index-B8g8TNY9.js` `378.35 kB` / `124.09 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`03-nebular-genesis.png`** (single-line `Finish Genesis | Back to Galaxy`!), **`04-system-preview-true-scale.png`** (gorgeous translucent spectrograph fill + `400 / 700 / 1000` nm pills!), **`12-mobile-layout.png`** (full CTA + single-line `Arch`/`r_gal`!), and **`10-multiplayer-two-tabs.png`**.
 - **Next (Milestone 72 candidates):** Inspect `Carina-907` companion star luminosity (`HZ ~2.64 AU` in `10`) and clarify binary companion display (`A+B` lum/spectral) if genuine, add **resource-consistent Workshop Undo/Redo stack**, or audit **mobile `390×844` `.mesh-popover`** layout + screenshot.
 
+## Milestone 72 — Binary/Trinary Spectral & Combined-Luminosity Clarity + Off-Screen Target Tactical Edge Chevron (Deploy #69)
+- **Changes:**
+  - Confirmed `Carina-907` genuinely hosts an `A4V` companion beside its `DA-WD` primary (`6.99 L☉ (A+B)` -> `Snow 7.14 AU · HZ ~2.64 AU`).
+  - `src/ui/hudFormatters.js`, `src/ui/hudController.js`: Exported pure `formatStarSpectralSummary` (`'DA-WD + A4V'`, `'G4V + K2V + M4V'`), `formatStarMassLumLine` (`(A+B)` / `(A+B+C)` combined luminosity), and extended `formatStarEvolutionTooltip` with per-component `A:/B:/C:` breakdown; wired cleanly into `GALAXY_SELECT` `Star Info` with zero extra lines.
+  - `src/ui/reticleOverlay.js`: Exported pure `computeOffscreenEdgeIndicator(vp, posChart, opts)` clamping off-screen and behind-camera (`cw <= 1e-6`, zero negative-`w` flip) selected targets to the HUD-free safe box; drew a glowing cyan directional chevron + inward bordered label when `selectedBodyId` is outside the viewport.
+  - `tests/unit/orbitalTelemetry.test.mjs`, `tests/unit/continuousScaleAndMotePick.test.mjs`: Added single/binary/trinary spectral, combined luminosity, and tooltip tests plus real-camera `computeOffscreenEdgeIndicator` tests (in-frame `null`, off-right, behind-and-right no-flip, dead-behind safe clamp).
+- **Verification:** `npm test` **153/153 passing** (`1.60s`); `npm run build:pages` OK (`docs/` verified, `1.07s`, `7652.3 KiB`, `index-Bzqj_S_2.js` `380.43 kB` / `124.92 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`10-multiplayer-two-tabs.png`** (`DA-WD + A4V (8152 K)` & `Lum: 6.99 L☉ (A+B)`!), **`08e-fusion-tug-nuclear-plume.png`** (`[Aurelia-395 b-I] >` cyan edge chevron aligned right along the Hohmann arc!), **`06-probe-4m-true-scale.png`** (zero clutter + emerald launch-window highlight!), and **`12-mobile-layout.png`**.
+- **Next (Milestone 73 candidates):** Add **resource-consistent Workshop Undo/Redo stack** (strictly inventory-consistent via delta replay), audit **mobile `390×844` `.mesh-popover`** layout with screenshot, or extract **pure debug/state-snapshot helper module** from `src/main.js` (`~2,624` lines).
+
 
 
 

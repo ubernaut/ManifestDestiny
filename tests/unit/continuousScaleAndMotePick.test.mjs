@@ -8,9 +8,10 @@ import {
   projectTrueScaleBodyToChart,
   wrapPeriodicMpc
 } from '../../src/core/continuousCamera.js';
-import { AU_M } from '../../src/core/universeConstants.js';
+import { AU_M, COSMIC_STATE_AT_16_GYR } from '../../src/core/universeConstants.js';
 import { deriveStarSystemFromGalacticLocation } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
-import { COSMIC_STATE_AT_16_GYR } from '../../src/core/universeConstants.js';
+import { mat4LookAt, mat4Mul, mat4Perspective } from '../../src/render/picking.js';
+import { computeOffscreenEdgeIndicator } from '../../src/ui/reticleOverlay.js';
 
 test('idealBodyFramingLog10Span frames stars, Earth, ringed giants, and asteroids proportionally', () => {
   const sunSpan = idealBodyFramingLog10Span({ isStar: true, radiusKm: 696340 });
@@ -242,4 +243,32 @@ test('yaw-only flyTo preserves in-progress descent span target instead of clobbe
   for (let i = 0; i < 12; i += 1) cam.step(0.05);
   const finalSnap = cam.getSnapshot();
   assert.ok(Math.abs(finalSnap.log10SpanM - 1.15) < 0.02, `Expected preserved descent to ~1.15, got ${finalSnap.log10SpanM}`);
+});
+
+test('computeOffscreenEdgeIndicator returns null in-frame and clamps off-screen/behind points without w-flip', () => {
+  const proj = mat4Perspective(0.9, 1280 / 720, 0.1, 1000);
+  const view = mat4LookAt([0, 0, 10], [0, 0, 0], [0, 1, 0]);
+  const vp = mat4Mul(proj, view);
+  const opts = { widthCss: 1280, heightCss: 720, rightPanelWide: false };
+
+  assert.equal(computeOffscreenEdgeIndicator(vp, [0, 0, 0], opts), null);
+
+  const right = computeOffscreenEdgeIndicator(vp, [30, 0, 0], opts);
+  assert.ok(right);
+  assert.equal(right.behind, false);
+  assert.equal(right.x, 1280 - 314);
+  assert.ok(Math.abs(right.angleRad) < 0.05, `Expected ~0 rad pointing right, got ${right.angleRad}`);
+
+  const behindRight = computeOffscreenEdgeIndicator(vp, [10, 0, 25], opts);
+  assert.ok(behindRight);
+  assert.equal(behindRight.behind, true);
+  assert.ok(behindRight.ux > 0, `Expected right-pointing vector without negative-w flip, got ux=${behindRight.ux}`);
+  assert.ok(behindRight.x >= 314 && behindRight.x <= 1280 - 314);
+
+  const deadBehind = computeOffscreenEdgeIndicator(vp, [0, 0, 25], opts);
+  assert.ok(deadBehind);
+  assert.equal(deadBehind.behind, true);
+  assert.equal(deadBehind.uy, 1);
+  assert.ok(Number.isFinite(deadBehind.angleRad));
+  assert.equal(deadBehind.y, 720 - 68);
 });

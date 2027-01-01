@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, sortStarCatalog } from '../../src/ui/hudController.js';
+import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -690,4 +690,31 @@ test('computeStellarPreviewMetrics and GALAXY_SELECT star formatters stay exact 
   assert.equal(galHz, 'r_gal 4.9 kpc · HZ ~1.20 AU');
   assert.match(formatStarEvolutionTooltip(sm), /Main-Sequence Lifetime ~10\.0 Gyr/);
   assert.match(formatStarEvolutionTooltip(wm), /Stellar Remnant \(cooling\)/);
+
+  const wdBin = {
+    architecture: 'binary-s-type',
+    stars: [
+      { massSolar: 0.641, luminositySolar: 1.42e-4, spectralCode: 'DA-WD' },
+      { massSolar: 1.009, luminositySolar: 1.11, spectralCode: 'G3V' }
+    ]
+  };
+  const trinary = {
+    architecture: 'hierarchical-trinary',
+    stars: [
+      { massSolar: 1.1, luminositySolar: 1.5, spectralCode: 'G4V' },
+      { massSolar: 0.78, luminositySolar: 0.35, spectralCode: 'K2V' },
+      { massSolar: 0.32, luminositySolar: 0.014, spectralCode: 'M4V' }
+    ]
+  };
+  assert.equal(formatStarSpectralSummary(mDwarf), 'M4V');
+  assert.equal(formatStarSpectralSummary(wdBin), 'DA-WD + G3V');
+  assert.equal(formatStarSpectralSummary(trinary), 'G4V + K2V + M4V');
+
+  const singleMl = formatStarMassLumLine(mDwarf, mm);
+  const binMl = formatStarMassLumLine(wdBin, computeStellarPreviewMetrics(wdBin));
+  const triMl = formatStarMassLumLine(trinary, computeStellarPreviewMetrics(trinary));
+  assert.equal(singleMl, 'Mass: 0.250 M☉ · Lum: 0.01 L☉');
+  assert.ok(binMl.includes('(A+B)') && binMl.length <= 38, `binMl unexpected: ${binMl}`);
+  assert.ok(triMl.includes('(A+B+C)') && triMl.length <= 38, `triMl unexpected: ${triMl}`);
+  assert.match(formatStarEvolutionTooltip(computeStellarPreviewMetrics(wdBin), wdBin), /A:DA-WD .* B:G3V 1\.11L☉/);
 });

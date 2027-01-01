@@ -54,6 +54,69 @@ function drawStarburst(ctx, cx, cy, r, rgb, alpha) {
   ctx.restore();
 }
 
+/**
+ * Computes a clamped HUD-safe edge chevron for an off-screen or behind-camera
+ * target position using perspective clip coordinates (avoids negative-w flips).
+ * Returns null when the target is already visible inside the safe viewport box.
+ */
+export function computeOffscreenEdgeIndicator(vp, posChart, {
+  widthCss = 1280,
+  heightCss = 720,
+  rightPanelWide = false
+} = {}) {
+  if (!vp || !posChart) return null;
+  const x = Number(posChart[0]) || 0;
+  const y = Number(posChart[1]) || 0;
+  const z = Number(posChart[2]) || 0;
+  const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+  const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+  const cz = vp[2] * x + vp[6] * y + vp[10] * z + vp[14];
+  const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+
+  const isWide = widthCss > 920;
+  const minX = isWide ? 314 : 24;
+  const maxX = isWide ? Math.max(360, widthCss - (rightPanelWide ? 374 : 314)) : Math.max(60, widthCss - 24);
+  const minY = isWide ? 66 : 104;
+  const maxY = isWide ? Math.max(120, heightCss - 68) : Math.max(160, heightCss - 160);
+
+  if (cw > 1e-6) {
+    const ndcX = cx / cw;
+    const ndcY = cy / cw;
+    const ndcZ = cz / cw;
+    const sx = (ndcX * 0.5 + 0.5) * widthCss;
+    const sy = (-ndcY * 0.5 + 0.5) * heightCss;
+    if (ndcZ >= 0 && ndcZ <= 1 && sx >= minX - 18 && sx <= maxX + 18 && sy >= minY - 12 && sy <= maxY + 12) {
+      return null;
+    }
+  }
+
+  let dx = cx * (widthCss * 0.5);
+  let dy = -cy * (heightCss * 0.5);
+  const len = Math.hypot(dx, dy);
+  let ux = 0;
+  let uy = 1;
+  if (len >= 1e-6) {
+    ux = dx / len;
+    uy = dy / len;
+  }
+  const centerX = 0.5 * (minX + maxX);
+  const centerY = 0.5 * (minY + maxY);
+  const halfW = Math.max(1, 0.5 * (maxX - minX));
+  const halfH = Math.max(1, 0.5 * (maxY - minY));
+  const tX = Math.abs(ux) > 1e-6 ? halfW / Math.abs(ux) : Infinity;
+  const tY = Math.abs(uy) > 1e-6 ? halfH / Math.abs(uy) : Infinity;
+  const t = Math.min(tX, tY);
+
+  return {
+    x: centerX + ux * t,
+    y: centerY + uy * t,
+    angleRad: Math.atan2(uy, ux),
+    ux,
+    uy,
+    behind: cw <= 1e-6
+  };
+}
+
 export function createReticleOverlay(canvasEl) {
   const ctx = canvasEl ? canvasEl.getContext('2d') : null;
 
@@ -432,6 +495,32 @@ export function createReticleOverlay(canvasEl) {
               isSel
             );
             ctx.restore();
+          }
+        }
+      }
+
+      if (selectedBodyId && !rightPanelWide) {
+        const selBody = bodies.find((b) => b.id === selectedBodyId);
+        if (selBody?.posChart) {
+          const ind = computeOffscreenEdgeIndicator(vp, selBody.posChart, { widthCss, heightCss, rightPanelWide });
+          if (ind) {
+            ctx.save();
+            ctx.translate(ind.x, ind.y);
+            ctx.rotate(ind.angleRad);
+            ctx.fillStyle = 'rgba(78, 200, 255, 0.28)';
+            ctx.strokeStyle = '#4ec8ff';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(11, 0);
+            ctx.lineTo(-6, -7);
+            ctx.lineTo(-3, 0);
+            ctx.lineTo(-6, 7);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 18);
+            drawTag(shortName, ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', 'rgba(78,200,255,0.65)', true);
           }
         }
       }

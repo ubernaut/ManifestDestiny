@@ -403,13 +403,48 @@ export function formatStarGalacticAndHzLine(starSystem, metrics) {
   return `r_gal ${rKpc} kpc · HZ ~${formatCompactAu(metrics?.hzCenterAu)} AU`;
 }
 
-export function formatStarEvolutionTooltip(metrics) {
+function fmtLumCompact(l) {
+  const lum = Math.max(0, Number(l) || 0);
+  if (lum < 0.01) return lum.toExponential(2);
+  if (lum >= 100) return lum.toFixed(0);
+  return lum.toFixed(2);
+}
+
+export function formatStarSpectralSummary(starSystem) {
+  const stars = Array.isArray(starSystem?.stars) && starSystem.stars.length > 0
+    ? starSystem.stars
+    : [{}];
+  return stars.slice(0, 3).map((s) => s?.spectralCode || s?.spectralType || 'G2V').join(' + ');
+}
+
+export function formatStarMassLumLine(starSystem, metrics) {
+  const stars = Array.isArray(starSystem?.stars) ? starSystem.stars : [];
+  const p = stars[0] || {};
+  const mass = Number(p.massSolar) || 1.0;
+  if (stars.length > 1) {
+    const totalLum = Number(metrics?.totalLumSolar) || Number(p.luminositySolar) || 0;
+    const suffix = stars.length >= 3 ? 'A+B+C' : 'A+B';
+    return `Mass: ${mass.toFixed(2)} M☉ · Lum: ${fmtLumCompact(totalLum)} L☉ (${suffix})`;
+  }
+  return `Mass: ${mass.toFixed(3)} M☉ · Lum: ${fmtLumCompact(Number(p.luminositySolar) || 0)} L☉`;
+}
+
+export function formatStarEvolutionTooltip(metrics, starSystem = null) {
   const snow = formatCompactAu(metrics?.snowLineAu);
   const hz = formatCompactAu(metrics?.hzCenterAu);
+  let base;
   if (metrics?.isRemnant || !Number.isFinite(metrics?.mainSeqLifetimeGyr)) {
-    return `Stellar Remnant (cooling) · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
+    base = `Stellar Remnant (cooling) · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
+  } else {
+    const t = Number(metrics.mainSeqLifetimeGyr);
+    const tStr = t < 1 ? `${Math.round(t * 1000)} Myr` : (t > 999 ? '>1000 Gyr' : `${t.toFixed(1)} Gyr`);
+    base = `Main-Sequence Lifetime ~${tStr} · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
   }
-  const t = Number(metrics.mainSeqLifetimeGyr);
-  const tStr = t < 1 ? `${Math.round(t * 1000)} Myr` : (t > 999 ? '>1000 Gyr' : `${t.toFixed(1)} Gyr`);
-  return `Main-Sequence Lifetime ~${tStr} · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
+  if (Array.isArray(starSystem?.stars) && starSystem.stars.length > 1) {
+    const comp = starSystem.stars.slice(0, 3)
+      .map((s, i) => `${['A', 'B', 'C'][i]}:${s?.spectralCode || s?.spectralType || '?'} ${fmtLumCompact(Number(s?.luminositySolar) || 0)}L☉`)
+      .join(' ');
+    return `${base} · ${comp}`;
+  }
+  return base;
 }
