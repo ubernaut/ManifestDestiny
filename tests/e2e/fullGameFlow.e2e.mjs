@@ -371,8 +371,14 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     const surfAfter = await page.evaluate(() => window.__manifestDestiny.getState());
     expect(surfAfter.workshopParts).toBeGreaterThan(surfBefore.workshopParts);
     expect(surfAfter.inventory.totalMassKg).toBeLessThan(surfBefore.inventory.totalMassKg);
-    expect(surfAfter.capabilities.solarPowerW).toBeGreaterThan(surfBefore.capabilities.solarPowerW);
-    expect(surfAfter.capabilities.powerW).toBeGreaterThan(surfBefore.capabilities.powerW);
+    expect(surfAfter.capabilities.solarAreaM2).toBeGreaterThan(surfBefore.capabilities.solarAreaM2);
+    if (surfAfter.localSolarFluxWM2 > 0) {
+      expect(surfAfter.capabilities.solarPowerW).toBeGreaterThan(surfBefore.capabilities.solarPowerW);
+      expect(surfAfter.capabilities.powerW).toBeGreaterThan(surfBefore.capabilities.powerW);
+    } else {
+      // Genuine total planetary eclipse (e.g. moon behind parent gas giant): zero solar flux yields 0 W
+      expect(surfAfter.capabilities.solarPowerW).toBe(0);
+    }
     await page.evaluate(() => {
       const p = document.getElementById('panel-right');
       if (p) p.scrollTop = 0;

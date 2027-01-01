@@ -23,7 +23,12 @@ import {
   projectTrueScaleBodyToChart
 } from './core/continuousCamera.js';
 import { createElementalInventory } from './sim/resourceEconomy.js';
-import { computeAssemblyBottomClearanceM, createStarterVnProbeAssembly } from './workshop/vnProbeBlueprints.js';
+import {
+  computeAssemblyAftNozzleOffsetM,
+  computeAssemblyBottomClearanceM,
+  computeAssemblyBowOffsetM,
+  createStarterVnProbeAssembly
+} from './workshop/vnProbeBlueprints.js';
 import { createWorkshopCoreBridge } from './workshop/workshopCoreBridge.js';
 import { createWorkshopUiController } from './workshop/workshopUiController.js';
 import { createCosmologySim } from './sim/cosmologySim.js';
@@ -2129,6 +2134,9 @@ async function boot() {
         if (probeOverlays.partBoxes.length > 0) partBoxes.push(...probeOverlays.partBoxes);
 
         const meterToChart = 1.0 / cam.chartScaleM;
+        const spaceFovParity = currentWeights.workshopProbe > 0.01
+          ? Math.tan(cam.fovYRad * 0.5) / Math.tan(WORKSHOP_OVERLAY_FOV_Y_RAD * 0.5)
+          : 1.0;
         if (phase === GAME_PHASES.PROBE_PLAY) {
           thrusterPlumeOverlay = buildThrusterPlumeOverlay({
             probePosChart: probeRenderPosChart,
@@ -2136,6 +2144,9 @@ async function boot() {
             throttle: probeState.throttle,
             nuclearPowerW: caps.nuclearPowerW,
             meterToChart,
+            nozzleOffsetM: computeAssemblyAftNozzleOffsetM(workshopBridge.getAssembly()),
+            fovParity: spaceFovParity,
+            headingYaw: probeState.headingInitialized ? probeState.headingYaw : null,
             timeS
           });
           if (thrusterPlumeOverlay?.lineVerts) {
@@ -2163,12 +2174,26 @@ async function boot() {
               const bz = tProj.posChart[2] - probeRenderPosChart[2];
               const bDist = Math.hypot(bx, by, bz) || 1;
               const bDir = [bx / bDist, by / bDist, bz / bDist];
-              const bowDist = Math.min(bDist * 0.12, Math.min(0.65, 0.35 / cam.chartScaleM));
-              const startPt = [
-                probeRenderPosChart[0] + bDir[0] * bowDist,
-                probeRenderPosChart[1] + bDir[1] * bowDist,
-                probeRenderPosChart[2] + bDir[2] * bowDist
-              ];
+              let bowDist;
+              let startPt;
+              if (currentWeights.workshopProbe > 0.01 && probeState.headingInitialized) {
+                const bowOffsetM = computeAssemblyBowOffsetM(workshopBridge.getAssembly());
+                bowDist = Math.min(bDist * 0.18, bowOffsetM * spaceFovParity * meterToChart);
+                const bowDirX = Math.sin(probeState.headingYaw);
+                const bowDirZ = Math.cos(probeState.headingYaw);
+                startPt = [
+                  probeRenderPosChart[0] + bowDirX * bowDist,
+                  probeRenderPosChart[1],
+                  probeRenderPosChart[2] + bowDirZ * bowDist
+                ];
+              } else {
+                bowDist = Math.min(bDist * 0.12, Math.min(0.65, 0.35 / cam.chartScaleM));
+                startPt = [
+                  probeRenderPosChart[0] + bDir[0] * bowDist,
+                  probeRenderPosChart[1] + bDir[1] * bowDist,
+                  probeRenderPosChart[2] + bDir[2] * bowDist
+                ];
+              }
               const surfDist = Math.max(bowDist + 0.5, bDist - tProj.radiusChart * 1.03);
               const surfacePt = [
                 probeRenderPosChart[0] + bDir[0] * surfDist,
@@ -2428,7 +2453,9 @@ async function boot() {
       workshopOverlay = {
         alpha: currentWeights.workshopProbe,
         camera: {
-          yaw: cam.yaw,
+          yaw: (!workshopMode && phase === GAME_PHASES.PROBE_PLAY)
+            ? (cam.yaw - (probeState.headingYaw || 0))
+            : cam.yaw,
           pitch: cam.pitch,
           distance: clamp(cam.workshopCamDistM, 2.5, 450.0),
           target: [0, 0, 0],

@@ -118,6 +118,9 @@ export function buildThrusterPlumeOverlay({
   throttle = 0,
   nuclearPowerW = 0,
   meterToChart = 1,
+  nozzleOffsetM = 1.12,
+  fovParity = 1.0,
+  headingYaw = null,
   timeS = 0
 } = {}) {
   const clampedThrottle = Math.max(0, Math.min(1, Number(throttle) || 0));
@@ -133,27 +136,51 @@ export function buildThrusterPlumeOverlay({
   const ez = -tz / len;
   const isNuclear = Number(nuclearPowerW) > 1000;
   const m2c = Math.max(1e-6, Number(meterToChart) || 1);
-  const nozzleOffset = 1.12 * m2c;
+  const safeFovParity = Math.max(0.5, Number(fovParity) || 1.0);
+  const nozzleOffset = Math.max(0.4, Number(nozzleOffsetM) || 1.12) * safeFovParity * m2c;
   const shimmer = 0.94 + 0.06 * Math.sin((Number(timeS) || 0) * 28.0);
-  const plumeLen = (isNuclear ? 2.6 : 1.85) * (0.55 + clampedThrottle * 0.95) * m2c * shimmer;
+  const plumeLen = (isNuclear ? 2.6 : 1.85) * (0.55 + clampedThrottle * 0.95) * m2c * safeFovParity * shimmer;
 
-  const nozzleChart = [
-    probePosChart[0] + ex * nozzleOffset,
-    probePosChart[1] + ey * nozzleOffset,
-    probePosChart[2] + ez * nozzleOffset
-  ];
+  const hasHeading = headingYaw !== null && headingYaw !== undefined && Number.isFinite(Number(headingYaw));
+  let nozzleChart;
+  let pxDir;
+  let pyDir;
+  let pzDir;
+  if (hasHeading) {
+    const h = Number(headingYaw);
+    const aftX = -Math.sin(h);
+    const aftZ = -Math.cos(h);
+    nozzleChart = [
+      probePosChart[0] + aftX * nozzleOffset,
+      probePosChart[1],
+      probePosChart[2] + aftZ * nozzleOffset
+    ];
+    const horizMag = Math.sqrt(Math.max(0.0, 1.0 - ey * ey));
+    pxDir = aftX * horizMag;
+    pyDir = ey;
+    pzDir = aftZ * horizMag;
+  } else {
+    pxDir = ex;
+    pyDir = ey;
+    pzDir = ez;
+    nozzleChart = [
+      probePosChart[0] + ex * nozzleOffset,
+      probePosChart[1] + ey * nozzleOffset,
+      probePosChart[2] + ez * nozzleOffset
+    ];
+  }
   const tipChart = [
-    nozzleChart[0] + ex * plumeLen,
-    nozzleChart[1] + ey * plumeLen,
-    nozzleChart[2] + ez * plumeLen
+    nozzleChart[0] + pxDir * plumeLen,
+    nozzleChart[1] + pyDir * plumeLen,
+    nozzleChart[2] + pzDir * plumeLen
   ];
   const colorRgb = isNuclear ? [0.68, 0.92, 1.0] : [0.36, 0.74, 1.0];
 
   // Perpendicular basis for faint 3D exhaust cone rays
-  const upRef = Math.abs(ey) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-  let px = ey * upRef[2] - ez * upRef[1];
-  let py = ez * upRef[0] - ex * upRef[2];
-  let pz = ex * upRef[1] - ey * upRef[0];
+  const upRef = Math.abs(pyDir) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let px = pyDir * upRef[2] - pzDir * upRef[1];
+  let py = pzDir * upRef[0] - pxDir * upRef[2];
+  let pz = pxDir * upRef[1] - pyDir * upRef[0];
   const pLen = Math.hypot(px, py, pz) || 1;
   px /= pLen;
   py /= pLen;

@@ -95,6 +95,19 @@ test('Superconducting Fusion Tug: Advisor harvest -> stoichiometric refit -> nuc
   await page.waitForTimeout(350);
   const camBurn = await page.evaluate(() => window.__manifestDestiny.getCameraState());
   expect(camBurn.centerBlend).toBeLessThan(0.05);
+  const alignCheck = await page.evaluate(() => {
+    const p = window.__manifestDestiny.getState().probe;
+    const targetYaw = Math.atan2(p.thrustDir[0], p.thrustDir[2]);
+    return {
+      headingInitialized: p.headingInitialized,
+      throttle: p.throttle,
+      horizThrust: Math.hypot(p.thrustDir[0], p.thrustDir[2]),
+      cosAlign: Math.cos(p.headingYaw - targetYaw)
+    };
+  });
+  expect(alignCheck.headingInitialized).toBe(true);
+  expect(alignCheck.horizThrust).toBeGreaterThan(0.05);
+  expect(alignCheck.cosAlign).toBeGreaterThan(0.9);
   await expect(page.locator('#md-probe-live-power')).toContainText('MW');
   await page.screenshot({ path: 'test-results/screenshots/08e-fusion-tug-nuclear-plume.png' });
 

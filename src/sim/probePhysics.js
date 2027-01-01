@@ -55,6 +55,8 @@ export function createProbeState({
     posM: [Number(posM[0]) || 0, Number(posM[1]) || 0, Number(posM[2]) || 0],
     velMS: [Number(velMS[0]) || 0, Number(velMS[1]) || 0, Number(velMS[2]) || 0],
     quat: [...quat],
+    headingYaw: 0,
+    headingInitialized: false,
     thrustDir: [0, 0, 0],
     throttle: 0,
     targetBodyId,
@@ -66,6 +68,30 @@ export function createProbeState({
     lastHarvestRateKgS: 0,
     distanceToTargetM: Infinity
   };
+}
+
+/**
+ * Smoothly slews `currentYaw` toward `targetYaw` along the shortest angular arc
+ * across the ±π seam using exponential damping.
+ */
+export function stepProbeHeadingYaw(currentYaw, targetYaw, dtS, turnRateRadS = 9.0) {
+  const cur = Number(currentYaw) || 0;
+  const tgt = Number(targetYaw) || 0;
+  const dt = clamp(Number(dtS) || 0, 0, 2.0);
+  const rate = Math.max(0.1, Number(turnRateRadS) || 9.0);
+  let diff = (tgt - cur) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * (1.0 - Math.exp(-rate * dt));
+}
+
+function updateProbeHeading(probe, desiredYaw, dt, turnRateRadS = 9.0) {
+  if (!probe.headingInitialized) {
+    probe.headingYaw = desiredYaw;
+    probe.headingInitialized = true;
+  } else {
+    probe.headingYaw = stepProbeHeadingYaw(probe.headingYaw, desiredYaw, dt, turnRateRadS);
+  }
 }
 
 /**
@@ -187,6 +213,9 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
     const burnSign = u < 0.5 ? 1 : -1;
     probe.thrustDir = [pose.tangent[0] * burnSign, pose.tangent[1] * burnSign, pose.tangent[2] * burnSign];
     probe.throttle = clamp(0.25 + pose.speedWeight * 0.4, 0.25, 1.0);
+    if (Math.hypot(probe.thrustDir[0], probe.thrustDir[2]) > 0.05) {
+      updateProbeHeading(probe, Math.atan2(probe.thrustDir[0], probe.thrustDir[2]), dt, 9.0);
+    }
     probe.distanceToTargetM = Math.max(0, v3Norm(v3Sub(tp, probe.posM)) - bodyRadiusM(targetBody));
 
     if (u >= 1) {
@@ -329,6 +358,18 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
         probe.velMS[1] -= vn * ny * 1.15;
         probe.velMS[2] -= vn * nz * 1.15;
       }
+    }
+  }
+
+  // Smoothly align +Z bow with thrust direction (Expanse flip-and-burn) or mining target
+  if (probe.throttle > 0.05 && Math.hypot(probe.thrustDir[0], probe.thrustDir[2]) > 0.05) {
+    updateProbeHeading(probe, Math.atan2(probe.thrustDir[0], probe.thrustDir[2]), dt, 9.0);
+  } else if (probe.miningActive && targetBody) {
+    const tp = bodyPositionM(targetBody);
+    const mdx = tp[0] - probe.posM[0];
+    const mdz = tp[2] - probe.posM[2];
+    if (Math.hypot(mdx, mdz) > 1e-3) {
+      updateProbeHeading(probe, Math.atan2(mdx, mdz), dt, 7.5);
     }
   }
 

@@ -675,3 +675,49 @@ export function computeAssemblyBottomClearanceM(assembly) {
   }
   return Math.max(0.45, Math.min(2.5, -minY + 0.05));
 }
+
+function computeAssemblyHalfExtentZ(p, degToRad) {
+  const sx = Math.max(0.01, Number(p?.scale?.[0]) || 0.1);
+  const sy = Math.max(0.01, Number(p?.scale?.[1]) || 0.1);
+  const sz = Math.max(0.01, Number(p?.scale?.[2]) || 0.1);
+  const rx = (Number(p?.rotDeg?.[0]) || 0) * degToRad;
+  const ry = (Number(p?.rotDeg?.[1]) || 0) * degToRad;
+  const cx = Math.cos(rx);
+  const sxR = Math.sin(rx);
+  const cy = Math.cos(ry);
+  const syR = Math.sin(ry);
+  // Row 2 (world Z) of R = Rz(rz) * Ry(ry) * Rx(rx): [-sin(ry), cos(ry)*sin(rx), cos(ry)*cos(rx)]
+  return Math.abs(-syR) * sx + Math.abs(cy * sxR) * sy + Math.abs(cy * cx) * sz;
+}
+
+/**
+ * Computes physical aft (-Z) nozzle extent [m] from assembly origin to its aft-most
+ * rotated part face so exhaust plumes erupt flush from each craft's tungsten nozzle bell.
+ */
+export function computeAssemblyAftNozzleOffsetM(assembly) {
+  if (!assembly || !Array.isArray(assembly.parts) || assembly.parts.length === 0) return 1.12;
+  const degToRad = Math.PI / 180;
+  let minZ = 0;
+  for (const p of assembly.parts) {
+    const pz = Number(p?.pos?.[2]) || 0;
+    const halfZ = computeAssemblyHalfExtentZ(p, degToRad);
+    minZ = Math.min(minZ, pz - halfZ);
+  }
+  return Math.max(0.75, Math.min(3.0, -minZ));
+}
+
+/**
+ * Computes physical bow (+Z) emitter extent [m] from assembly origin to its forward-most
+ * rotated part face so mining beams anchor cleanly on each craft's bow tip.
+ */
+export function computeAssemblyBowOffsetM(assembly) {
+  if (!assembly || !Array.isArray(assembly.parts) || assembly.parts.length === 0) return 1.05;
+  const degToRad = Math.PI / 180;
+  let maxZ = 0;
+  for (const p of assembly.parts) {
+    const pz = Number(p?.pos?.[2]) || 0;
+    const halfZ = computeAssemblyHalfExtentZ(p, degToRad);
+    maxZ = Math.max(maxZ, pz + halfZ);
+  }
+  return Math.max(0.65, Math.min(3.0, maxZ));
+}

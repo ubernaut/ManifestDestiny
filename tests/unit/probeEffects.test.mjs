@@ -66,3 +66,28 @@ test('buildChildProbeBeamPrimitives terminates on target front surface and blend
   assert.ok(Math.abs(res.lineVerts[4] - 0.74) < 1e-6);
   assert.ok(Math.abs(res.lineVerts[5] - 0.31) < 1e-6);
 });
+
+test('buildThrusterPlumeOverlay locks nozzle rim and exhaust axis to headingYaw with FOV parity', () => {
+  const fovParity = 1.1865;
+  const nozzleOffsetM = 1.68;
+  const headingYaw = Math.PI / 2; // bow +X, aft nozzle -X
+  // Simulate mid-flip where thrustDir is +Z while craft heading is still +X
+  const plume = buildThrusterPlumeOverlay({
+    probePosChart: [1, 2, 3],
+    thrustDir: [0, 0, 1],
+    throttle: 1.0,
+    nuclearPowerW: 11_400_000,
+    meterToChart: 2.0,
+    nozzleOffsetM,
+    fovParity,
+    headingYaw,
+    timeS: 0
+  });
+  assert.ok(plume);
+  const expectedOffset = nozzleOffsetM * fovParity * 2.0;
+  assert.ok(Math.abs(plume.nozzleChart[0] - (1 - expectedOffset)) < 1e-6, 'Nozzle X must follow -sin(headingYaw)');
+  assert.ok(Math.abs(plume.nozzleChart[1] - 2) < 1e-6, 'Nozzle Y must stay on craft centerline');
+  assert.ok(Math.abs(plume.nozzleChart[2] - 3) < 1e-6, 'Nozzle Z must follow -cos(headingYaw), not raw -thrustDir');
+  assert.ok(plume.tipChart[0] < plume.nozzleChart[0], 'Exhaust tip must extend straight aft along -sin(headingYaw)');
+  assert.ok(Math.abs(plume.tipChart[2] - plume.nozzleChart[2]) < 1e-6, 'Plume must not pierce sideways through hull mid-slew');
+});

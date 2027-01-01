@@ -4,7 +4,10 @@ import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemb
 import {
   VNPROBE_MODULE_BLUEPRINTS,
   appendBlueprintToAssembly,
+  computeAssemblyAftNozzleOffsetM,
+  computeAssemblyBowOffsetM,
   computeBlueprintBom,
+  createPresetShipAssembly,
   createStarterVnProbeAssembly,
   deriveProbeCapabilitiesFromAssembly
 } from '../../src/workshop/vnProbeBlueprints.js';
@@ -15,6 +18,7 @@ import {
 import {
   clampProbeSpeedRelativeToBody,
   createProbeState,
+  stepProbeHeadingYaw,
   stepProbePhysics,
   stepResourceHarvesting
 } from '../../src/sim/probePhysics.js';
@@ -134,4 +138,80 @@ test('Hohmann transfer autopilot clears star, flips prograde to retrograde, and 
   clampProbeSpeedRelativeToBody(probe, bodies[1], 25_000);
   const relSpeed = Math.hypot(probe.velMS[0] - bodies[1].velMS[0], probe.velMS[1] - bodies[1].velMS[1], probe.velMS[2] - bodies[1].velMS[2]);
   assert.ok(relSpeed <= 25_000 + 1e-6);
+});
+
+test('assembly aft-nozzle and bow offsets match exact rotated part bounds across presets', () => {
+  const cases = [
+    ['starter', createStarterVnProbeAssembly(), 1.44, 1.23],
+    ['deep-core-harvester', createPresetShipAssembly('deep-core-harvester'), 1.44, 1.50],
+    ['fusion-tug', createPresetShipAssembly('fusion-tug'), 1.68, 1.15],
+    ['alon-recon-scout', createPresetShipAssembly('alon-recon-scout'), 0.84, 1.00],
+    ['surface-geology-lander', createPresetShipAssembly('surface-geology-lander'), 0.88, 0.88]
+  ];
+  for (const [label, asm, expAft, expBow] of cases) {
+    assert.ok(Math.abs(computeAssemblyAftNozzleOffsetM(asm) - expAft) < 1e-6, `${label} aft offset`);
+    assert.ok(Math.abs(computeAssemblyBowOffsetM(asm) - expBow) < 1e-6, `${label} bow offset`);
+  }
+  assert.equal(computeAssemblyAftNozzleOffsetM(null), 1.12);
+  assert.equal(computeAssemblyBowOffsetM(null), 1.05);
+});
+
+test('stepProbeHeadingYaw wraps shortest arc, Hohmann flips 180°, and mining bow-locks target', () => {
+  const nearSeam = stepProbeHeadingYaw(Math.PI - 0.1, -Math.PI + 0.1, 0.1, 9.0);
+  assert.ok(nearSeam > Math.PI - 0.1, `Expected shortest arc crossing +PI, got ${nearSeam}`);
+  const converged = stepProbeHeadingYaw(0, Math.PI / 2, 2.0, 9.0);
+  assert.ok(Math.abs(converged - Math.PI / 2) < 1e-4);
+
+  const bodies = [
+    { id: 'star', isStar: true, massKg: M_SUN_KG, radiusM: 6.96e8, posM: [0, 0, 0], velMS: [0, 0, 0] },
+    { id: 'target', isStar: false, massKg: M_EARTH_KG, radiusM: R_EARTH_M, posM: [-1.4 * AU_M, 0, 0], velMS: [0, 0, -25_160] }
+  ];
+  const caps = deriveProbeCapabilitiesFromAssembly(createStarterVnProbeAssembly());
+  const probe = createProbeState({
+    posM: [AU_M, 0, 0],
+    velMS: [0, 0, 29_780],
+    targetBodyId: 'target'
+  });
+  probe.autopilotApproach = true;
+
+  let earlyVelAlign = null;
+  let lateVelAlign = null;
+  let steps = 0;
+  while (probe.autopilotApproach && steps < 400) {
+    stepProbePhysics(probe, bodies, caps, { inertialDamper: true }, 0.05);
+    const prog = probe.transferPlan ? probe.transferPlan.elapsedS / probe.transferPlan.durationS : 1;
+    const hSpd = Math.hypot(probe.velMS[0], probe.velMS[2]);
+    if (hSpd > 1e-3) {
+      const velYaw = Math.atan2(probe.velMS[0], probe.velMS[2]);
+      if (prog > 0.15 && prog < 0.25 && earlyVelAlign === null) earlyVelAlign = Math.cos(probe.headingYaw - velYaw);
+      if (prog > 0.78 && prog < 0.88 && lateVelAlign === null) lateVelAlign = Math.cos(probe.headingYaw - velYaw);
+    }
+    steps += 1;
+  }
+  assert.equal(probe.headingInitialized, true);
+  assert.ok(earlyVelAlign !== null && lateVelAlign !== null);
+  assert.ok(earlyVelAlign > 0.9, `Expected prograde bow alignment before midpoint, got ${earlyVelAlign}`);
+  assert.ok(lateVelAlign < -0.9, `Expected retrograde bow alignment after midpoint, got ${lateVelAlign}`);
+
+  // Radial transfer confirms exact ~180° inertial Expanse flip-and-burn reversal
+  const radialTarget = { id: 'rad', isStar: false, massKg: M_EARTH_KG, radiusM: R_EARTH_M, posM: [1.4 * AU_M, 0, 0], velMS: [0, 0, 0] };
+  const radialProbe = createProbeState({ posM: [AU_M, 0, 0], velMS: [0, 0, 0], targetBodyId: 'rad' });
+  radialProbe.autopilotApproach = true;
+  let rEarlyYaw = null;
+  let rLateYaw = null;
+  for (let i = 0; i < 400 && radialProbe.autopilotApproach; i += 1) {
+    stepProbePhysics(radialProbe, [bodies[0], radialTarget], caps, { inertialDamper: true }, 0.05);
+    const prog = radialProbe.transferPlan ? radialProbe.transferPlan.elapsedS / radialProbe.transferPlan.durationS : 1;
+    if (prog > 0.15 && prog < 0.25 && rEarlyYaw === null) rEarlyYaw = radialProbe.headingYaw;
+    if (prog > 0.8 && prog < 0.9 && rLateYaw === null) rLateYaw = radialProbe.headingYaw;
+  }
+  assert.ok(rEarlyYaw !== null && rLateYaw !== null);
+  assert.ok(Math.cos(rEarlyYaw - rLateYaw) < -0.99, `Expected ~180° radial flip-and-burn (${rEarlyYaw} vs ${rLateYaw})`);
+
+  // Coasting mining bow-locks onto targetBody
+  probe.posM = [-1.4 * AU_M + 2e7, 0, 0];
+  probe.miningActive = true;
+  probe.headingInitialized = false;
+  stepProbePhysics(probe, bodies, caps, { inertialDamper: true }, 0.05);
+  assert.ok(Math.cos(probe.headingYaw - Math.atan2(-2e7, 0)) > 0.99, 'Expected bow to aim straight at mining target');
 });
