@@ -7,6 +7,7 @@ import {
   estimateProjectedRadiusPx,
   projectTrueScaleBodyToChart
 } from '../core/continuousCamera.js';
+import { computeHabitableZoneAu } from '../core/orbitalTelemetry.js';
 import { computeSecondaryStarLight } from '../core/multiStarLighting.js';
 import { bodyPositionM } from '../sim/probePhysics.js';
 import { isCryoWorldEffective, latLonDegToUnitNormal } from '../sim/planetaryGeologyEngine.js';
@@ -17,6 +18,23 @@ function buildTrueScaleOrbitRingVerts(radiusChart, color = [0.35, 0.58, 0.92, 0.
   const cy = center[1] || 0;
   const cz = center[2] || 0;
   for (let i = 0; i < segs; i += 1) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    out.push(
+      cx + Math.cos(a0) * radiusChart, cy, cz + Math.sin(a0) * radiusChart, ...color,
+      cx + Math.cos(a1) * radiusChart, cy, cz + Math.sin(a1) * radiusChart, ...color
+    );
+  }
+  return out;
+}
+
+function buildDashedOrbitRingVerts(radiusChart, color = [0.16, 0.92, 0.56, 0.50], segs = 96, center = [0, 0, 0]) {
+  const out = [];
+  const cx = center[0] || 0;
+  const cy = center[1] || 0;
+  const cz = center[2] || 0;
+  for (let i = 0; i < segs; i += 1) {
+    if (i % 2 !== 0) continue;
     const a0 = (i / segs) * Math.PI * 2;
     const a1 = ((i + 1) / segs) * Math.PI * 2;
     out.push(
@@ -59,6 +77,21 @@ export function buildSystemBodyScenePrimitives({
     (starPosM[1] - cam.focusWorldM[1]) / cam.chartScaleM,
     (starPosM[2] - cam.focusWorldM[2]) / cam.chartScaleM
   ];
+
+  const habitableZone = computeHabitableZoneAu(bodies);
+  if (habitableZone && phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode) {
+    const hzRings = [
+      { rAu: habitableZone.innerAu, color: [0.16, 0.92, 0.56, 0.56] },
+      { rAu: habitableZone.outerAu, color: [0.16, 0.92, 0.56, 0.42] }
+    ];
+    for (const hr of hzRings) {
+      const rChart = hr.rAu * auToChart;
+      if (rChart > 0.08 && rChart < 260.0) {
+        const verts = buildDashedOrbitRingVerts(rChart, hr.color, 96, starCenterChart);
+        for (let k = 0; k < verts.length; k += 1) orbitLineVerts.push(verts[k]);
+      }
+    }
+  }
 
   const bodyRecords = [];
   for (let i = 0; i < bodies.length; i += 1) {
@@ -222,6 +255,7 @@ export function buildSystemBodyScenePrimitives({
     rings,
     surfacePins,
     sphBodyInstanceIdx,
-    sphXrayBodyRecord
+    sphXrayBodyRecord,
+    habitableZone
   };
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSystemBodyScenePrimitives } from '../../src/render/systemSceneBuilder.js';
 import { isSolidLandableBody, reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
+import { formatBodyClassLabel, formatHabitableZoneRange } from '../../src/ui/hudController.js';
 import { AU_M, M_EARTH_KG, M_SUN_KG } from '../../src/core/universeConstants.js';
 
 test('buildSystemBodyScenePrimitives builds binary lighting, rings, SPH index, asteroid kind=3, and focus pins', () => {
@@ -189,4 +190,50 @@ test('isSolidLandableBody excludes stars, giants >= 16,000 km, and sub-16,000 km
   for (const cls of ['terrestrial', 'super-earth', 'ocean-world', 'greenhouse', 'volcanic-moon', 'icy-dwarf', 'carbon-asteroid', 'metallic-asteroid']) {
     assert.equal(isSolidLandableBody({ planetClass: cls, radiusKm: 6_371 }), true, `Expected ${cls} to be landable`);
   }
+});
+
+test('buildSystemBodyScenePrimitives emits dashed emerald HZ rings in overview only and HUD label helpers avoid star=world', () => {
+  const bodies = [
+    { id: 'star-a', name: 'Norma-347', isStar: true, radiusM: 6.96e8, luminositySolar: 1.0, effectiveTempK: 5778, posM: [0, 0, 0], aAu: 0 },
+    { id: 'planet-b', name: 'Norma-347 b', isStar: false, planetClass: 'earth-like', radiusM: 6.37e6, posM: [AU_M, 0, 0], aAu: 1.0 }
+  ];
+  const hasEmeraldHzVert = (verts) => {
+    for (let i = 0; i < verts.length; i += 7) {
+      const r = verts[i + 3];
+      const g = verts[i + 4];
+      if (g > 0.85 && r < 0.25) return true;
+    }
+    return false;
+  };
+
+  const overview = buildSystemBodyScenePrimitives({
+    bodies,
+    cam: { focusWorldM: [0, 0, 0], eyeChart: [0, 30, 45], chartScaleM: 1e10, fovYRad: 0.9 },
+    viewportHeight: 720,
+    starPosM: [0, 0, 0],
+    auToChart: AU_M / 1e10,
+    phase: 'SYSTEM_PREVIEW',
+    planetFocusMode: false
+  });
+  assert.ok(overview.habitableZone);
+  assert.equal(hasEmeraldHzVert(overview.orbitLineVerts), true, 'Expected dashed emerald HZ rings in SYSTEM_PREVIEW overview');
+
+  const focused = buildSystemBodyScenePrimitives({
+    bodies,
+    cam: { focusWorldM: [AU_M, 0, 0], eyeChart: [0, 30, 45], chartScaleM: 1e10, fovYRad: 0.9 },
+    viewportHeight: 720,
+    starPosM: [0, 0, 0],
+    auToChart: AU_M / 1e10,
+    phase: 'SYSTEM_PREVIEW',
+    planetFocusMode: true
+  });
+  assert.equal(hasEmeraldHzVert(focused.orbitLineVerts), false, 'Expected HZ rings omitted when planetFocusMode === true');
+
+  assert.equal(formatBodyClassLabel({ isStar: true, kind: 0, effectiveTempK: 3022 }), 'host star');
+  assert.equal(formatBodyClassLabel({ isStar: true, spectralClass: 'M4V' }), 'M4V star');
+  assert.equal(formatBodyClassLabel({ isStar: false, planetClass: 'super-earth' }), 'super-earth');
+  assert.equal(formatBodyClassLabel({ isStar: false }), 'world');
+  assert.equal(formatHabitableZoneRange(null), '—');
+  assert.equal(formatHabitableZoneRange({ innerAu: 0.0724, outerAu: 0.1412 }), '0.072–0.14 AU');
+  assert.equal(formatHabitableZoneRange({ innerAu: 0.952, outerAu: 1.676 }), '0.95–1.68 AU');
 });

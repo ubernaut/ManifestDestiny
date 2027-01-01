@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -420,4 +420,64 @@ test('computeOrbitEclipsePrediction predicts equatorial LEO eclipses and zero sh
   assert.equal(polarPred.hasEclipseOnOrbit, false);
   assert.equal(polarPred.eclipseFractionOfOrbit, 0);
   assert.equal(polarPred.timeToNextEclipseS, null);
+});
+
+test('computeHabitableZoneAu matches Kopparapu limits for Sun, M4V dwarf, binary stars, and SB fallback', () => {
+  assert.equal(computeHabitableZoneAu([]), null);
+  assert.equal(computeHabitableZoneAu([{ id: 'p', isStar: false }]), null);
+
+  const sunHz = computeHabitableZoneAu([{ id: 'sun', isStar: true, luminositySolar: 1.0, effectiveTempK: 5778 }]);
+  assert.ok(sunHz);
+  assert.ok(sunHz.innerAu >= 0.93 && sunHz.innerAu <= 0.97, `Expected ~0.95 AU inner, got ${sunHz.innerAu}`);
+  assert.ok(sunHz.outerAu >= 1.65 && sunHz.outerAu <= 1.70, `Expected ~1.68 AU outer, got ${sunHz.outerAu}`);
+  assert.ok(sunHz.optimisticInnerAu < sunHz.innerAu && sunHz.outerAu < sunHz.optimisticOuterAu);
+
+  const m4Hz = computeHabitableZoneAu([{ id: 'm4', isStar: true, luminositySolar: 0.008, effectiveTempK: 3022 }]);
+  assert.ok(m4Hz);
+  assert.ok(m4Hz.innerAu > 0.08 && m4Hz.innerAu < 0.12, `Expected M4V inner ~0.10 AU, got ${m4Hz.innerAu}`);
+  assert.ok(m4Hz.outerAu > 0.16 && m4Hz.outerAu < 0.22, `Expected M4V outer ~0.19 AU, got ${m4Hz.outerAu}`);
+  assert.ok(m4Hz.sMaxGh < sunHz.sMaxGh, 'Cooler M4V spectrum should yield lower max-greenhouse flux threshold');
+
+  const binHz = computeHabitableZoneAu([
+    { id: 'a', isStar: true, luminositySolar: 1.0, effectiveTempK: 5778 },
+    { id: 'b', isStar: true, luminositySolar: 3.0, effectiveTempK: 5778 }
+  ]);
+  assert.ok(binHz);
+  assert.ok(Math.abs(binHz.totalLumSolar - 4.0) < 1e-6);
+  assert.ok(Math.abs(binHz.innerAu - sunHz.innerAu * 2.0) < 1e-3);
+
+  const sbHz = computeHabitableZoneAu([{ id: 'sb', isStar: true, radiusM: 6.957e8, effectiveTempK: 5772 }]);
+  assert.ok(sbHz);
+  assert.ok(Math.abs(sbHz.totalLumSolar - 1.0) < 0.02);
+  assert.ok(Math.abs(sbHz.innerAu - sunHz.innerAu) < 0.02);
+});
+
+test('classifyBodyHabitableZone classifies Earth, Mercury, Jupiter, moons, and stars accurately', () => {
+  const star = { id: 'sun', isStar: true, index: 0, luminositySolar: 1.0, effectiveTempK: 5778 };
+  const mercury = { id: 'merc', isStar: false, index: 1, parent: 0, aAu: 0.39 };
+  const earth = { id: 'earth', isStar: false, index: 2, parent: 0, aAu: 1.0 };
+  const jupiter = { id: 'jup', isStar: false, index: 3, parent: 0, aAu: 5.2 };
+  const moon = { id: 'luna', isStar: false, index: 4, parent: 2, aAu: 0.00257 };
+  const bodies = [star, mercury, earth, jupiter, moon];
+  const hz = computeHabitableZoneAu(bodies);
+
+  assert.equal(classifyBodyHabitableZone(star, hz, bodies), null);
+
+  const mercC = classifyBodyHabitableZone(mercury, hz, bodies);
+  assert.equal(mercC.zoneLabel, 'Hot Interior');
+  assert.equal(mercC.inConservativeHz, false);
+
+  const earthC = classifyBodyHabitableZone(earth, hz, bodies);
+  assert.equal(earthC.zoneLabel, 'Conservative HZ');
+  assert.equal(earthC.inConservativeHz, true);
+  assert.ok(Math.abs(earthC.insolationEarth - 1.0) < 1e-6);
+
+  const jupC = classifyBodyHabitableZone(jupiter, hz, bodies);
+  assert.equal(jupC.zoneLabel, 'Cold Outer');
+  assert.equal(jupC.inOptimisticHz, false);
+
+  const moonC = classifyBodyHabitableZone(moon, hz, bodies);
+  assert.equal(moonC.inConservativeHz, true);
+  assert.equal(moonC.rAu, 1.0);
+  assert.ok(Math.abs(moonC.insolationEarth - 1.0) < 1e-6);
 });

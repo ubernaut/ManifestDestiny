@@ -5,7 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
-import { formatDurationS } from '../core/orbitalTelemetry.js';
+import { classifyBodyHabitableZone, computeHabitableZoneAu, formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 
@@ -138,6 +138,19 @@ export function formatBodyOrbitLabel(body) {
     return 'Moon';
   }
   return `${(Number(body.aAu) || 0).toFixed(2)} AU`;
+}
+
+export function formatBodyClassLabel(body) {
+  if (body?.isStar) {
+    return body.spectralClass ? `${body.spectralClass} star` : 'host star';
+  }
+  return body?.planetClass || 'world';
+}
+
+export function formatHabitableZoneRange(hz) {
+  if (!hz || !(hz.innerAu > 0) || !(hz.outerAu > 0)) return '—';
+  const fmtAu = (au) => (au < 0.1 ? au.toFixed(3) : (au < 10 ? au.toFixed(2) : au.toFixed(1)));
+  return `${fmtAu(hz.innerAu)}–${fmtAu(hz.outerAu)} AU`;
 }
 
 export function getMobilePanelTabSpec(phase) {
@@ -673,14 +686,39 @@ export function createHudController({
       ? `Planets cooling from molten accretion: ${Math.round(coolingProgress * 100)}%`
       : 'System cooled & settled! Click planets to inspect SPH geology & spectrum, or back out to try another star.'));
 
+    const hz = computeHabitableZoneAu(bodies);
+    if (hz) {
+      const hzLine = el('div', 'item-sub', `Habitable Zone: ${formatHabitableZoneRange(hz)}`);
+      hzLine.dataset.testid = 'system-hz-range';
+      hzLine.style.color = '#6ee7b7';
+      const lumStr = hz.totalLumSolar < 0.01 ? hz.totalLumSolar.toExponential(2) : hz.totalLumSolar.toFixed(2);
+      hzLine.title = `Kopparapu liquid-water conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉`;
+      leftPanel.append(hzLine);
+    }
+
     const bodyList = el('div', 'list-scroll');
     bodyList.style.maxHeight = '320px';
     for (const b of bodies) {
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
       btn.dataset.testid = `body-${b.id}`;
+      const hzClass = classifyBodyHabitableZone(b, hz, bodies);
       const top = el('div', 'item-top');
-      top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
-      btn.append(top, el('span', 'item-sub', `${b.planetClass || b.kind || 'world'} · ${Math.round(b.tempK || 250)} K`));
+      const rightMeta = el('span', '');
+      rightMeta.style.display = 'inline-flex';
+      rightMeta.style.alignItems = 'center';
+      rightMeta.style.gap = '5px';
+      if (hzClass?.inConservativeHz) {
+        const badge = el('span', 'hz-badge', 'HZ');
+        badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
+        rightMeta.append(badge);
+      } else if (hzClass?.inOptimisticHz) {
+        const badge = el('span', 'hz-badge opt', 'HZ*');
+        badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
+        rightMeta.append(badge);
+      }
+      rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
+      top.append(el('span', '', b.name || b.id), rightMeta);
+      btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
       btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
       bodyList.append(btn);
     }
@@ -725,10 +763,22 @@ export function createHudController({
     if (sel) {
       const card = el('div', 'ws-card');
       card.append(
-        el('div', 'item-sub', `Class: ${sel.planetClass || 'world'}`),
+        el('div', 'item-sub', `Class: ${formatBodyClassLabel(sel)}`),
         el('div', 'item-sub', `Orbit: ${formatBodyOrbitLabel(sel)} · R: ${Math.round(sel.radiusKm || 0)} km`),
-        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
+        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
       );
+      if (!sel.isStar) {
+        const selHz = classifyBodyHabitableZone(sel, hz, bodies);
+        if (selHz) {
+          const ins = selHz.insolationEarth;
+          const insStr = ins >= 100 ? String(Math.round(ins)) : (ins >= 10 ? ins.toFixed(1) : ins.toFixed(2));
+          const hzStatus = el('div', 'item-sub', `Insolation: ${insStr} S⊕ · ${selHz.zoneLabel}`);
+          hzStatus.dataset.testid = 'inspector-hz-status';
+          if (selHz.inConservativeHz) hzStatus.style.color = '#4ade80';
+          else if (selHz.inOptimisticHz) hzStatus.style.color = '#6ee7b7';
+          card.append(hzStatus);
+        }
+      }
       if (sel.spectroscopy?.biosignatureBadge) {
         card.append(el('div', 'item-sub', sel.spectroscopy.biosignatureBadge));
       }

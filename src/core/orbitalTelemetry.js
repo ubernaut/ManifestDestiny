@@ -735,3 +735,83 @@ export function computeOrbitEclipsePrediction(probeState, targetBody, bodies = [
     eclipsedFlags: Object.freeze(eclipsedFlags)
   });
 }
+
+/**
+ * Computes conservative (Runaway / Max Greenhouse) and optimistic (Recent Venus / Early Mars)
+ * liquid-water habitable zone boundaries in AU using Kopparapu et al. (2013, ApJ 765:131 / Erratum 770:82).
+ * Sums bolometric luminosity across all `isStar` bodies and uses luminosity-weighted T_eff.
+ */
+export function computeHabitableZoneAu(bodies = []) {
+  const stars = (Array.isArray(bodies) ? bodies : []).filter((b) => b && b.isStar);
+  if (stars.length === 0) return null;
+
+  let totalLumSolar = 0;
+  let weightedTempSum = 0;
+  for (const s of stars) {
+    const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
+    const lumSolar = Math.max(0, getStarLuminosityW(s, rStar) / L_SUN_W);
+    const teffK = Number(s.effectiveTempK) || Number(s.tempK) || 5778;
+    totalLumSolar += lumSolar;
+    weightedTempSum += lumSolar * teffK;
+  }
+  if (!(totalLumSolar > 0) || !Number.isFinite(totalLumSolar)) return null;
+
+  const weightedTeffK = weightedTempSum / totalLumSolar;
+  const clampedTeffK = Math.max(2600, Math.min(7200, weightedTeffK));
+  const tStar = clampedTeffK - 5780;
+  const t2 = tStar * tStar;
+  const t3 = t2 * tStar;
+  const t4 = t2 * t2;
+
+  const sRecentVenus = Math.max(0.20, 1.7763 + 1.4335e-4 * tStar + 3.3954e-9 * t2 - 7.6364e-12 * t3 - 1.1950e-15 * t4);
+  const sRunaway = Math.max(0.18, 1.107 + 1.332e-4 * tStar + 1.580e-8 * t2 - 8.308e-12 * t3 - 1.931e-15 * t4);
+  const sMaxGh = Math.max(0.10, 0.356 + 6.171e-5 * tStar + 1.698e-9 * t2 - 3.198e-12 * t3 - 5.575e-16 * t4);
+  const sEarlyMars = Math.max(0.08, 0.320 + 5.547e-5 * tStar + 1.526e-9 * t2 - 2.874e-12 * t3 - 5.011e-16 * t4);
+
+  return Object.freeze({
+    totalLumSolar,
+    weightedTeffK,
+    innerAu: Math.sqrt(totalLumSolar / sRunaway),
+    outerAu: Math.sqrt(totalLumSolar / sMaxGh),
+    optimisticInnerAu: Math.sqrt(totalLumSolar / sRecentVenus),
+    optimisticOuterAu: Math.sqrt(totalLumSolar / sEarlyMars),
+    sRunaway,
+    sMaxGh
+  });
+}
+
+/**
+ * Classifies a planet or moon relative to a system's Kopparapu habitable zone.
+ * Moons inherit their parent planet's heliocentric semi-major axis when available.
+ */
+export function classifyBodyHabitableZone(body, hz, bodies = []) {
+  if (!body || body.isStar || !hz || !(hz.totalLumSolar > 0)) return null;
+  let rAu = 0;
+  const parentIdx = Number(body.parent) || 0;
+  if (parentIdx > 0 && Array.isArray(bodies)) {
+    const parent = bodies[parentIdx] || bodies.find((p) => p && p.index === parentIdx);
+    rAu = Number(parent?.aAu) > 0
+      ? Number(parent.aAu)
+      : Math.hypot(Number(body.posAu?.[0]) || 0, Number(body.posAu?.[2]) || 0);
+  } else {
+    rAu = Number(body.aAu) > 0
+      ? Number(body.aAu)
+      : Math.hypot(Number(body.posAu?.[0]) || 0, Number(body.posAu?.[2]) || 0);
+  }
+  if (!(rAu > 0) || !Number.isFinite(rAu)) return null;
+
+  const insolationEarth = hz.totalLumSolar / (rAu * rAu);
+  const inConservativeHz = rAu >= hz.innerAu && rAu <= hz.outerAu;
+  const inOptimisticHz = rAu >= hz.optimisticInnerAu && rAu <= hz.optimisticOuterAu;
+  const zoneLabel = inConservativeHz
+    ? 'Conservative HZ'
+    : (inOptimisticHz ? 'Optimistic HZ' : (rAu < hz.optimisticInnerAu ? 'Hot Interior' : 'Cold Outer'));
+
+  return Object.freeze({
+    rAu,
+    insolationEarth,
+    inConservativeHz,
+    inOptimisticHz,
+    zoneLabel
+  });
+}
