@@ -408,7 +408,35 @@ export function createWorkshopUiController({
         render();
       });
       wingsRow.append(smoothBtn, hollowBtn);
-      inspCard.append(editRow, wingsRow);
+
+      const swapRow = el('div', 'field-row');
+      const swapSel = el('select');
+      swapSel.setAttribute('aria-label', 'Swap material');
+      for (const m of catalog.materials) {
+        const opt = el('option', '', m.key);
+        opt.value = m.key;
+        if (m.key === selPart.material) opt.selected = true;
+        swapSel.append(opt);
+      }
+      const swapBtn = el('button', 'btn', 'Swap Material');
+      swapBtn.dataset.testid = 'ws-swap-material';
+      swapBtn.addEventListener('click', () => {
+        const nextMat = swapSel.value;
+        if (nextMat === selPart.material) return;
+        const res = bridge.tryEditPart(selectedPartIdx, { material: nextMat });
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = `Swap to ${nextMat}`;
+          showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          showToast(`Swapped ${selPart.name} → ${nextMat} (+${formatMassKg(res.refundedKg || 0)} recycled)`, 'success');
+        }
+        render();
+      });
+      swapRow.append(swapSel, swapBtn);
+
+      inspCard.append(editRow, wingsRow, swapRow);
       root.append(inspCard);
     }
   }

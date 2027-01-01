@@ -44,6 +44,7 @@ import { pickNearestCandidate, projectWorldToNdc, rayFromCameraScreen } from './
 import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } from './ui/hudController.js';
 import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
+import { clearGameState, loadGameState, saveGameState } from './core/saveStore.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -139,6 +140,11 @@ async function boot() {
   const deepGalaxyId = urlParams.get('galaxy') || null;
   const deepSystemId = urlParams.get('system') || null;
   const customRoom = urlParams.get('room') || undefined;
+  const freshStart = urlParams.get('fresh') === '1';
+
+  const savedState = (!freshStart && !customRoom) ? loadGameState() : null;
+  const preferredSavedGalaxyId = deepGalaxyId || savedState?.activeGalaxyId || null;
+  const preferredSavedSystemId = deepSystemId || savedState?.activeSystemId || null;
 
   const sm = createGameStateMachine({ phase: GAME_PHASES.BIG_BANG });
   const continuousCam = createContinuousCameraController({
@@ -171,6 +177,7 @@ async function boot() {
   let hudRef = null;
   let lastPresencePushMs = 0;
   let lastDepletionPushMs = 0;
+  let lastAutoSaveMs = 0;
   let lastHoverPickMs = 0;
   let lastPickedMote = null;
   let hoverMote = null;
@@ -189,6 +196,7 @@ async function boot() {
     initialAssembly: createStarterVnProbeAssembly(),
     onAssemblyChanged: () => {
       audio.playBuildSuccess();
+      persistProgressNow();
       workshopUi?.render();
       hudRef?.update(buildHudContext(true));
     },
@@ -202,6 +210,7 @@ async function boot() {
         posM: [probeState.posM[0] + 1.5e7, probeState.posM[1], probeState.posM[2]],
         targetBodyId: probeState.targetBodyId
       });
+      persistProgressNow();
       net.publishStructure(id, {
         systemId: sysId,
         galaxyId: activeGalaxy?.id || 'gal-spiral-0',
@@ -211,6 +220,37 @@ async function boot() {
       });
     }
   });
+
+  function persistProgressNow() {
+    if (customRoom) return { ok: false, reason: 'custom-room' };
+    return saveGameState({
+      inventorySnap: inventory.snapshot(),
+      assembly: workshopBridge.getAssembly(),
+      activeGalaxyId: activeGalaxy?.id || savedState?.activeGalaxyId || null,
+      activeSystemId: sm.getState().selectedSystemId || savedState?.activeSystemId || null,
+      selectedBodyId: sm.getState().selectedBodyId || null,
+      childProbes: childFleet.listProbes()
+    });
+  }
+
+  // Hydrate saved assembly, cargo & child probes from localStorage BEFORE any autosave can fire
+  if (savedState) {
+    if (savedState.assembly) {
+      workshopBridge.restoreAssembly(savedState.assembly, { silent: true });
+    }
+    if (savedState.inventory) {
+      inventory.setMaxCapacityKg(Math.max(
+        workshopBridge.getCapabilities().cargoCapacityKg,
+        savedState.inventory.maxCapacityKg || 60_000
+      ));
+      inventory.addResources(savedState.inventory.elementsKg || {}, savedState.inventory.isotopesKg || {});
+    }
+    if (Array.isArray(savedState.childProbes)) {
+      for (const cp of savedState.childProbes) {
+        childFleet.spawnChildProbe(cp);
+      }
+    }
+  }
 
   const workshopUi = createWorkshopUiController({
     bridge: workshopBridge,
@@ -278,7 +318,7 @@ async function boot() {
     const allGalaxies = cosmologySim.getGalaxies();
     const spiralPick = net.chooseMostPopulatedSpiralGalaxy(allGalaxies);
     const chosen = (preferredGalaxyId && allGalaxies.find((g) => g.id === preferredGalaxyId))
-      || (deepGalaxyId && allGalaxies.find((g) => g.id === deepGalaxyId))
+      || (preferredSavedGalaxyId && allGalaxies.find((g) => g.id === preferredSavedGalaxyId))
       || spiralPick?.galaxy
       || allGalaxies[0];
     if (!chosen) return;
@@ -297,7 +337,7 @@ async function boot() {
     }
 
     galaxyFocusPos = [0, 0, 0];
-    const initialStar = (deepSystemId && galaxySim.getStarById(deepSystemId))
+    const initialStar = (preferredSavedSystemId && galaxySim.getStarById(preferredSavedSystemId))
       || (lastPickedMote && galaxySim.getStarById(lastPickedMote.id))
       || galaxySim.getStarSystems()[0]
       || null;
@@ -611,6 +651,51 @@ async function boot() {
         const next = !audio.isMuted();
         audio.setMuted(next);
         return next;
+      },
+      onResetSave: () => {
+        clearGameState();
+        const u = new URL(window.location.href);
+        u.searchParams.set('fresh', '1');
+        window.location.href = u.toString();
+      },
+      onScaleJump: (stopId) => {
+        const curPhase = sm.getState().phase;
+        if (stopId === 'probe' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.WORKSHOP_BUILD)) {
+          followProbeCamera = true;
+          continuousCam.flyTo({ log10SpanM: 1.05, durationS: 1.1 });
+        } else if (stopId === 'planet' && systemSim) {
+          const sel = systemSim.getBodyById(sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => !b.isStar);
+          if (sel) {
+            if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
+              workshopBridge.stopLivePhysicsTest();
+              sm.transition(GAME_PHASES.PROBE_PLAY);
+            }
+            followProbeCamera = false;
+            focusBodySmooth(sel);
+            continuousCam.setTrackedFocusWorldM(bodyPositionM(sel));
+          }
+        } else if (stopId === 'system' && systemSim) {
+          if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
+            workshopBridge.stopLivePhysicsTest();
+            sm.transition(GAME_PHASES.PROBE_PLAY);
+          }
+          followProbeCamera = false;
+          returnToSystemOverview();
+        } else if (stopId === 'galaxy') {
+          if (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.WORKSHOP_BUILD || curPhase === GAME_PHASES.NEBULAR_GENESIS) {
+            backOutToGalaxySmooth();
+          } else {
+            continuousCam.flyTo({ log10SpanM: 21.15, pitch: 0.56, focusWorldM: [0, 0, 0], durationS: 1.2 });
+          }
+        } else if (stopId === 'web') {
+          if (curPhase === GAME_PHASES.GALAXY_SELECT) {
+            continuousCam.flyTo({ log10SpanM: 24.6, pitch: 0.44, focusWorldM: [0, 0, 0], durationS: 1.4 });
+          } else if (curPhase !== GAME_PHASES.BIG_BANG) {
+            enterGalaxySelect(activeGalaxy?.id);
+            continuousCam.flyTo({ log10SpanM: 24.6, pitch: 0.44, focusWorldM: [0, 0, 0], durationS: 1.6 });
+          }
+        }
+        hudRef?.update(buildHudContext(true));
       },
       onWarpToPeer: (peerId) => {
         const peer = net.getSnapshot().presence?.[peerId];
@@ -960,7 +1045,9 @@ async function boot() {
     net,
     inventory,
     childFleet,
-    workshopBridge
+    workshopBridge,
+    saveNow: persistProgressNow,
+    clearSave: () => clearGameState()
   };
 
   let lastTime = performance.now();
@@ -992,6 +1079,9 @@ async function boot() {
       if (sel) continuousCam.setTrackedFocusWorldM(bodyPositionM(sel));
     } else if ((phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD) && followProbeCamera) {
       continuousCam.setTrackedFocusWorldM(probeState.posM);
+    } else if (phase === GAME_PHASES.PROBE_PLAY && planetFocusMode && systemSim) {
+      const sel = systemSim.getBodyById(sm.getState().selectedBodyId);
+      if (sel) continuousCam.setTrackedFocusWorldM(bodyPositionM(sel));
     } else {
       continuousCam.setTrackedFocusWorldM([0, 0, 0]);
     }
@@ -1063,6 +1153,7 @@ async function boot() {
     const peerMoteMarkers = [];
     lastProjectedBodies = [];
     let probeMarker = null;
+    let miningBeamOverlay = null;
     const childMarkers = [];
     const peerMarkers = [];
 
@@ -1172,6 +1263,19 @@ async function boot() {
       });
 
       if (nebularSim) {
+        const mhdAlpha = nebularSim.getMhdJetAlpha();
+        const mhdBuf = nebularSim.getMhdJetsBuffer();
+        if (mhdAlpha > 0.02 && mhdBuf) {
+          particleClouds.push({
+            buffer: mhdBuf,
+            count: nebularSim.getMhdTracerCount(),
+            mode: 4,
+            worldScale: nebDiskScale * 0.9,
+            pointSize: clamp(0.14 * Math.pow(10, clamp(12.6 - cam.log10SpanM, -0.8, 0.5)), 0.04, 0.28),
+            alphaGain: 0.72 * mhdAlpha * currentWeights.nebula,
+            offsetHi: focusChartOff
+          });
+        }
         const starRadWorld = Math.max(0.015, (696340 * 1000) / cam.chartScaleM);
         const rSpheres = nebularSim.getRenderSpheres({
           scale: nebDiskScale,
@@ -1350,7 +1454,8 @@ async function boot() {
         }
 
         const pProj = projectTrueScaleBodyToChart(probeState.posM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
-        probeMarker = { posChart: pProj.posChart, label: 'VNProbe · 4 m' };
+        const probeRenderPosChart = followProbeCamera ? [0, 0, 0] : pProj.posChart;
+        probeMarker = { posChart: probeRenderPosChart, label: 'VNProbe · 4 m' };
 
         const targetBody = systemSim.getBodyById(probeState.targetBodyId || selId);
         const fleetYield = phase === GAME_PHASES.PROBE_PLAY
@@ -1370,13 +1475,65 @@ async function boot() {
           if (res.ok) {
             const tProj = projectedById.get(targetBody.id);
             if (tProj) {
-              // Emit cyan-gold mining laser clearly from probe bow collector toward sunlit target!
-              for (const off of [[0.35, -0.05, 0.9], [0.42, 0.04, 0.9], [-0.35, -0.05, 0.9], [-0.42, 0.04, 0.9]]) {
-                lineList.push(
-                  pProj.posChart[0] + off[0], pProj.posChart[1] + off[1], pProj.posChart[2] + off[2], 0.25, 0.96, 1.0, 0.98,
-                  tProj.posChart[0] + off[0] * 4.0, tProj.posChart[1] + off[1] * 4.0, tProj.posChart[2] + off[2] * 4.0, 1.0, 0.85, 0.35, 0.92
-                );
+              const bx = tProj.posChart[0] - probeRenderPosChart[0];
+              const by = tProj.posChart[1] - probeRenderPosChart[1];
+              const bz = tProj.posChart[2] - probeRenderPosChart[2];
+              const bDist = Math.hypot(bx, by, bz) || 1;
+              const bDir = [bx / bDist, by / bDist, bz / bDist];
+              const bowDist = Math.min(bDist * 0.12, Math.min(0.65, 0.35 / cam.chartScaleM));
+              const startPt = [
+                probeRenderPosChart[0] + bDir[0] * bowDist,
+                probeRenderPosChart[1] + bDir[1] * bowDist,
+                probeRenderPosChart[2] + bDir[2] * bowDist
+              ];
+              const surfDist = Math.max(bowDist + 0.5, bDist - tProj.radiusChart * 1.03);
+              const surfacePt = [
+                probeRenderPosChart[0] + bDir[0] * surfDist,
+                probeRenderPosChart[1] + bDir[1] * surfDist,
+                probeRenderPosChart[2] + bDir[2] * surfDist
+              ];
+              // 5-strand helical oscillating cyan-gold plasma beam terminated on the front sunlit surface!
+              const segs = 12;
+              for (let sIdx = 0; sIdx < 5; sIdx += 1) {
+                const phaseOff = (sIdx / 5) * Math.PI * 2 + timeS * 5.0;
+                const amp = sIdx === 0 ? 0 : 0.14;
+                for (let k = 0; k < segs; k += 1) {
+                  const u0 = k / segs;
+                  const u1 = (k + 1) / segs;
+                  const o0 = Math.sin(u0 * 10 + phaseOff) * amp;
+                  const o1 = Math.sin(u1 * 10 + phaseOff) * amp;
+                  const colR = sIdx % 2 === 0 ? 0.25 : 1.0;
+                  const colG = sIdx % 2 === 0 ? 0.96 : 0.86;
+                  const colB = sIdx % 2 === 0 ? 1.0 : 0.34;
+                  lineList.push(
+                    startPt[0] + (surfacePt[0] - startPt[0]) * u0 + o0,
+                    startPt[1] + (surfacePt[1] - startPt[1]) * u0 + o0 * 0.6,
+                    startPt[2] + (surfacePt[2] - startPt[2]) * u0,
+                    colR, colG, colB, 0.95,
+                    startPt[0] + (surfacePt[0] - startPt[0]) * u1 + o1,
+                    startPt[1] + (surfacePt[1] - startPt[1]) * u1 + o1 * 0.6,
+                    startPt[2] + (surfacePt[2] - startPt[2]) * u1,
+                    colR, colG, colB, 0.90
+                  );
+                }
               }
+              for (let k = 0; k < 8; k += 1) {
+                const frac = ((timeS * 1.4) + k / 8) % 1.0;
+                spheres.push({
+                  pos: [
+                    surfacePt[0] + (startPt[0] - surfacePt[0]) * frac,
+                    surfacePt[1] + (startPt[1] - surfacePt[1]) * frac,
+                    surfacePt[2] + (startPt[2] - surfacePt[2]) * frac
+                  ],
+                  radius: 0.09 + (k % 2) * 0.04,
+                  color0: k % 2 === 0 ? [1.0, 0.90, 0.42] : [0.32, 0.95, 1.0],
+                  color1: [0.35, 0.96, 1.0],
+                  kind: 0,
+                  emissive: 1.5,
+                  seed: k
+                });
+              }
+              miningBeamOverlay = { startChart: startPt, endChart: surfacePt, timeS };
             }
           }
         }
@@ -1403,6 +1560,10 @@ async function boot() {
           peerMarkers.push({ posChart: rProj.posChart, label: peer.callsign || 'Peer' });
         }
 
+        if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastAutoSaveMs > 4000) {
+          lastAutoSaveMs = performance.now();
+          persistProgressNow();
+        }
         if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastPresencePushMs > 1200) {
           lastPresencePushMs = performance.now();
           net.publishPresence({
@@ -1482,6 +1643,7 @@ async function boot() {
       probeMarker,
       childMarkers,
       peerMarkers,
+      miningBeamOverlay,
       nebulaAlpha: currentWeights.nebula
     });
 

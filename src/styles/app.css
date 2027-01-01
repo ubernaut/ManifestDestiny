@@ -387,7 +387,48 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scale-ladder {
+  display: flex;
+  gap: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  border-radius: var(--radius);
+  padding: 3px;
+}
+
+.scale-pill {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.scale-pill:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(56, 128, 210, 0.22);
+}
+
+.scale-pill.active {
+  color: #e9f8ff;
+  background: rgba(46, 152, 224, 0.45);
+  border-color: rgba(114, 214, 255, 0.55);
+}
+
+.scale-pill:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
 }
 
 .control-hint {
@@ -478,15 +519,51 @@ html, body {
 }
 
 @media (max-width: 900px) {
+  html, body {
+    overflow: hidden;
+  }
+  .hud-root {
+    padding: 6px;
+    gap: 5px;
+  }
+  .hud-topbar {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .brand-pill,
+  .net-pill {
+    padding: 4px 8px;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .telemetry-pill {
+    display: none;
+  }
   .hud-middle {
     flex-direction: column;
+    justify-content: flex-end;
+    gap: 5px;
   }
   .side-panel,
   .side-panel.wide {
     width: 100%;
-    max-height: 40vh;
+    max-height: 20vh;
+    padding: 6px;
   }
-  .telemetry-group {
+  .bigbang-banner {
+    max-width: 100%;
+    padding: 10px 12px;
+  }
+  .scale-ladder {
+    width: 100%;
+    overflow-x: auto;
+    justify-content: space-between;
+  }
+  .control-hint {
     display: none;
+  }
+  .toast {
+    max-width: 100%;
+    font-size: 10.5px;
   }
 }

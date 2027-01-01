@@ -78,11 +78,25 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7111.8 KiB`, zero leaked paths).
 - `npm run test:e2e`: **2/2 passing** (`fullGameFlow.e2e.mjs` picked live GPU mote `#4755` `Centauri-417 M2V` via real `page.mouse.click` + continuous zoom + true 1:1 scale + transparent Workshop PBR overlay; `multiplayerTwoTabs.e2e.mjs` verified isolated live PeerCompute galaxy auto-select + structure + depletion sync; 0 console/page errors; all screenshots `01`..`10` audited visually).
 
-### Next (Milestone 6 candidates)
+### Milestone 6 (Live GH Pages Deploy #5)
 
-- Render prominent 3D bow-emitter mining beam cone/sparks inside the transparent probe view (`08-probe-mining.png` currently shows a thin distant dash near the right limb because `lineList` starts at `[0,0,0]` behind the Workshop PBR hull).
-- Persistent local save/resume (`localStorage` / `IndexedDB` for cargo inventory, VNProbe Workshop assembly, and child probe fleet across browser refreshes) + Reset button.
-- Deep `planetaryStructureGpu` hydrostatic interior cutaway view and `nebularMhdCollapseGpu` bipolar protostellar jets during early nebular collapse.
-- Mobile/touch layout audit (`390×844`), 40-OOM direct scale ladder jump pills, Workshop part material-swap dropdown, and live `https://ubernaut.github.io/ManifestDestiny/` smoke verification.
+- **Volumetric Bow Mining Laser & Ore Stream:** Added 5-strand helical cyan-gold plasma beam, 8 glowing streaming ore packets, and additive Canvas2D core + surface impact flare (`miningBeamOverlay` in `src/ui/reticleOverlay.js`), terminating on the planet's front sunlit surface. Caught and fixed a 1-frame orbital-velocity offset (`43.8 km/s` probe step after camera `focusWorldM` update) by locking `probeRenderPosChart` to `[0, 0, 0]` when following the probe.
+- **ULG2 3D Resistive MHD Bipolar Protostellar Jets:** Wired `createNebularMhdCollapseSessionWebGpu` (`16³ / 1024` tracers, cleanly disposed at `progress >= 0.52`) into `src/sim/nebularGenesisSim.js` and added `mode == 4u` MHD dust/plasma/jet rendering in `src/render/unified40OomRenderer.js`.
+- **Hydrostatic Interior Cross-Section Cutaway:** Created `src/ui/interiorCanvas.js` showing physically scaled Fe/Ni core, silicate/ice mantle, crust/ocean/envelope, dipolar magnetic field arcs (`dynamoActive`), `P_c`, `g`, and `ρ`. Mounted under `sph-status-card` in `SYSTEM_PREVIEW`.
+- **Persistent Local Save/Resume:** Created `src/core/saveStore.js` (`localStorage`, schema-versioned, injectable storage mock for tests) persisting elemental cargo, isotopes, custom VNProbe Workshop assembly (with compact Wings3D mesh preservation), child probes, and last galaxy/system. Added `restoreAssembly(asm, { silent })` so boot hydration never overwrites cargo with empty state, `?fresh=1` bypass, and topbar `Reset` button.
+- **Workshop Material Swap & 40-OOM Scale Ladder:** Added resource-gated material swap dropdown + button (`ws-swap-material`) inside Selected Part Inspector (recycles 85% of old element, charges/blocks exact stoichiometry of new material), plus compact 5-stop `scale-ladder` jump bar (`4 m Probe` / `Planet` / `System AU` / `Galaxy kpc` / `Cosmic Web`) and tightened `@media (max-width: 900px)` responsive CSS (`20vh` stacked panels on `390×844` mobile screens).
+
+### Verification (Milestone 6)
+
+- `npm test`: **27/27 passing** (including `tests/unit/saveStoreAndMaterialSwap.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7148.0 KiB`, zero leaked paths).
+- `npm run test:e2e`: **2/2 passing** (`fullGameFlow.e2e.mjs` 39.8 s picking live GPU mote `#3981` `Tauri-487 K8V`, MHD jets, rocky 3D SPH moon + interior cutaway, bow mining laser, Workshop build + multiphysics DAG, Scale Ladder smooth flight, full `page.reload()` persistence, and `390×844` zero-overflow mobile screenshot; `multiplayerTwoTabs.e2e.mjs` 6.3 s; 0 console/page errors).
+
+### Next (Milestone 7 candidates)
+
+- Render live **multi-tab remote players, child probe beacons, & Workshop structures** in true 3D closeup inside `PROBE_PLAY` (`workshopRenderer` or dedicated PBR beacon markers) when another probe flies nearby.
+- Add **Wings3D sub-element polyhedral/crystal hull selector**, **custom VNProbe naming**, and **save export/import JSON** button for sharing ship blueprints across players over PeerCompute!
+- Add **Nebular Genesis live pause/speed (`1× / 2× / 4×`) + protoplanet inspection tooltips**, and **audio soundscapes** (ambient cosmic hum, nebular ignition swell, planet arrival chime, Workshop weld spark).
+- Stress-test **10+ consecutive Galaxy ↔ Nebula ↔ System ↔ Probe cycles** for zero WebGPU VRAM/buffer leaks (`tracked` counter assertions) and check live `https://ubernaut.github.io/ManifestDestiny/` deployment health.
 
 

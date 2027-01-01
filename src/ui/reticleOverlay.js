@@ -102,6 +102,7 @@ export function createReticleOverlay(canvasEl) {
     probeMarker = null,
     childMarkers = [],
     peerMarkers = [],
+    miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
     if (!ctx || !canvasEl || !vp) return;
@@ -315,6 +316,69 @@ export function createReticleOverlay(canvasEl) {
         drawTag(pm.label || 'Peer', pt.x + 10, pt.y, '#86efac', 'rgba(74,222,128,0.45)');
       }
       ctx.restore();
+    }
+
+    // 4. Bow-anchored mining plasma laser & pulsing surface impact flare (draws cleanly over transparent probe hull!)
+    if (miningBeamOverlay && miningBeamOverlay.startChart && miningBeamOverlay.endChart) {
+      const p0 = toScreen(vp, miningBeamOverlay.startChart, widthCss, heightCss);
+      const p1 = toScreen(vp, miningBeamOverlay.endChart, widthCss, heightCss);
+      if (p0 && p1) {
+        const tPulse = 0.72 + 0.28 * Math.sin((miningBeamOverlay.timeS || 0) * 14.0);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Outer cyan glow sheath
+        ctx.strokeStyle = `rgba(56, 224, 255, ${0.42 * tPulse})`;
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        // Mid electric-gold plasma strand
+        ctx.strokeStyle = `rgba(255, 224, 108, ${0.78 * tPulse})`;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        // Crisp hot white core
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        // Animated ore stream sparks returning from planet surface -> probe collector
+        const now = miningBeamOverlay.timeS || 0;
+        for (let k = 0; k < 6; k += 1) {
+          const u = ((now * 1.45) + k / 6) % 1.0;
+          const sx = p1.x + (p0.x - p1.x) * u;
+          const sy = p1.y + (p0.y - p1.y) * u;
+          ctx.fillStyle = k % 2 === 0 ? 'rgba(255, 214, 92, 0.95)' : 'rgba(92, 240, 255, 0.95)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.4 + (k % 2), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Bow emitter flare & planet surface extraction flare
+        const drawFlare = (fx, fy, fr) => {
+          const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, fr);
+          g.addColorStop(0, 'rgba(255, 255, 240, 0.95)');
+          g.addColorStop(0.35, 'rgba(84, 224, 255, 0.72)');
+          g.addColorStop(1, 'rgba(84, 224, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawFlare(p0.x, p0.y, 13 * tPulse);
+        drawFlare(p1.x, p1.y, 24 * tPulse);
+        ctx.restore();
+      }
     }
   }
 

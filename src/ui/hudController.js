@@ -5,6 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
+import { drawInteriorCrossSection } from './interiorCanvas.js';
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);
@@ -81,7 +82,12 @@ export function createHudController({
     const nextMuted = callbacks.onToggleMute?.();
     muteBtn.textContent = nextMuted ? '🔇' : '🔊';
   });
-  netPill.append(netDot, netText, inviteBtn, muteBtn);
+  const resetBtn = el('button', 'btn danger', 'Reset');
+  resetBtn.dataset.testid = 'reset-save';
+  resetBtn.style.padding = '3px 7px';
+  resetBtn.style.fontSize = '10px';
+  resetBtn.addEventListener('click', () => callbacks.onResetSave?.());
+  netPill.append(netDot, netText, inviteBtn, muteBtn, resetBtn);
   topbar.append(brand, telemetry, netPill);
 
   const middle = el('div', 'hud-middle');
@@ -136,11 +142,28 @@ export function createHudController({
   middle.append(bigBangCard, leftPanel, nebularCard, rightPanel);
 
   const bottom = el('footer', 'hud-bottom');
+  const scaleLadder = el('div', 'scale-ladder hud-interactive');
+  scaleLadder.dataset.testid = 'scale-ladder';
+  const LADDER_STOPS = [
+    { id: 'probe', label: '4 m Probe' },
+    { id: 'planet', label: 'Planet' },
+    { id: 'system', label: 'System AU' },
+    { id: 'galaxy', label: 'Galaxy kpc' },
+    { id: 'web', label: 'Cosmic Web' }
+  ];
+  const ladderBtns = {};
+  for (const st of LADDER_STOPS) {
+    const b = el('button', 'scale-pill', st.label);
+    b.dataset.testid = `scale-stop-${st.id}`;
+    b.addEventListener('click', () => callbacks.onScaleJump?.(st.id));
+    ladderBtns[st.id] = b;
+    scaleLadder.append(b);
+  }
   const hint = el('div', 'control-hint', 'Drag: Orbit · Wheel: Zoom · Click: Select Body');
   hint.id = 'md-control-hint';
   const toastEl = el('div', 'toast hidden', '');
   toastEl.id = 'md-toast';
-  bottom.append(hint, toastEl);
+  bottom.append(scaleLadder, hint, toastEl);
   rootEl.append(topbar, middle, bottom);
 
   let toastTimer = null;
@@ -302,6 +325,17 @@ export function createHudController({
           el('div', 'item-sub', `P_c: ${intr.centralPressureGpa.toFixed(1)} GPa · Dynamo: ${intr.dynamoActive ? 'Active' : 'Weak'}`)
         );
         rightPanel.append(iCard);
+
+        const intCanvas = document.createElement('canvas');
+        intCanvas.width = 256;
+        intCanvas.height = 84;
+        intCanvas.style.width = '100%';
+        intCanvas.style.height = '84px';
+        intCanvas.style.borderRadius = '6px';
+        intCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
+        intCanvas.dataset.testid = 'interior-cutaway';
+        drawInteriorCrossSection(intCanvas, intr, sel);
+        rightPanel.append(intCanvas);
       }
 
       if (sel.elementalProfile?.topElements?.length) {
@@ -446,6 +480,17 @@ export function createHudController({
     const online = netSnap.transportMode === 'p2p-mesh' || netSnap.transportMode === 'relay-online' || netSnap.transportMode === 'local-broadcast';
     netDot.className = `net-dot${online ? ' online' : ''}`;
     netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
+
+    // Update 40-OOM Scale Ladder active pill & enablement
+    const ls = Number(scaleChart.log10ScaleM) || 0;
+    const activeStop = ls < 2.8 ? 'probe' : (ls < 10.2 ? 'planet' : (ls < 16.5 ? 'system' : (ls < 22.8 ? 'galaxy' : 'web')));
+    const canSys = phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD;
+    const canProbe = phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD;
+    const canGal = phase !== GAME_PHASES.BIG_BANG;
+    for (const [id, btn] of Object.entries(ladderBtns)) {
+      btn.classList.toggle('active', id === activeStop);
+      btn.disabled = id === 'probe' ? !canProbe : (id === 'planet' || id === 'system' ? !canSys : !canGal);
+    }
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);

@@ -353,6 +353,18 @@ export function createWorkshopCoreBridge({
     return maxR;
   }
 
+  function restoreAssembly(savedAssembly, { silent = false } = {}) {
+    if (!savedAssembly || !Array.isArray(savedAssembly.parts) || savedAssembly.parts.length === 0) {
+      return false;
+    }
+    assembly = normalizeWorkshopAssembly(savedAssembly);
+    compiled = compileWorkshopAssembly(assembly);
+    syncInventoryCapacity();
+    if (physicsSession) stopLivePhysicsTest();
+    if (!silent) notify();
+    return true;
+  }
+
   return Object.freeze({
     getAssembly: () => assembly,
     getCompiled: () => compiled,
@@ -371,6 +383,7 @@ export function createWorkshopCoreBridge({
     tryEditPart,
     tryDeletePart,
     tryApplyWingsOp,
+    restoreAssembly,
     inspectPartLaws,
     startLivePhysicsTest,
     stepPhysicsTest,

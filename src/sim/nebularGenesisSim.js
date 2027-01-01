@@ -3,6 +3,7 @@
 // gaps, Type I/II migration, XUV dispersal) -> `synthesizeNebularPlanetarySystem`.
 // Uses continuous `linearAuBlend` (0 -> 1) so settling into true linear AU orbits has ZERO cut!
 import { createNebularSystemCoalescenceSessionWebGpu } from '@ulg/src/runtime/astrophysics/nebularSystemCoalescenceGpu.js';
+import { createNebularMhdCollapseSessionWebGpu } from '@ulg/src/runtime/astrophysics/nebularMhdCollapseGpu.js';
 import { synthesizeNebularPlanetarySystem } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
 import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
 import { smoothstep } from '../core/continuousCamera.js';
@@ -40,6 +41,21 @@ export function createNebularGenesisSim(device, starSystem, {
     seed,
     label: `md-nebula-${starSystem?.id || 'sys'}`
   });
+
+  let mhdSession = null;
+  let mhdStepInFlight = false;
+  try {
+    mhdSession = createNebularMhdCollapseSessionWebGpu(device, {
+      gridN: 16,
+      tracerCount: 1024,
+      boxSize: 12.0,
+      seed: (seed ^ 0x4d4844) >>> 0,
+      label: `md-mhd-${starSystem?.id || 'sys'}`
+    });
+  } catch (err) {
+    console.warn('[nebularGenesisSim] MHD bipolar jets unavailable:', err?.message || err);
+    mhdSession = null;
+  }
 
   let elapsedS = 0;
   let timeScale = 1.0;
@@ -81,6 +97,18 @@ export function createNebularGenesisSim(device, starSystem, {
     return 1.0 - 0.85 * smoothstep(0.76, 1.0, getProgress());
   }
 
+  function getMhdJetAlpha() {
+    if (!mhdSession) return 0;
+    return 1.0 - smoothstep(0.28, 0.50, getProgress());
+  }
+
+  function disposeMhd() {
+    if (mhdSession) {
+      try { mhdSession.dispose(); } catch { /* ignore */ }
+      mhdSession = null;
+    }
+  }
+
   function getRenderSpheres({
     scale = 1.0,
     linearAuBlend = getLinearAuBlend(),
@@ -107,6 +135,19 @@ export function createNebularGenesisSim(device, starSystem, {
     elapsedS = Math.min(durationS, elapsedS + dt * timeScale);
     const progress = getProgress();
     frameCount += 1;
+
+    if (mhdSession) {
+      if (progress >= 0.52) {
+        disposeMhd();
+      } else if (!mhdStepInFlight) {
+        mhdStepInFlight = true;
+        mhdSession.step({ dt: 0.016, substeps: 2, readTelemetry: false })
+          .catch(() => {})
+          .finally(() => {
+            mhdStepInFlight = false;
+          });
+      }
+    }
 
     if (!stepInFlight) {
       stepInFlight = true;
@@ -182,6 +223,7 @@ export function createNebularGenesisSim(device, starSystem, {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    disposeMhd();
     try { session.dispose(); } catch { /* ignore */ }
   }
 
@@ -192,6 +234,9 @@ export function createNebularGenesisSim(device, starSystem, {
     getState,
     getLinearAuBlend,
     getDustAlpha,
+    getMhdJetAlpha,
+    getMhdJetsBuffer: () => mhdSession?.getResidentTracersBuffer?.() || null,
+    getMhdTracerCount: () => mhdSession?.tracerCount || 0,
     getResidentParcelsBuffer: () => session.getResidentParcelsBuffer(),
     getParcelCount: () => session.parcelCount,
     getRenderSpheres,

@@ -25,7 +25,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     }
   });
 
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/?fresh=1', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
 
   // 1. BIG BANG at 10^24.6 m
@@ -107,6 +107,29 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const sys2 = await page.evaluate(() => window.__manifestDestiny.getState());
   expect(sys2.sm.selectedSystemId).not.toBe(firstStarId);
 
+  // 5b. Check interior cutaway canvas + pick a rocky/moon body eligible for real ULG2 3D SPH geology!
+  await expect(page.getByTestId('interior-cutaway')).toBeVisible();
+  const rockyBodyId = await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('[data-testid^="body-"]'));
+    for (const b of btns) {
+      const txt = b.textContent?.toLowerCase() || '';
+      if (txt.includes('moon') || txt.includes('terrestrial') || txt.includes('rocky') || txt.includes('super-earth') || txt.includes('lava') || txt.includes('ocean') || txt.includes('desert')) {
+        return b.dataset.testid.replace(/^body-/, '');
+      }
+    }
+    return null;
+  });
+  if (rockyBodyId) {
+    await page.getByTestId(`body-${rockyBodyId}`).click();
+    await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${shotDir}/11-rocky-sph-true-scale.png` });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+  }
+
   // Focus selected planet -> verify continuous dive to true `idealBodyFramingLog10Span` (~10^7..10^9 m)!
   await page.getByTestId('toggle-planet-focus').click();
   await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
@@ -180,6 +203,35 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const stepNum = Number(physState.workshopPhysicsTelemetry?.stepCount ?? physState.workshopPhysicsTelemetry?.stepIndex ?? 0);
   expect(stepNum).toBeGreaterThan(0);
   await page.screenshot({ path: `${shotDir}/10-workshop-multiphysics.png` });
+
+  // 11. Verify Scale Ladder smooth flight (Workshop -> System AU -> 4 m Probe)
+  await page.getByTestId('scale-stop-system').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getCameraState().log10SpanM > 6.0, { timeout: 15_000 });
+  const sysJumpSpan = (await page.evaluate(() => window.__manifestDestiny.getCameraState())).log10SpanM;
+  expect(sysJumpSpan).toBeGreaterThan(6.0);
+  await page.getByTestId('scale-stop-probe').click();
+  await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+
+  // 12. Verify Persistent Local Save / Resume across full page.reload()
+  const savedParts = finalState.workshopParts;
+  const saveRes = await page.evaluate(() => window.__manifestDestiny.saveNow());
+  expect(saveRes.ok).toBe(true);
+  await page.evaluate(() => window.__manifestDestiny.workshopBridge.stopLivePhysicsTest());
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
+  const reloaded = await page.evaluate(() => window.__manifestDestiny.getState());
+  expect(reloaded.workshopParts).toBe(savedParts);
+  expect(reloaded.inventory.totalMassKg).toBeGreaterThan(1000);
+  await page.evaluate(() => window.__manifestDestiny.clearSave());
+
+  // 13. Mobile 390x844 layout & zero horizontal overflow audit
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('skip-bigbang').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
+  await page.waitForTimeout(1200);
+  const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollW).toBeLessThanOrEqual(395);
+  await page.screenshot({ path: `${shotDir}/12-mobile-layout.png` });
 
   expect(errors, `Unexpected runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

@@ -238,6 +238,24 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     }
     size = ptSizeBase * mix(0.68, 1.65, clamp(data[o + 3u] * 0.28, 0.0, 1.0));
     alpha = alphaGain * 0.62;
+  } else if (mode == 4u) {
+    // Mode 4: ULG2 3D Resistive MHD Nebular Collapse & Magnetocentrifugal Bipolar Protostellar Jets!
+    let o = iid * 16u;
+    let rawPos = vec3<f32>(data[o], data[o + 1u], data[o + 2u]);
+    p = (rawPos - uCloud.p1.xyz) * worldScale;
+    let bMag = data[o + 7u];
+    let rho = data[o + 11u];
+    let uInt = data[o + 12u];
+    let jetOut = data[o + 13u];
+    let densF = clamp(log(1.0 + max(0.0, rho) * 2.8) * 0.58, 0.0, 1.0);
+    let jetF = smoothstep(0.04, 0.45, jetOut) * smoothstep(0.05, 0.35, bMag);
+    let magF = clamp(bMag * 0.72, 0.0, 1.0);
+    let dustCol = mix(vec3<f32>(0.76, 0.28, 0.32), vec3<f32>(1.0, 0.64, 0.20), densF);
+    let coreCol = mix(dustCol, vec3<f32>(1.0, 0.92, 0.66), smoothstep(0.45, 0.95, densF + uInt * 0.22));
+    let jetCol = mix(vec3<f32>(0.24, 0.86, 1.0), vec3<f32>(0.78, 0.46, 1.0), magF);
+    col = mix(coreCol, jetCol * 1.55, clamp(jetF * 0.92 + magF * 0.22 * (1.0 - densF), 0.0, 1.0));
+    size = ptSizeBase * (0.62 + 0.85 * densF + 0.82 * jetF);
+    alpha = alphaGain * (0.28 + 0.55 * densF + 0.68 * jetF);
   } else {
     let offset = u32(round(uCloud.p2.w));
     let o = (iid + offset) * 16u;
