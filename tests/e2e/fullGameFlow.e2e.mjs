@@ -48,6 +48,20 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId('toggle-galaxy-freeze').click();
   await expect(page.getByTestId('galaxy-settle-status')).toContainText('frozen');
   await page.getByTestId('toggle-galaxy-freeze').click();
+  await page.getByTestId('star-sort-metal').click();
+  const metalOrder = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('#panel-left [data-testid^="star-"]'))
+      .filter((el) => /^star-\d+$/.test(el.dataset.testid || ''))
+      .map((el) => {
+        const m = (el.textContent || '').match(/\[Fe\/H\]\s*([+-]?\d+\.\d+)/);
+        return m ? Number(m[1]) : null;
+      })
+      .filter((v) => v !== null)
+  );
+  expect(metalOrder.length).toBeGreaterThan(2);
+  expect(metalOrder[0]).toBeGreaterThanOrEqual(metalOrder[metalOrder.length - 1]);
+  await page.getByTestId('star-sort-mass').click();
+  await page.getByTestId('star-sort-default').click();
   const galState = await page.evaluate(() => window.__manifestDestiny.getState());
   const galCam = await page.evaluate(() => window.__manifestDestiny.getCameraState());
   expect(galState.activeGalaxy).toMatch(/^gal-spiral-/);
@@ -126,6 +140,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(sysCam.log10SpanM).toBeLessThan(13.5);
   await expect(page.getByTestId('orbital-spectrograph')).toBeVisible();
   await expect(page.getByTestId('sph-status-card')).toBeVisible();
+  const tempTitle = await page.getByTestId('inspector-temp').getAttribute('title');
+  expect(tempTitle || '').toContain('T_eq ');
+  expect(tempTitle || '').toContain('A_B=');
   await page.getByTestId('sys-speed-16').click();
   await page.screenshot({ path: `${shotDir}/04-system-preview-true-scale.png` });
 

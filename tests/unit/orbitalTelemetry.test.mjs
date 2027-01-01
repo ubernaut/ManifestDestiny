@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { formatBodyDynamicsLine } from '../../src/ui/hudController.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { formatBodyDynamicsLine, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -534,4 +534,57 @@ test('sessionHelpers compute star visual colors, probe stand-off vectors, and HZ
   assert.ok(hzSpan > 11.5 && hzSpan < 12.2, `Unexpected HZ framing span ${hzSpan}`);
   const mSpan = computeHabitableZoneFramingLog10Span({ outerAu: 0.20 });
   assert.ok(mSpan < hzSpan && mSpan >= 9.8);
+});
+
+test('computeBodyEnergyBalance matches Earth & Venus greenhouse deltas and excludes stars', () => {
+  const sun = { id: 'sun', isStar: true, index: 0, luminositySolar: 1.0, effectiveTempK: 5778 };
+  const hz = computeHabitableZoneAu([sun]);
+  assert.equal(computeBodyEnergyBalance(sun, hz, [sun]), null);
+
+  const earth = { id: 'earth', isStar: false, index: 1, parent: 0, aAu: 1.0, planetClass: 'earth-like', tempK: 288 };
+  const eBal = computeBodyEnergyBalance(earth, hz, [sun, earth]);
+  assert.equal(eBal.bondAlbedo, 0.30);
+  assert.ok(eBal.tEqK >= 252 && eBal.tEqK <= 258, `Unexpected Earth T_eq ${eBal.tEqK}`);
+  assert.ok(eBal.greenhouseDeltaK >= 30 && eBal.greenhouseDeltaK <= 36);
+
+  const venus = { id: 'venus', isStar: false, index: 1, parent: 0, aAu: 0.72, planetClass: 'greenhouse', tempK: 737 };
+  const vBal = computeBodyEnergyBalance(venus, hz, [sun, venus]);
+  assert.equal(vBal.bondAlbedo, 0.72);
+  assert.ok(vBal.tEqK >= 230 && vBal.tEqK <= 246, `Unexpected Venus T_eq ${vBal.tEqK}`);
+  assert.ok(vBal.greenhouseDeltaK > 450);
+});
+
+test('detectOrbitalResonances detects 2:1 / 3:2 Laplace chains and groups moons independently', () => {
+  const a1 = 1.0;
+  const a2 = a1 * Math.pow(2.0, 2 / 3);
+  const a3 = a2 * Math.pow(1.5, 2 / 3);
+  const bodies = [
+    { id: 's', isStar: true, index: 0, aAu: 0 },
+    { id: 'p1', isStar: false, index: 1, parent: 0, aAu: a1, name: 'P1' },
+    { id: 'p2', isStar: false, index: 2, parent: 0, aAu: a2, name: 'P2' },
+    { id: 'p3', isStar: false, index: 3, parent: 0, aAu: a3, name: 'P3' },
+    { id: 'm1', isStar: false, index: 4, parent: 1, aAu: 0.002, name: 'M1' },
+    { id: 'm2', isStar: false, index: 5, parent: 1, aAu: 0.002 * 1.45, name: 'M2' }
+  ];
+  const mmr = detectOrbitalResonances(bodies);
+  assert.equal(mmr.p1[0].ratioLabel, '2:1');
+  assert.ok(mmr.p1[0].detunePct < 0.2);
+  assert.ok(mmr.p2.some((x) => x.ratioLabel === '2:1' && x.partnerId === 'p1'));
+  assert.ok(mmr.p2.some((x) => x.ratioLabel === '3:2' && x.partnerId === 'p3'));
+  assert.equal(mmr.p3[0].ratioLabel, '3:2');
+  assert.equal(mmr.m1, undefined, 'Non-resonant moons (1.45^1.5 = 1.75) should not match');
+  assert.equal(mmr.m2, undefined);
+});
+
+test('sortStarCatalog sorts without mutating input across default, mass, metal, and multi modes', () => {
+  const input = [
+    { id: 'a', rosterIndex: 0, architecture: 'single', stars: [{ massSolar: 0.3, feH: -0.4 }] },
+    { id: 'b', rosterIndex: 1, architecture: 'binary-s-type', stars: [{ massSolar: 0.8, feH: 0.1 }] },
+    { id: 'c', rosterIndex: 2, architecture: 'single', stars: [{ massSolar: 1.4, feH: 0.5 }] }
+  ];
+  assert.deepEqual(sortStarCatalog(input, 'default').map((x) => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(sortStarCatalog(input, 'mass').map((x) => x.id), ['c', 'b', 'a']);
+  assert.deepEqual(sortStarCatalog(input, 'metal').map((x) => x.id), ['c', 'b', 'a']);
+  assert.deepEqual(sortStarCatalog(input, 'multi').map((x) => x.id), ['b', 'c', 'a']);
+  assert.deepEqual(input.map((x) => x.id), ['a', 'b', 'c'], 'input must not mutate');
 });

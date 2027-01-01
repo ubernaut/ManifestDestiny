@@ -896,3 +896,98 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
     tidallyLocked
   });
 }
+
+function inferBondAlbedo(body) {
+  const explicit = Number(body?.albedo);
+  if (explicit >= 0.02 && explicit <= 0.95 && Number.isFinite(explicit)) return explicit;
+  const cls = String(body?.planetClass || '').toLowerCase();
+  if (/greenhouse|venus/.test(cls)) return 0.72;
+  if (/icy|cryo|europa|snow|ice-moon/.test(cls)) return 0.62;
+  if (/gas|giant|jupiter|neptune|hycean/.test(cls)) return 0.38;
+  if (/ocean|earth|super-earth/.test(cls)) return 0.30;
+  if (/titan|haze/.test(cls)) return 0.27;
+  if (/carbon|asteroid/.test(cls)) return 0.07;
+  return 0.14;
+}
+
+/**
+ * Computes radiative equilibrium temperature (global heat redistribution),
+ * class-calibrated Bond albedo, and greenhouse warming delta for non-star worlds.
+ */
+export function computeBodyEnergyBalance(body, hz, bodies = []) {
+  if (!body || body.isStar || !hz) return null;
+  const hzClass = classifyBodyHabitableZone(body, hz, bodies);
+  if (!hzClass || !(hzClass.insolationEarth > 0)) return null;
+  const bondAlbedo = inferBondAlbedo(body);
+  const tEqK = 278.5 * Math.pow(Math.max(1e-9, hzClass.insolationEarth * (1 - bondAlbedo)), 0.25);
+  const surfaceTempK = Number(body.tempK) > 0 ? Number(body.tempK) : tEqK;
+  return Object.freeze({
+    bondAlbedo,
+    tEqK,
+    surfaceTempK,
+    greenhouseDeltaK: surfaceTempK - tEqK
+  });
+}
+
+const MMR_RATIOS = Object.freeze([[2, 1], [3, 2], [4, 3], [5, 4], [5, 3], [3, 1], [5, 2]]);
+
+/**
+ * Detects adjacent low-order Keplerian mean-motion resonances (e.g. 2:1, 3:2, 4:3, 5:4)
+ * separately among heliocentric planets and sibling moons sharing a parent body.
+ */
+export function detectOrbitalResonances(bodies = [], { toleranceFrac = 0.035 } = {}) {
+  const result = {};
+  const list = Array.isArray(bodies) ? bodies : [];
+  const groups = new Map();
+
+  for (const b of list) {
+    if (!b || b.isStar || b.isMinorBody || b.isCluster) continue;
+    const pKey = (Number(b.parent) || 0) > 0 ? Number(b.parent) : 0;
+    const parent = pKey > 0 ? (list[pKey] || list.find((x) => x && x.index === pKey) || null) : null;
+    let aVal = Number(b.aAu) > 0 ? Number(b.aAu) : 0;
+    if (!(aVal > 0)) {
+      const bp = Array.isArray(b.posM) ? b.posM : [0, 0, 0];
+      const pp = (parent && Array.isArray(parent.posM)) ? parent.posM : [0, 0, 0];
+      aVal = Math.hypot((Number(bp[0]) || 0) - (Number(pp[0]) || 0), (Number(bp[1]) || 0) - (Number(pp[1]) || 0), (Number(bp[2]) || 0) - (Number(pp[2]) || 0)) / AU_M_LOCAL;
+    }
+    if (!(aVal > 0) || !Number.isFinite(aVal)) continue;
+    if (!groups.has(pKey)) groups.set(pKey, []);
+    groups.get(pKey).push({ body: b, aAu: aVal });
+  }
+
+  for (const items of groups.values()) {
+    if (items.length < 2) continue;
+    items.sort((x, y) => x.aAu - y.aAu);
+    for (let i = 0; i < items.length - 1; i += 1) {
+      const inner = items[i];
+      const outer = items[i + 1];
+      if (!(inner.aAu > 0) || !(outer.aAu > inner.aAu)) continue;
+      const ratio = Math.pow(outer.aAu / inner.aAu, 1.5);
+      let best = null;
+      for (const [p, q] of MMR_RATIOS) {
+        const target = p / q;
+        const fracErr = Math.abs(ratio - target) / target;
+        if (fracErr <= toleranceFrac && (!best || fracErr < best.fracErr)) {
+          best = { ratioLabel: `${p}:${q}`, detunePct: fracErr * 100, fracErr };
+        }
+      }
+      if (!best) continue;
+      if (!result[inner.body.id]) result[inner.body.id] = [];
+      if (!result[outer.body.id]) result[outer.body.id] = [];
+      result[inner.body.id].push({
+        ratioLabel: best.ratioLabel,
+        partnerId: outer.body.id,
+        partnerName: outer.body.name || outer.body.id,
+        detunePct: best.detunePct
+      });
+      result[outer.body.id].push({
+        ratioLabel: best.ratioLabel,
+        partnerId: inner.body.id,
+        partnerName: inner.body.name || inner.body.id,
+        detunePct: best.detunePct
+      });
+    }
+  }
+
+  return result;
+}

@@ -5,7 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
-import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeHabitableZoneAu, formatDurationS } from '../core/orbitalTelemetry.js';
+import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, detectOrbitalResonances, formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 
@@ -138,6 +138,30 @@ export function formatBodyOrbitLabel(body) {
     return 'Moon';
   }
   return `${(Number(body.aAu) || 0).toFixed(2)} AU`;
+}
+
+export function sortStarCatalog(starSystems = [], sortMode = 'default') {
+  const list = Array.isArray(starSystems) ? starSystems.map((s, idx) => ({ s, idx })) : [];
+  list.sort((a, b) => {
+    if (sortMode === 'mass') {
+      return (Number(b.s?.stars?.[0]?.massSolar) || 0) - (Number(a.s?.stars?.[0]?.massSolar) || 0);
+    }
+    if (sortMode === 'metal') {
+      const fa = Number(a.s?.stars?.[0]?.feH ?? a.s?.metallicityFeH ?? -99);
+      const fb = Number(b.s?.stars?.[0]?.feH ?? b.s?.metallicityFeH ?? -99);
+      return fb - fa;
+    }
+    if (sortMode === 'multi') {
+      const ma = String(a.s?.architecture || 'single') !== 'single' ? 1 : 0;
+      const mb = String(b.s?.architecture || 'single') !== 'single' ? 1 : 0;
+      if (mb !== ma) return mb - ma;
+      return (Number(b.s?.stars?.[0]?.massSolar) || 0) - (Number(a.s?.stars?.[0]?.massSolar) || 0);
+    }
+    const ra = Number(a.s?.rosterIndex ?? a.idx);
+    const rb = Number(b.s?.rosterIndex ?? b.idx);
+    return ra - rb;
+  });
+  return list.map((x) => x.s);
 }
 
 export function formatBodyClassLabel(body) {
@@ -609,6 +633,7 @@ export function createHudController({
   let lastLeftRebuildMs = 0;
   let lastMissionSig = '';
   let lastSysSpeed = 1;
+  let starSortMode = 'default';
   let lastNetTooltipUpdateMs = 0;
   let lastNetTooltipSig = '';
 
@@ -650,23 +675,46 @@ export function createHudController({
     leftPanel.append(galList);
 
     leftPanel.append(el('h3', '', `Star Systems in ${activeGalaxy?.name || 'Galaxy'}`));
+    const sortRow = el('div', 'btn-row');
     const starList = el('div', 'list-scroll');
-    starList.style.maxHeight = '240px';
-    for (const s of starSystems) {
-      const isSel = s.id === selectedStarId;
-      const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
-      btn.dataset.testid = `star-${s.rosterIndex}`;
-      const top = el('div', 'item-top');
-      const starPop = countsBySystem?.[s.id] || 0;
-      const label = s.systemName || s.id;
-      const pStar = s.stars?.[0] || {};
-      const feH = Number(pStar.feH ?? s.metallicityFeH ?? 0);
-      top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(pStar.massSolar || 1).toFixed(2)} M☉`));
-      btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${s.architecture || 'single'} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
-      btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
-      starList.append(btn);
+    starList.style.maxHeight = '215px';
+    const renderSortedStarList = () => {
+      starList.replaceChildren();
+      for (const s of sortStarCatalog(starSystems, starSortMode)) {
+        const isSel = s.id === selectedStarId;
+        const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
+        btn.dataset.testid = `star-${s.rosterIndex}`;
+        const top = el('div', 'item-top');
+        const starPop = countsBySystem?.[s.id] || 0;
+        const label = s.systemName || s.id;
+        const pStar = s.stars?.[0] || {};
+        const feH = Number(pStar.feH ?? s.metallicityFeH ?? 0);
+        top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(pStar.massSolar || 1).toFixed(2)} M☉`));
+        btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${s.architecture || 'single'} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
+        btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
+        starList.append(btn);
+      }
+    };
+    for (const smOpt of [
+      { id: 'default', label: 'Catalog' },
+      { id: 'mass', label: 'Mass' },
+      { id: 'metal', label: '[Fe/H]' },
+      { id: 'multi', label: 'Multi' }
+    ]) {
+      const sb = el('button', `btn${starSortMode === smOpt.id ? ' primary' : ''}`, smOpt.label);
+      sb.dataset.testid = `star-sort-${smOpt.id}`;
+      sb.style.padding = '2px 4px';
+      sb.style.fontSize = '9.5px';
+      sb.addEventListener('click', () => {
+        starSortMode = smOpt.id;
+        for (const sib of sortRow.children) sib.classList.remove('primary');
+        sb.classList.add('primary');
+        renderSortedStarList();
+      });
+      sortRow.append(sb);
     }
-    leftPanel.append(starList);
+    renderSortedStarList();
+    leftPanel.append(sortRow, starList);
 
     rightPanel.replaceChildren();
     const selStar = starSystems.find((s) => s.id === selectedStarId) || starSystems[0] || null;
@@ -721,6 +769,7 @@ export function createHudController({
       : 'System cooled & settled! Click planets to inspect SPH geology & spectrum, or back out to try another star.'));
 
     const hz = computeHabitableZoneAu(bodies);
+    const resonances = detectOrbitalResonances(bodies);
     const surveySuffix = systemWorldCount > 0 ? ` · Surveyed ${systemExploredCount}/${systemWorldCount}` : '';
     if (hz) {
       const hzBtn = document.createElement('button');
@@ -806,11 +855,28 @@ export function createHudController({
       const dyn = !sel.isStar ? computeBodyDynamicalMetrics(sel, bodies) : null;
       const dynLine = formatBodyDynamicsLine(dyn);
       const lockSuffix = dyn?.tidallyLocked ? ' · Locked' : '';
+      const energy = !sel.isStar ? computeBodyEnergyBalance(sel, hz, bodies) : null;
+      const bodyMmrs = !sel.isStar ? (resonances[sel.id] || []) : [];
+      const bestMmr = bodyMmrs.length > 0
+        ? bodyMmrs.reduce((acc, m) => (m.detunePct < acc.detunePct ? m : acc), bodyMmrs[0])
+        : null;
+      const mmrSuffix = bestMmr ? ` · ${bestMmr.ratioLabel} MMR` : '';
       const card = el('div', 'ws-card');
+      const orbitEl = el('div', 'item-sub', `Orbit: ${formatBodyOrbitLabel(sel)} · R: ${Math.round(sel.radiusKm || 0)} km${mmrSuffix}`);
+      orbitEl.dataset.testid = 'inspector-orbit';
+      if (bestMmr) {
+        orbitEl.title = `Mean-Motion Resonance ${bestMmr.ratioLabel} with ${bestMmr.partnerName} (${bestMmr.detunePct.toFixed(1)}% detune)`;
+      }
+      const tempEl = el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm${lockSuffix}`);
+      tempEl.dataset.testid = 'inspector-temp';
+      if (energy) {
+        const ghSign = energy.greenhouseDeltaK >= 0 ? '+' : '';
+        tempEl.title = `Surface ${Math.round(energy.surfaceTempK)} K · T_eq ${Math.round(energy.tEqK)} K · ΔT_GH ${ghSign}${Math.round(energy.greenhouseDeltaK)} K · Bond Albedo A_B=${energy.bondAlbedo.toFixed(2)}`;
+      }
       card.append(
         el('div', 'item-sub', `Class: ${formatBodyClassLabel(sel)}`),
-        el('div', 'item-sub', `Orbit: ${formatBodyOrbitLabel(sel)} · R: ${Math.round(sel.radiusKm || 0)} km`),
-        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm${lockSuffix}`)
+        orbitEl,
+        tempEl
       );
       if (!sel.isStar) {
         const selHz = classifyBodyHabitableZone(sel, hz, bodies);
