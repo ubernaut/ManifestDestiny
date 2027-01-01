@@ -228,3 +228,26 @@ test('saveStore persists child probe mining stats and sanitizes tampered NaN/neg
   assert.equal(clean.childProbes[0].miningRateKgS, 40);
   assert.equal(clean.childProbes[0].harvestedTotalKg, 0);
 });
+
+test('workshopCoreBridge material swap clears stale actinide isotope tag so Titanium cannot yield free nuclear power', () => {
+  const inv = createElementalInventory({ U: 100_000, O: 100_000, Fe: 100_000, Ti: 100_000 }, { maxCapacityKg: 500_000 });
+  const bridge = createWorkshopCoreBridge({ inventory: inv });
+
+  const fab = bridge.tryFabricateBlueprint('fission-power-core');
+  assert.equal(fab.ok, true, `Expected fission-power-core fabrication to succeed, got ${fab.reason}`);
+  const coreIdx = bridge.getAssembly().parts.findIndex((p) => p.material === 'UO2' && p.isotope === 'U-235');
+  assert.ok(coreIdx >= 0, 'Expected UO2 (U-235) part in assembly');
+  assert.ok(bridge.getCapabilities().nuclearPowerW >= 50_000);
+
+  const swapTi = bridge.tryEditPart(coreIdx, { material: 'Ti' });
+  assert.equal(swapTi.ok, true);
+  const tiPart = bridge.getAssembly().parts[coreIdx];
+  assert.equal(tiPart.material, 'Ti');
+  assert.ok(!tiPart.isotope, `Expected stale isotope to be cleared, got ${tiPart.isotope}`);
+  assert.equal(bridge.getCapabilities().nuclearPowerW, 0);
+
+  const restoreU = bridge.tryEditPart(coreIdx, { material: 'UO2', isotope: 'U-235' });
+  assert.equal(restoreU.ok, true);
+  assert.equal(bridge.getAssembly().parts[coreIdx].isotope, 'U-235');
+  assert.ok(bridge.getCapabilities().nuclearPowerW >= 50_000);
+});

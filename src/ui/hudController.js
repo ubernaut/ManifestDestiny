@@ -103,7 +103,7 @@ function el(tag, className = '', text = '') {
 
 function scrollSelectedIntoList(listEl, selectedBtn) {
   if (!listEl || !selectedBtn) return;
-  requestAnimationFrame(() => {
+  const applyScroll = () => {
     if (!listEl.clientHeight) return;
     const listRect = listEl.getBoundingClientRect();
     const btnRect = selectedBtn.getBoundingClientRect();
@@ -116,7 +116,9 @@ function scrollSelectedIntoList(listEl, selectedBtn) {
     } else if (bottom > viewBottom) {
       listEl.scrollTop = Math.max(0, bottom - listEl.clientHeight + 4);
     }
-  });
+  };
+  if (listEl.isConnected && listEl.clientHeight > 0) applyScroll();
+  else requestAnimationFrame(applyScroll);
 }
 
 function appendIsotopeLine(parentEl, inventorySnap) {

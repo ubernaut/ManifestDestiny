@@ -786,7 +786,13 @@ export function createWorkshopUiController({
         }
       } else {
         lastDeficits = [];
-        if (selectedPartIdx >= bridge.getAssembly().parts.length) selectedPartIdx = -1;
+        const nextParts = bridge.getAssembly().parts;
+        if (selectedPartIdx >= nextParts.length) {
+          selectedPartIdx = -1;
+          onSelectPart?.(-1, null);
+        } else if (selectedPartIdx >= 0) {
+          onSelectPart?.(selectedPartIdx, nextParts[selectedPartIdx] || null);
+        }
         showToast('Undid Workshop edit', 'success', 1800);
       }
       render();
@@ -809,7 +815,13 @@ export function createWorkshopUiController({
         }
       } else {
         lastDeficits = [];
-        if (selectedPartIdx >= bridge.getAssembly().parts.length) selectedPartIdx = -1;
+        const nextParts = bridge.getAssembly().parts;
+        if (selectedPartIdx >= nextParts.length) {
+          selectedPartIdx = -1;
+          onSelectPart?.(-1, null);
+        } else if (selectedPartIdx >= 0) {
+          onSelectPart?.(selectedPartIdx, nextParts[selectedPartIdx] || null);
+        }
         showToast('Redid Workshop edit', 'success', 1800);
       }
       render();
@@ -839,7 +851,13 @@ export function createWorkshopUiController({
           showToast(res.reason || 'Cannot remove part', 'error');
         } else {
           lastDeficits = [];
-          if (selectedPartIdx === idx) selectedPartIdx = -1;
+          if (selectedPartIdx === idx) {
+            selectedPartIdx = -1;
+            onSelectPart?.(-1, null);
+          } else if (selectedPartIdx > idx) {
+            selectedPartIdx -= 1;
+            onSelectPart?.(selectedPartIdx, bridge.getAssembly().parts[selectedPartIdx] || null);
+          }
           showToast(`Recycled ${p.name} (+${formatMassKg(res.refundedKg || 0)})`, 'success');
         }
         render();
@@ -945,6 +963,7 @@ export function createWorkshopUiController({
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = `Scale ${selPart.name}`;
+          onBuildBlocked?.();
           showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
         } else {
           lastDeficits = [];
@@ -1019,6 +1038,7 @@ export function createWorkshopUiController({
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = 'Wings Smooth';
+          onBuildBlocked?.();
           showToast(res.reason || `Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error');
         } else {
           lastDeficits = [];
@@ -1033,6 +1053,7 @@ export function createWorkshopUiController({
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = 'Wings Hollow';
+          onBuildBlocked?.();
           showToast(res.reason || `Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error');
         } else {
           lastDeficits = [];
@@ -1060,6 +1081,7 @@ export function createWorkshopUiController({
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = `Swap to ${nextMat}`;
+          onBuildBlocked?.();
           showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
         } else {
           lastDeficits = [];

@@ -1056,3 +1056,12 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/planetInspectionAndSpectrograph.test.mjs`: Added 2 unit tests covering exact `0` `gasEnvelopeFrac` on iron asteroids and `kPa`/`MPa`/`GPa` + 2-decimal `g` formatting.
 - **Verification:** `npm test` **197/197 passing** (`1.90s`); `npm run build:pages` OK (`docs/` verified, `1.26s`, `7682.9 KiB`, `index-D7NkKj6_.js` `411.75 kB` / `135.35 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually re-audited **`14-asteroid-jagged-closeup.png`** (`Core 48% · Mantle 47% · Crust/Ice 5%`, `Env 0%`, `P_c 11.2 MPa · Weak`, `g=0.08 m/s² · ρ=6.29 g/cm³`!).
 - **Next (Milestone 98 candidates):** ~36m remaining until `2027-01-01T09:24:18-09:00` — run final audits across UI/net/workshop modules, verify clean builds & screenshots, and prepare final pre-12h wrap-up verification.
+
+## Milestone 98 — Material-Swap Stale-Isotope Fix, Workshop Selection/Gizmo Sync & Zero-Flicker List Scroll (Deploy #95)
+- **Changes:**
+  - `src/workshop/workshopCoreBridge.js`: Cleared stale `isotope` tags when `tryEditPart` swaps `material` without specifying a new `isotope`, closing a nuclear-power exploit where swapping `UO2 (U-235)` → `Ti` retained free nuclear power.
+  - `src/workshop/workshopUiController.js`: Synced `selectedPartIdx` and `onSelectPart` 3D gizmo callbacks across `Undo`, `Redo`, and `Recycle` (including decrementing selection when recycling an earlier index), and added missing `onBuildBlocked?.()` audio cues to `Scale +15%`, `Wings Smooth`, `Wings Hollow`, and `Swap Material`.
+  - `src/ui/hudController.js`: Updated `scrollSelectedIntoList` to apply scroll immediately when already connected with layout height, falling back to `requestAnimationFrame` only for initial mounts (eliminating 1-frame list flicker).
+  - `tests/unit/saveStoreAndMaterialSwap.test.mjs`: Added unit test verifying `UO2 (U-235)` → `Ti` clears `isotope` and zeros `nuclearPowerW`, while explicit `UO2` + `U-235` restores it.
+- **Verification:** `npm test` **198/198 passing** (`2.05s`); `npm run build:pages` OK (`docs/` verified, `1.35s`, `7683.2 KiB`, `index-DpUYBR_v.js` `412.10 kB` / `135.44 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
+- **Next (Milestone 99 candidates):** ~29m remaining until `2027-01-01T09:24:18-09:00` — run final thorough audit of dead code, unused imports, docs accuracy, and final pre-12h full-suite + screenshot + live GH Pages smoke verification.

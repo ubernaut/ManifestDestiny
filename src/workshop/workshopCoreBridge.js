@@ -246,7 +246,14 @@ export function createWorkshopCoreBridge({
     if (partIndex < 0 || partIndex >= assembly.parts.length) {
       return { ok: false, deficits: [], reason: 'invalid-index' };
     }
-    const parts = assembly.parts.map((p, idx) => (idx === partIndex ? { ...p, ...patch } : p));
+    const parts = assembly.parts.map((p, idx) => {
+      if (idx !== partIndex) return p;
+      const nextPart = { ...p, ...patch };
+      if (patch.material !== undefined && patch.material !== p.material && patch.isotope === undefined) {
+        nextPart.isotope = null;
+      }
+      return nextPart;
+    });
     return commitCandidate({ ...assembly, parts });
   }
 
