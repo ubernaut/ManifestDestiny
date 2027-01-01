@@ -352,7 +352,11 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
       const nx = dx / d;
       const ny = dy / d;
       const nz = dz / d;
-      const vn = probe.velMS[0] * nx + probe.velMS[1] * ny + probe.velMS[2] * nz;
+      const bVel = Array.isArray(b.velMS) ? b.velMS : [0, 0, 0];
+      const rvx = probe.velMS[0] - (Number(bVel[0]) || 0);
+      const rvy = probe.velMS[1] - (Number(bVel[1]) || 0);
+      const rvz = probe.velMS[2] - (Number(bVel[2]) || 0);
+      const vn = rvx * nx + rvy * ny + rvz * nz;
       if (vn < 0) {
         probe.velMS[0] -= vn * nx * 1.15;
         probe.velMS[1] -= vn * ny * 1.15;

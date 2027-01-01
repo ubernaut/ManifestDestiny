@@ -5,6 +5,28 @@
 export const SAVE_KEY = 'manifest-destiny:save:v1';
 export const SAVE_VERSION = 1;
 
+function sanitizeMassMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) out[String(k)] = n;
+  }
+  return out;
+}
+
+function sanitizeChildProbes(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 24).map((cp) => ({
+    id: String(cp?.id || 'child'),
+    systemId: String(cp?.systemId || ''),
+    targetBodyId: cp?.targetBodyId ? String(cp.targetBodyId) : null,
+    posM: Array.isArray(cp?.posM) ? [Number(cp.posM[0]) || 0, Number(cp.posM[1]) || 0, Number(cp.posM[2]) || 0] : [0, 0, 0],
+    miningRateKgS: Math.max(40, Number(cp?.miningRateKgS) || 165),
+    harvestedTotalKg: Math.max(0, Number(cp?.harvestedTotalKg) || 0)
+  }));
+}
+
 function cloneCustomMeshCompact(mesh) {
   if (!mesh || typeof mesh !== 'object') return null;
   const verts = Array.isArray(mesh.verts) ? mesh.verts : null;
@@ -73,19 +95,12 @@ export function serializeSaveState({
     activeSystemId: activeSystemId ? String(activeSystemId) : null,
     selectedBodyId: selectedBodyId ? String(selectedBodyId) : null,
     inventory: inventorySnap ? {
-      elementsKg: { ...(inventorySnap.elementsKg || {}) },
-      isotopesKg: { ...(inventorySnap.isotopesKg || {}) },
-      maxCapacityKg: Number(inventorySnap.maxCapacityKg) || 60_000
+      elementsKg: sanitizeMassMap(inventorySnap.elementsKg),
+      isotopesKg: sanitizeMassMap(inventorySnap.isotopesKg),
+      maxCapacityKg: Math.max(1000, Number(inventorySnap.maxCapacityKg) || 60_000)
     } : null,
     assembly: sanitizeAssembly(assembly),
-    childProbes: Array.isArray(childProbes)
-      ? childProbes.slice(0, 24).map((cp) => ({
-        id: String(cp.id || 'child'),
-        systemId: String(cp.systemId || ''),
-        targetBodyId: cp.targetBodyId ? String(cp.targetBodyId) : null,
-        posM: Array.isArray(cp.posM) ? [Number(cp.posM[0]) || 0, Number(cp.posM[1]) || 0, Number(cp.posM[2]) || 0] : [0, 0, 0]
-      }))
-      : [],
+    childProbes: sanitizeChildProbes(childProbes),
     coreAssays: Array.isArray(coreAssays)
       ? coreAssays.slice(0, 24).map((a) => ({
         id: String(a.id || 'assay'),
@@ -131,12 +146,12 @@ export function loadGameState(storage = globalThis.localStorage) {
       activeSystemId: parsed.activeSystemId ? String(parsed.activeSystemId) : null,
       selectedBodyId: parsed.selectedBodyId ? String(parsed.selectedBodyId) : null,
       inventory: parsed.inventory && typeof parsed.inventory === 'object' ? {
-        elementsKg: { ...(parsed.inventory.elementsKg || {}) },
-        isotopesKg: { ...(parsed.inventory.isotopesKg || {}) },
-        maxCapacityKg: Number(parsed.inventory.maxCapacityKg) || 60_000
+        elementsKg: sanitizeMassMap(parsed.inventory.elementsKg),
+        isotopesKg: sanitizeMassMap(parsed.inventory.isotopesKg),
+        maxCapacityKg: Math.max(1000, Number(parsed.inventory.maxCapacityKg) || 60_000)
       } : null,
       assembly: sanitizeAssembly(parsed.assembly),
-      childProbes: Array.isArray(parsed.childProbes) ? parsed.childProbes : [],
+      childProbes: sanitizeChildProbes(parsed.childProbes),
       coreAssays: Array.isArray(parsed.coreAssays) ? parsed.coreAssays : [],
       exploredBodyKeys: Array.isArray(parsed.exploredBodyKeys) ? parsed.exploredBodyKeys.slice(0, 128).map(String) : [],
       landedBodyKeys: Array.isArray(parsed.landedBodyKeys) ? parsed.landedBodyKeys.slice(0, 64).map(String) : [],

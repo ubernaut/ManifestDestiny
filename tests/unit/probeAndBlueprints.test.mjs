@@ -244,3 +244,32 @@ test('deriveProbeCapabilitiesFromAssembly massBreakdown conserves mass across st
     assert.ok(fmt.title.includes('Structure') && fmt.title.includes('Propulsion') && fmt.title.includes('Power/Rad') && fmt.title.includes('Payload'));
   }
 });
+
+test('stepProbePhysics collision bounce is Galilean-invariant against fast-orbiting planets', () => {
+  const star = { id: 'star', isStar: true, massKg: M_SUN_KG, radiusM: 6.96e8, posM: [0, 0, 0], velMS: [0, 0, 0] };
+  const earth = { id: 'earth', isStar: false, massKg: M_EARTH_KG, radiusM: R_EARTH_M, posM: [AU_M, 0, 0], velMS: [30_000, 0, 0] };
+  const caps = deriveProbeCapabilitiesFromAssembly(createStarterVnProbeAssembly());
+  const minD = R_EARTH_M * 1.18;
+
+  // Case 1: Co-moving probe just inside 1.18 R shell -> pushed out cleanly without 60 km/s catapult
+  const comoving = createProbeState({
+    posM: [AU_M + R_EARTH_M * 1.10, 0, 0],
+    velMS: [30_000, 0, 0],
+    targetBodyId: 'earth'
+  });
+  stepProbePhysics(comoving, [star, earth], caps, { coOrbitWithTarget: true }, 0.01);
+  const dist1 = Math.hypot(comoving.posM[0] - earth.posM[0], comoving.posM[1] - earth.posM[1], comoving.posM[2] - earth.posM[2]);
+  assert.ok(dist1 >= minD - 1, `Expected probe pushed to >= 1.18 R (${minD}), got ${dist1}`);
+  const rel1 = Math.hypot(comoving.velMS[0] - 30_000, comoving.velMS[1], comoving.velMS[2]);
+  assert.ok(rel1 < 50, `Expected gentle co-moving bounce (<50 m/s rel), got ${rel1}`);
+
+  // Case 2: Probe approaching at -400 m/s relative to moving planet -> bounces at +60 m/s (0.15 restitution)
+  const impact = createProbeState({
+    posM: [AU_M + R_EARTH_M * 1.10, 0, 0],
+    velMS: [29_600, 0, 0],
+    targetBodyId: 'earth'
+  });
+  stepProbePhysics(impact, [star, earth], caps, { coOrbitWithTarget: true }, 0.001);
+  const relX = impact.velMS[0] - 30_000;
+  assert.ok(Math.abs(relX - 60) < 1.0, `Expected +60 m/s relative rebound (0.15 restitution), got ${relX}`);
+});

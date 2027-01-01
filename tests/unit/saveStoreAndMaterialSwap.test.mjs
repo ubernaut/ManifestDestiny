@@ -7,6 +7,7 @@ import {
   saveGameState
 } from '../../src/core/saveStore.js';
 import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
+import { createChildProbeFleet } from '../../src/sim/childProbeFleet.js';
 import { createStarterVnProbeAssembly } from '../../src/workshop/vnProbeBlueprints.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 
@@ -195,4 +196,35 @@ test('workshopCoreBridge tryUndo/tryRedo preserves stoichiometry and blocks unaf
   assert.ok(blockedRedo.deficits.some((d) => d.symbol === 'Ti'));
   assert.equal(bridge.getHistoryState().redoCount, redoCountBefore);
   assert.equal(bridge.getAssembly().parts.length, countBeforeUndo - 1);
+});
+
+test('saveStore persists child probe mining stats and sanitizes tampered NaN/negative/string mass maps', () => {
+  const storage = createMemoryStorage();
+  saveGameState({
+    childProbes: [{ id: 'child-7', systemId: 'sys-1', targetBodyId: 'belt-1', posM: [10, 0, 20], miningRateKgS: 240, harvestedTotalKg: 4250.5 }]
+  }, storage);
+  const loaded = loadGameState(storage);
+  assert.equal(loaded.childProbes[0].miningRateKgS, 240);
+  assert.equal(loaded.childProbes[0].harvestedTotalKg, 4250.5);
+
+  const fleet = createChildProbeFleet();
+  fleet.spawnChildProbe(loaded.childProbes[0]);
+  assert.equal(fleet.getFleetSummary('sys-1').totalFleetHarvestedKg, 4250.5);
+
+  // Tampered storage JSON with invalid mass entries & tiny maxCapacityKg
+  storage.setItem(SAVE_KEY, JSON.stringify({
+    version: 1,
+    inventory: {
+      elementsKg: { Fe: 1200, BadNeg: -50, BadStr: 'oops', BadZero: 0, BadNull: null },
+      isotopesKg: { 'U-235': 4.5, BadNegIso: -2, BadZeroIso: 0 },
+      maxCapacityKg: 10
+    },
+    childProbes: [{ id: 'c2', systemId: 'sys-1', miningRateKgS: 5, harvestedTotalKg: -99 }]
+  }));
+  const clean = loadGameState(storage);
+  assert.deepEqual(clean.inventory.elementsKg, { Fe: 1200 });
+  assert.deepEqual(clean.inventory.isotopesKg, { 'U-235': 4.5 });
+  assert.equal(clean.inventory.maxCapacityKg, 1000);
+  assert.equal(clean.childProbes[0].miningRateKgS, 40);
+  assert.equal(clean.childProbes[0].harvestedTotalKg, 0);
 });

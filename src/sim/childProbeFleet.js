@@ -20,7 +20,8 @@ export function createChildProbeFleet() {
     systemId = 'sys',
     posM = [0, 0, 0],
     targetBodyId = null,
-    miningRateKgS = 165
+    miningRateKgS = 165,
+    harvestedTotalKg = 0
   } = {}) {
     const unit = {
       id: id || `child-${seq++}`,
@@ -30,7 +31,7 @@ export function createChildProbeFleet() {
       targetBodyId,
       miningRateKgS: Math.max(40, Number(miningRateKgS) || 165),
       beamActive: false,
-      harvestedTotalKg: 0,
+      harvestedTotalKg: Math.max(0, Number(harvestedTotalKg) || 0),
       lastHarvestRateKgS: 0,
       distanceToTargetM: Infinity,
       autopilotApproach: true
