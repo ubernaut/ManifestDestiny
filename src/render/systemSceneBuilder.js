@@ -114,12 +114,16 @@ export function buildSystemBodyScenePrimitives({
 
   for (let idx = 0; idx < bodyRecords.length; idx += 1) {
     const { b, i, bPosM, proj, projectedRadiusPx } = bodyRecords[idx];
+    const parentIdx = Number.isInteger(b.parent) && b.parent >= 0 && b.parent < bodies.length ? b.parent : -1;
+    const parentBody = parentIdx >= 0 ? bodies[parentIdx] : null;
+    const isMoonBody = Boolean(!b.isStar && parentBody && !parentBody.isStar);
     projectedBodies.push({
       id: b.id,
       name: b.name || b.id,
       label: `${b.name || b.id} · ${formatBodyOrbitLabelFn(b)}`,
       isStar: Boolean(b.isStar),
-      isMinorBody: Boolean(b.isMinorBody),
+      isMinorBody: Boolean(b.isMinorBody || b.isCluster),
+      isMoon: isMoonBody,
       color: b.isStar ? starVisualColorFn(b.effectiveTempK) : (b.color0 || [0.76, 0.72, 0.68]),
       posChart: proj.posChart,
       radiusChart: proj.radiusChart,
@@ -129,9 +133,6 @@ export function buildSystemBodyScenePrimitives({
 
     // True-scale hierarchical orbital ellipse rings (companion star -> parent star,
     // moon -> parent planet only when un-shelled, planet -> host star).
-    const parentIdx = Number.isInteger(b.parent) && b.parent >= 0 && b.parent < bodies.length ? b.parent : -1;
-    const parentBody = parentIdx >= 0 ? bodies[parentIdx] : null;
-    const isMoonBody = Boolean(!b.isStar && parentBody && !parentBody.isStar);
     const isSel = b.id === selId;
     if (b.isStar && b.id !== primaryStarId && b.aAu > 0) {
       const orbitR = b.aAu * auToChart;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
+import { computeScaleBlendWeights, createContinuousCameraController } from '../../src/core/continuousCamera.js';
 import {
   computePinchZoomDelta,
   computeSpaceFlightInput,
@@ -202,4 +203,54 @@ test('computeSurfaceDriveInput supports steerWithAD keyboard chase-turn mode vs 
   const mouselook = computeSurfaceDriveInput({ keys: new Set(['KeyA', 'KeyQ']), cameraYawRad: 0, steerWithAD: false });
   assert.equal(mouselook.turnYaw, 1);
   assert.equal(mouselook.strafe, -1);
+});
+
+test('touch altitude can be combined with boost and braking in space and on the surface', () => {
+  for (const direction of [1, -1]) {
+    const input = { touchThrustVec: [0, direction, -1], touchBoost: true, touchBrake: true };
+    const space = computeSpaceFlightInput(input);
+    assert.deepEqual(space.thrustVec, [0, direction, -1]);
+    assert.equal(space.braking, true);
+    assert.equal(space.boost, true);
+    const surface = computeSurfaceDriveInput(input);
+    assert.equal(surface.ascend, direction);
+    assert.equal(surface.brake, true);
+    assert.equal(surface.boost, true);
+  }
+  assert.equal(computeSurfaceDriveInput().brake, false);
+});
+
+test('wheel and pinch zoom preserve the visible layer in Big Bang and Nebular Genesis', () => {
+  for (const [phase, initialLog10SpanM, layer] of [
+    [GAME_PHASES.BIG_BANG, 24.35, 'cosmo'],
+    [GAME_PHASES.NEBULAR_GENESIS, 12.6, 'nebula']
+  ]) {
+    const bounds = getWheelZoomBoundsForPhase(phase);
+    const cam = createContinuousCameraController({ initialLog10SpanM });
+    cam.applyWheelDelta(1, bounds);
+    assert.ok(Math.abs(cam.getSnapshot().targetLog10SpanM - initialLog10SpanM) < 0.01);
+    for (const direction of [1, -1]) {
+      cam.applyWheelDelta(direction * 1e5, bounds);
+      const span = cam.getSnapshot().targetLog10SpanM;
+      assert.ok((span - initialLog10SpanM) * direction > 0);
+      assert.equal(computeScaleBlendWeights(span, { nebulaActive: true })[layer], 1);
+    }
+  }
+});
+
+test('Workshop picking matches the renderer for a shifted field camera and an orbital camera', async () => {
+  const { buildCameraViewProj } = await import('@ulg/src/demos/ulgWorkshopRenderer.js');
+  const { projectWorldToNdc } = await import('../../src/render/picking.js');
+  for (const aspect of [390 / 536, 1280 / 720]) {
+    for (const target of [[0, 0.65, 0], [0, 0, 0]]) {
+      const camera = { yaw: 0.31, pitch: 0.25, distance: 11, target, fovYRad: 0.72 };
+      const rendered = buildCameraViewProj(camera, aspect);
+      const picking = computeWorkshopCameraMatrices(camera, aspect);
+      assert.deepEqual(picking.eye, rendered.eyeSi);
+      const wing = [1.5, 0.1, 0.4];
+      const point = projectWorldToNdc(picking.vp, wing);
+      const expected = projectWorldToNdc(rendered.vp, wing);
+      assert.ok(Math.hypot(point[0] - expected[0], point[1] - expected[1]) < 1e-5);
+    }
+  }
 });

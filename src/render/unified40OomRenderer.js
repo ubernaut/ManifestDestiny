@@ -58,6 +58,19 @@ fn hash21(p : vec2<f32>) -> f32 {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// Continuous dust lanes across cube-face boundaries. Sample a projection
+// of the celestial direction rather than screen coordinates.
+fn skyNoise(p : vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
 fn blackbodyTint(tempNorm : f32) -> vec3<f32> {
   let c0 = vec3<f32>(0.012, 0.018, 0.042);
   let c1 = vec3<f32>(0.22, 0.04, 0.03);
@@ -97,8 +110,17 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
 
   // World-space Milky Way band anchored to celestial infinity (rotates 1:1 with orbiting observer!)
   let galLat = dot(rd, normalize(vec3<f32>(0.28, 0.88, -0.38)));
-  let band = exp(-pow(galLat * 4.4, 2.0));
-  var col = vec3<f32>(0.008, 0.012, 0.026) + vec3<f32>(0.018, 0.028, 0.056) * band * 0.78 + vec3<f32>(0.010, 0.018, 0.040) * radial;
+  let band = exp(-galLat * galLat * 21.0);
+  var col = vec3<f32>(0.008, 0.012, 0.026) + vec3<f32>(0.010, 0.018, 0.040) * radial;
+  if (band > 0.005) {
+    let plane = vec2<f32>(rd.x + rd.z * 0.45, galLat);
+    let cloud = skyNoise(plane * vec2<f32>(9.0, 16.0));
+    let dust = skyNoise(plane * 47.0 + cloud) - 0.5;
+    let lane = galLat + (cloud - 0.5) * 0.11 + dust * 0.03;
+    let extinction = 1.0 - 0.65 * exp(-lane * lane * 1250.0);
+    let tint = mix(vec3<f32>(0.032, 0.060, 0.115), vec3<f32>(0.11, 0.079, 0.102), cloud * cloud);
+    col += tint * (band * extinction * (0.40 + cloud + dust * 0.35));
+  }
 
   // Pole-free 6-face cube-projected circular deep-sky stars anchored in 3D world space
   let face = cubeFaceCell(rd);
@@ -349,8 +371,10 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let r2 = dot(in.local, in.local);
   if (r2 > 1.0 || in.alpha <= 0.002) { discard; }
-  let falloff = exp(-r2 * 4.4);
-  return vec4<f32>(in.color * falloff * in.alpha, falloff * in.alpha);
+  // The additive pipeline applies src-alpha once. Keep RGB straight so
+  // cloud fades remain linear, with a sharp core and a soft outer halo.
+  let falloff = 0.53 * exp(-r2 * 9.0) + 0.10 * exp(-r2 * 3.8);
+  return vec4<f32>(in.color, falloff * in.alpha);
 }
 `;
 
@@ -427,7 +451,7 @@ fn asteroidDisp(d : vec3<f32>, seed : f32) -> f32 {
   let ridge = abs(noise3(d * 4.8 + vec3<f32>(seed, 0.0, -seed)) * 2.0 - 1.0);
   let cCenter = normalize(vec3<f32>(sin(seed * 2.7), 0.35 * cos(seed * 1.9), cos(seed * 2.7)));
   let cDist = length(d - cCenter);
-  let crater = smoothstep(0.42, 0.14, cDist) * 0.16;
+  let crater = (1.0 - smoothstep(0.14, 0.42, cDist)) * 0.16;
   return clamp(0.76 + base * 0.36 + (1.0 - ridge) * 0.11 - crater, 0.58, 1.32);
 }
 
@@ -582,7 +606,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let dLat = (n.y + 0.32) * 2.8;
     let vDist = length(vec2<f32>(dLon * 0.55, dLat));
     if (vDist < 0.55) {
-      let eyeMix = smoothstep(0.55, 0.08, vDist);
+      let eyeMix = 1.0 - smoothstep(0.08, 0.55, vDist);
       let stormCol = mix(inst.c0Kind.rgb, vec3<f32>(0.90, 0.44, 0.24), 0.58);
       albedo = mix(albedo, stormCol, eyeMix * 0.78);
     }
@@ -783,7 +807,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   if (r < inner || r > 1.0) { discard; }
   let u = (r - inner) / max(0.01, 1.0 - inner);
   let band = 0.55 + 0.45 * sin(u * 46.0) * cos(u * 19.0);
-  let edgeFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.88, u);
+  let edgeFade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.88, 1.0, u));
   // Planet-cast shadow across the rings
   var shadow = 1.0;
   let lRaw = rInst.lightPlanetR.xyz;
@@ -917,7 +941,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     if (r > 0.988) {
       let j = vec2<f32>(sh21(sp + fSeed + 1.3), sh21(sp + fSeed + 7.1)) * 0.45 - 0.225;
       let d = length(sf - j);
-      let s = smoothstep(0.18, 0.02, d) * ((r - 0.988) / 0.012);
+      let s = (1.0 - smoothstep(0.02, 0.18, d)) * ((r - 0.988) / 0.012);
       col += vec3<f32>(0.85, 0.92, 1.0) * s * starVis * 1.15;
     }
   }
@@ -999,7 +1023,10 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let g1 = surfNoise2(in.wPos.xz * 0.24);
     let g2 = surfNoise2(in.wPos.xz * 1.15 + vec2<f32>(7.3, -4.1));
     let strata = sin(in.wPos.y * 1.65 + g1 * 2.4) * 0.05;
-    surfAlbedo = surfAlbedo * (0.78 + g1 * 0.28 + g2 * 0.14 + strata);
+    // Fade out fine regolith texture with range to avoid crawling pixels.
+    let grain = surfNoise2(in.wPos.xz * 8.6 + g2) - 0.5;
+    let detail = (1.0 - smoothstep(12.0, 45.0, dist)) * grain * 0.28;
+    surfAlbedo = surfAlbedo * (0.75 + g1 * 0.30 + g2 * 0.20 + strata + detail);
   }
   var lit = surfAlbedo * (amb + 1.15 * ndl) + vec3<f32>(spec) + surfAlbedo * (in.emiss * 1.45);
   // Atmospheric distance haze toward horizon color
@@ -1088,16 +1115,12 @@ export function createUnified40OomRenderer(device, canvas) {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
   });
 
-  const dummyParticleBuf = device.createBuffer({
-    label: 'md-dummy-particles',
-    size: 256,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-  });
-
-  const dummySphGeoBuf = device.createBuffer({
-    label: 'md-dummy-sph-geo',
-    size: 64,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+  // Binding 2 is mandatory for the shared sphere pipeline even for sky
+  // bodies. With sphMeta.x = -1 the shader never reads this one-vec4 binding.
+  const emptyGeologyBinding = device.createBuffer({
+    label: 'md-unmapped-geology-binding',
+    size: 16,
+    usage: GPUBufferUsage.STORAGE
   });
 
   const sphereInstBuf = device.createBuffer({
@@ -1388,8 +1411,7 @@ export function createUnified40OomRenderer(device, canvas) {
     return workshopOverlayTex;
   }
 
-  function getParticleBindGroup(buf) {
-    const key = buf || dummyParticleBuf;
+  function getParticleBindGroup(key) {
     let bg = ptBgCache.get(key);
     if (!bg) {
       bg = device.createBindGroup({
@@ -1405,8 +1427,7 @@ export function createUnified40OomRenderer(device, canvas) {
     return bg;
   }
 
-  function getSphereBindGroup(sphGeoBuf) {
-    const key = sphGeoBuf || dummySphGeoBuf;
+  function getSphereBindGroup(key) {
     let bg = spBgCache.get(key);
     if (!bg) {
       bg = device.createBindGroup({
@@ -1607,7 +1628,7 @@ export function createUnified40OomRenderer(device, canvas) {
 
     if (spCount > 0) {
       pass.setPipeline(spPipe);
-      pass.setBindGroup(0, getSphereBindGroup(hasSph ? sphMap.buffer : dummySphGeoBuf));
+      pass.setBindGroup(0, getSphereBindGroup(hasSph ? sphMap.buffer : emptyGeologyBinding));
       pass.setVertexBuffer(0, sphereVb);
       pass.setIndexBuffer(sphereIb, 'uint16');
       pass.drawIndexed(sphereMesh.indexCount, spCount);
@@ -1841,7 +1862,7 @@ export function createUnified40OomRenderer(device, canvas) {
 
     if (spCount > 0) {
       pass.setPipeline(spPipe);
-      pass.setBindGroup(0, getSphereBindGroup(dummySphGeoBuf));
+      pass.setBindGroup(0, getSphereBindGroup(emptyGeologyBinding));
       pass.setVertexBuffer(0, sphereVb);
       pass.setIndexBuffer(sphereIb, 'uint16');
       pass.drawIndexed(sphereMesh.indexCount, spCount);
@@ -1925,7 +1946,7 @@ export function createUnified40OomRenderer(device, canvas) {
     workshopOverlayBg = null;
     workshopOverlayW = 0;
     workshopOverlayH = 0;
-    for (const b of [frameBuf, cloudUniformBuf, overlayUniformBuf, surfSkyUniformBuf, surfFrameUniformBuf, dummyParticleBuf, dummySphGeoBuf, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
+    for (const b of [frameBuf, cloudUniformBuf, overlayUniformBuf, surfSkyUniformBuf, surfFrameUniformBuf, emptyGeologyBinding, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
       try { b.destroy(); } catch { /* ignore */ }
     }
     try { gpuPicker.dispose(); } catch { /* ignore */ }

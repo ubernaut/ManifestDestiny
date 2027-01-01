@@ -33,8 +33,10 @@ export function drawInteriorCrossSection(canvas, interior, bodySpec = {}) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const w = canvas.width;
-  const h = canvas.height;
+  const scale = canvas.width / 256;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const w = 256;
+  const h = canvas.height / scale;
   ctx.clearRect(0, 0, w, h);
 
   // Subtle dark instrument backdrop

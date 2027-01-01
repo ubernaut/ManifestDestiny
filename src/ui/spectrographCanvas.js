@@ -56,8 +56,10 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
 
-  const w = canvas.width || 240;
-  const h = canvas.height || 78;
+  const scale = canvas.width / 256;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const w = 256;
+  const h = canvas.height / scale;
   ctx.clearRect(0, 0, w, h);
 
   // Dark instrument backing

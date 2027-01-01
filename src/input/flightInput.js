@@ -23,6 +23,7 @@ export function computeSpaceFlightInput({
   keys = null,
   touchThrustVec = [0, 0, 0],
   touchBoost = false,
+  touchBrake = false,
   gamepad = null,
   cameraYawRad = null,
   cameraPitchRad = null
@@ -43,7 +44,8 @@ export function computeSpaceFlightInput({
   }
   const turnYaw = (hasKey(keys, 'KeyQ') ? 1 : 0) - (hasKey(keys, 'KeyE') ? 1 : 0);
   const braking = Boolean(
-    hasKey(keys, 'KeyX')
+    touchBrake
+    || hasKey(keys, 'KeyX')
     || hasKey(keys, 'ControlLeft')
     || hasKey(keys, 'ControlRight')
     || (gamepad?.brake > 0.3)
@@ -103,6 +105,7 @@ export function computeSurfaceDriveInput({
   keys = null,
   touchThrustVec = [0, 0, 0],
   touchBoost = false,
+  touchBrake = false,
   gamepad = null,
   cameraYawRad = 0,
   steerWithAD = false
@@ -137,7 +140,8 @@ export function computeSurfaceDriveInput({
     || (gamepad?.warpBoost > 0.3)
   );
   const brake = Boolean(
-    hasKey(keys, 'KeyX')
+    touchBrake
+    || hasKey(keys, 'KeyX')
     || hasKey(keys, 'ControlLeft')
     || hasKey(keys, 'ControlRight')
     || (gamepad?.brake > 0.3)
@@ -169,6 +173,13 @@ export function computeSurfaceDriveInput({
  * Returns logarithmic camera wheel-zoom bounds [log10 m] for the active game phase.
  */
 export function getWheelZoomBoundsForPhase(phase) {
+  // Stay inside each layer's fully visible band while its simulation runs.
+  if (phase === GAME_PHASES.BIG_BANG) {
+    return { minLog10: 23, maxLog10: 25.4 };
+  }
+  if (phase === GAME_PHASES.NEBULAR_GENESIS) {
+    return { minLog10: 10.6, maxLog10: 15.2 };
+  }
   if (phase === GAME_PHASES.GALAXY_SELECT) {
     return { minLog10: 17.5, maxLog10: 25.4 };
   }
@@ -207,8 +218,8 @@ export function computeWorkshopCameraTarget(viewportWidthPx, workshopMode) {
 /**
  * Computes view-projection matrices for Workshop ray-AABB part picking in local craft space.
  */
-export function computeWorkshopCameraMatrices(camNow, aspect, target = [0, 0, 0]) {
-  const dist = clamp(Number(camNow?.workshopCamDistM) || 8.0, 2.5, 450.0);
+export function computeWorkshopCameraMatrices(camNow, aspect, target = camNow?.target ?? [0, 0, 0]) {
+  const dist = clamp(Number(camNow?.distance ?? camNow?.workshopCamDistM) || 8.0, 2.5, 450.0);
   const yaw = finiteOrZero(camNow?.yaw);
   const pitch = finiteOrZero(camNow?.pitch);
   const cy = Math.cos(yaw);

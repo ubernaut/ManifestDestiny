@@ -77,7 +77,8 @@ export function computeEntryVeilBannerBox(label, widthCss, heightCss, textWidthP
 export function computeOffscreenEdgeIndicator(vp, posChart, {
   widthCss = 1280,
   heightCss = 720,
-  rightPanelWide = false
+  rightPanelWide = false,
+  safeArea = null
 } = {}) {
   if (!vp || !posChart) return null;
   const x = Number(posChart[0]) || 0;
@@ -88,11 +89,11 @@ export function computeOffscreenEdgeIndicator(vp, posChart, {
   const cz = vp[2] * x + vp[6] * y + vp[10] * z + vp[14];
   const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
 
-  const isWide = widthCss > 920;
-  const minX = isWide ? 314 : 24;
-  const maxX = isWide ? Math.max(360, widthCss - (rightPanelWide ? 374 : 314)) : Math.max(60, widthCss - 24);
-  const minY = isWide ? 66 : 104;
-  const maxY = isWide ? Math.max(120, heightCss - 68) : Math.max(160, heightCss - 160);
+  const isWide = widthCss > 900;
+  const minX = safeArea ? safeArea.left + 12 : (isWide ? 314 : 24);
+  const maxX = safeArea ? safeArea.right - 12 : widthCss - (isWide ? (rightPanelWide ? 374 : 314) : 24);
+  const minY = safeArea ? safeArea.top + 12 : (isWide ? 66 : 104);
+  const maxY = safeArea ? safeArea.bottom - 12 : Math.max(minY + 24, heightCss - (isWide ? 68 : 160));
 
   if (cw > 1e-6) {
     const ndcX = cx / cw;
@@ -134,6 +135,41 @@ export function computeOffscreenEdgeIndicator(vp, posChart, {
 
 export function createReticleOverlay(canvasEl) {
   const ctx = canvasEl ? canvasEl.getContext('2d') : null;
+  let observer = null;
+  let hudBounds = null;
+
+  // The HUD mounts after the overlay. Read its geometry on layout changes
+  // only, keeping all reticle coordinates in the canvas's CSS pixels.
+  function observeHud() {
+    const root = canvasEl.ownerDocument?.getElementById('md-hud');
+    if (!root || typeof ResizeObserver !== 'function') return;
+    const nodes = root.querySelectorAll('.hud-topbar, .side-panel, .hud-bottom, .touch-pad, .mobile-panel-tabs');
+    observer = new ResizeObserver(() => {
+      const frame = canvasEl.getBoundingClientRect();
+      let left = 0, top = 0, right = frame.width, bottom = frame.height;
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.top >= frame.bottom) continue;
+        if (rect.left >= frame.right - 1 && !node.matches('.hud-topbar')) continue;
+        if (node.matches('.hud-topbar')) {
+          top = Math.max(top, rect.bottom - frame.top);
+        } else if (node.matches('.side-panel') && rect.width < frame.width * 0.65) {
+          if (rect.left + rect.width / 2 < frame.left + frame.width / 2) {
+            left = Math.max(left, rect.right - frame.left);
+          } else {
+            right = Math.min(right, rect.left - frame.left);
+          }
+        } else {
+          bottom = Math.min(bottom, rect.top - frame.top);
+        }
+      }
+      hudBounds = right - left > 60 && bottom - top > 60
+        ? { left: left + 8, right: right - 8, top: top + 6, bottom: bottom - 6 }
+        : null;
+    });
+    observer.observe(canvasEl);
+    for (const node of nodes) observer.observe(node);
+  }
 
   function resize(widthCss, heightCss, dpr) {
     if (!canvasEl) return;
@@ -201,10 +237,19 @@ export function createReticleOverlay(canvasEl) {
     nebulaAlpha = 0
   } = {}) {
     if (!ctx || !canvasEl || !vp) return;
+    if (!observer) observeHud();
+    const compact = widthCss <= 900;
+    const safeArea = hudBounds || {
+      left: compact ? 10 : 304,
+      right: widthCss - (compact ? 10 : (rightPanelWide ? 366 : 304)),
+      top: compact ? 90 : 58,
+      bottom: Math.max(135, heightCss - 60)
+    };
+    const edgeOptions = { widthCss, heightCss, rightPanelWide, safeArea };
     resize(widthCss, heightCss, dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, widthCss, heightCss);
-    ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '600 11.5px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = 'middle';
 
     // Soft radial translucent ground contact shadow under probe on PLANET_SURFACE
@@ -231,12 +276,12 @@ export function createReticleOverlay(canvasEl) {
     }
 
     const placedBoxes = [];
+    const globeBoxes = [];
     // Reserve circular Surface Radar footprint before placing any floating tags so zero labels overlap it!
     const hasRadar = Boolean(surfaceRadar && Array.isArray(surfaceRadar.probeXZ));
-    const radarIsWide = widthCss > 920;
-    const radarCx = radarIsWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 46;
-    const radarCy = radarIsWide ? heightCss - 134 : 128;
-    const radarR = radarIsWide ? 46 : 34;
+    const radarR = Math.max(20, Math.min(compact ? 35 : 46, (safeArea.bottom - safeArea.top - 30) / 2));
+    const radarCx = safeArea.right - Math.max(46, radarR + 8);
+    const radarCy = compact ? safeArea.top + radarR + 8 : safeArea.bottom - radarR - 22;
     if (hasRadar) {
       placedBoxes.push({
         x: radarCx - radarR - 8,
@@ -260,51 +305,76 @@ export function createReticleOverlay(canvasEl) {
       const tw = ctx.measureText(String(entryVeil.label)).width;
       ctx.restore();
       entryBannerBox = computeEntryVeilBannerBox(entryVeil.label, widthCss, heightCss, tw);
-      if (entryBannerBox) placedBoxes.push(entryBannerBox.reserve);
+      if (entryBannerBox) {
+        const right = hasRadar && compact ? radarCx - radarR - 12 : safeArea.right;
+        const w = Math.min(entryBannerBox.w, Math.max(40, right - safeArea.left));
+        const x = (safeArea.left + right - w) / 2;
+        const y = Math.max(safeArea.top, Math.min(entryBannerBox.y, safeArea.bottom - entryBannerBox.h));
+        entryBannerBox = { x, y, w, h: entryBannerBox.h };
+        placedBoxes.push(entryBannerBox);
+      }
     }
 
     function drawTag(text, x, y, color = '#dbeeff', borderColor = null, force = false) {
-      const padX = 4;
-      const metrics = ctx.measureText(text);
-      const w = metrics.width + padX * 2;
-      const h = 15;
-      const maxRight = widthCss > 920 ? widthCss - (rightPanelWide ? 366 : 304) : widthCss - 10;
-      const minLeft = widthCss > 920 ? 304 : 10;
-      const minTop = widthCss > 920 ? 58 : 96;
-      const maxTop = Math.max(minTop, heightCss - 60 - h);
-      if (!force && (x < minLeft - 4 || x > maxRight + 4 || y < -8 || y > heightCss + 8)) return false;
-      let tx = x;
-      let ty = Math.max(minTop, Math.min(maxTop, y - h * 0.5));
-      if (tx + w > maxRight) tx = x - w - 16;
-      if (tx + w > maxRight) tx = maxRight - w;
-      if (tx < minLeft) tx = minLeft;
-      let box = { x: tx, y: ty, w, h };
-      if (overlapsAny(box, placedBoxes)) {
-        const offsets = [0, -18, 18, -36, 36, -54, 54];
-        let placed = false;
-        for (const off of offsets) {
-          const candY = Math.max(minTop, Math.min(maxTop, ty + off));
-          const cand = { x: tx, y: candY, w, h };
-          if (!overlapsAny(cand, placedBoxes)) {
-            box = cand;
-            ty = candY;
-            placed = true;
-            break;
-          }
+      const { left, right, top, bottom } = safeArea;
+      if (!force && (x < left - 4 || x > right + 4 || y < top - 10 || y > bottom + 10)) return false;
+      const padX = 6;
+      const maxText = Math.floor(right - left - padX * 2);
+      if (maxText < 18) return false;
+      let label = String(text);
+      let textWidth = ctx.measureText(label).width;
+      if (textWidth > maxText) {
+        let limit = Math.min(label.length, Math.floor(maxText / 6));
+        while (limit && ctx.measureText(label.slice(0, limit) + '…').width > maxText) limit--;
+        label = label.slice(0, limit) + '…';
+        textWidth = ctx.measureText(label).width;
+      }
+      const w = Math.ceil(textWidth) + padX * 2;
+      const h = 19;
+      const onRight = x + w <= right;
+      const near = onRight ? x : x - w - 24;
+      const far = onRight ? x - w - 24 : x;
+      const offsets = force ? [0, -22, 22, -44, 44, -66, 66, -88, 88] : [0, -22, 22, -44, 44];
+      for (const off of offsets) {
+        const ty = Math.round(Math.max(top, Math.min(bottom - h, y - h * 0.5 + off)));
+        for (const pos of [near, far]) {
+          const tx = Math.round(Math.max(left, Math.min(right - w, pos)));
+          const box = { x: tx, y: ty, w, h };
+          if (overlapsAny(box, placedBoxes) || overlapsAny(box, globeBoxes)) continue;
+          placedBoxes.push(box);
+          ctx.beginPath();
+          ctx.roundRect(tx + 0.5, ty + 0.5, w, h, 5);
+          ctx.fillStyle = 'rgba(4, 11, 24, 0.90)';
+          ctx.fill();
+          ctx.strokeStyle = borderColor || 'rgba(144, 193, 230, 0.18)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.fillText(label, tx + padX, ty + h * 0.5 + 1);
+          return true;
         }
-        if (!placed && !force) return false;
       }
-      placedBoxes.push(box);
-      ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
-      ctx.fillRect(tx, ty, w, h);
-      if (borderColor) {
-        ctx.strokeStyle = borderColor;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tx, ty, w, h);
-      }
+      return false;
+    }
+
+    function drawDirection(ind, label, color) {
+      ctx.save();
+      ctx.translate(ind.x, ind.y);
+      ctx.rotate(ind.angleRad);
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-6, -7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 7);
+      ctx.closePath();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#061021';
+      ctx.stroke();
       ctx.fillStyle = color;
-      ctx.fillText(text, tx + padX, ty + h * 0.5 + 0.5);
-      return true;
+      ctx.fill();
+      ctx.restore();
+      placedBoxes.push({ x: ind.x - 10, y: ind.y - 10, w: 20, h: 20 });
+      drawTag(label, ind.x - ind.ux * 22, ind.y - ind.uy * 24, '#dff6ff', color, true);
     }
 
     // 0. Cosmic Web 16 Gyr spiral galaxy halo reticles
@@ -426,9 +496,11 @@ export function createReticleOverlay(canvasEl) {
       ctx.globalAlpha = markerAlpha;
 
       // Sort selected first so its tag never loses a collision check
-      const ordered = [...bodies].sort((a, b) => (a.id === selectedBodyId ? -1 : (b.id === selectedBodyId ? 1 : (a.isStar ? -1 : 1))));
+      const priority = b => b.id === selectedBodyId ? 0 : (b.isStar ? 1 : 2);
+      const ordered = [...bodies].sort((a, b) => priority(a) - priority(b));
 
       // Pre-register pinpoint dot exclusion boxes so labels never cover sibling body dots
+      const globes = [];
       for (const b of ordered) {
         const isSel = b.id === selectedBodyId;
         if (rightPanelWide && !isSel && !b.isStar) continue;
@@ -436,8 +508,11 @@ export function createReticleOverlay(canvasEl) {
         if (!pt) continue;
         const pxR = Number(b.projectedRadiusPx) || 0;
         const dotFade = 1.0 - smoothstep(4.5, 11.0, pxR);
-        if (!b.isStar && dotFade > 0.03) {
-          placedBoxes.push({ x: pt.x - 5, y: pt.y - 5, w: 10, h: 10 });
+        if (pxR >= 12) {
+          globes.push({ ...pt, r: pxR });
+          globeBoxes.push({ x: pt.x - pxR, y: pt.y - pxR, w: pxR * 2, h: pxR * 2 });
+        } else if (dotFade > 0.03) {
+          placedBoxes.push({ x: pt.x - 6, y: pt.y - 6, w: 12, h: 12 });
         }
       }
 
@@ -445,7 +520,7 @@ export function createReticleOverlay(canvasEl) {
         ? bodies.find((b) => b.id === selectedBodyId && b.posChart)
         : null;
       const selOffscreenInd = selBodyForEdge
-        ? computeOffscreenEdgeIndicator(vp, selBodyForEdge.posChart, { widthCss, heightCss, rightPanelWide })
+        ? computeOffscreenEdgeIndicator(vp, selBodyForEdge.posChart, edgeOptions)
         : null;
 
       for (const b of ordered) {
@@ -454,6 +529,9 @@ export function createReticleOverlay(canvasEl) {
         const pxR = Number(b.projectedRadiusPx) || 0;
         const isSel = b.id === selectedBodyId;
         if (rightPanelWide && !isSel && !b.isStar) continue;
+        // Canvas glints bypass GPU depth testing. Suppress them when the
+        // entire disk is occulted by a nearer globe, including total eclipses.
+        if (globes.some(g => g.depth < pt.depth && Math.hypot(g.x - pt.x, g.y - pt.y) + pxR < g.r)) continue;
         const rgb = Array.isArray(b.color) ? b.color : [0.78, 0.86, 1.0];
 
         if (b.isStar) {
@@ -484,7 +562,7 @@ export function createReticleOverlay(canvasEl) {
             drawCornerBrackets(ctx, pt.x, pt.y, Math.max(15, Math.min(220, pxR + 6)), 'rgba(78, 200, 255, 0.92)', 1.4, 7);
           }
           if (!(isSel && selOffscreenInd) && (isSel || pxR < 26)) {
-            drawTag(b.label || b.name || b.id, pt.x + Math.max(13, pxR * 0.85 + 8), pt.y - 2, '#ffefc8', isSel ? 'rgba(78,200,255,0.55)' : null, isSel);
+            drawTag(b.label || b.name || b.id, pt.x + Math.max(14, pxR + 9), pt.y - 2, '#ffefc8', isSel ? 'rgba(78,200,255,0.55)' : null, isSel);
           }
         } else {
           // Planet / moon / asteroid belt pinpoint glint fades out smoothly as real 3D globe fills view
@@ -514,12 +592,15 @@ export function createReticleOverlay(canvasEl) {
 
           // Label fades out smoothly when zoomed close enough that the globe itself fills >22% height
           const labelFade = isSel ? 1.0 : (1.0 - smoothstep(18.0, 52.0, pxR));
-          if (!(isSel && selOffscreenInd) && labelFade > 0.08 && pxR < heightCss * 0.34) {
+          // Clustered moons and asteroids remain selectable at system scale.
+          // Reveal their names on selection or when zooming into local space.
+          const showName = isSel || log10SpanM < 10.5 || !(b.isMinorBody || b.isMoon);
+          if (showName && !(isSel && selOffscreenInd) && labelFade > 0.08 && pxR < heightCss * 0.34) {
             ctx.save();
             ctx.globalAlpha = labelFade * markerAlpha;
-            const off = Math.max(12, Math.min(110, pxR * 0.9 + 8));
+            const off = Math.max(14, pxR + 9);
             drawTag(
-              b.label || b.name || b.id,
+              (isSel ? b.label : b.name?.split(' (')[0]) || b.name || b.id,
               pt.x + off,
               pt.y,
               isSel ? '#e8f7ff' : '#c8ddf6',
@@ -532,24 +613,8 @@ export function createReticleOverlay(canvasEl) {
       }
 
       if (selBodyForEdge && selOffscreenInd) {
-        const ind = selOffscreenInd;
-        ctx.save();
-        ctx.translate(ind.x, ind.y);
-        ctx.rotate(ind.angleRad);
-        ctx.fillStyle = 'rgba(78, 200, 255, 0.28)';
-        ctx.strokeStyle = '#4ec8ff';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(11, 0);
-        ctx.lineTo(-6, -7);
-        ctx.lineTo(-3, 0);
-        ctx.lineTo(-6, 7);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
         const shortName = String(selBodyForEdge.name || selBodyForEdge.id).replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 18);
-        drawTag(shortName, ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', 'rgba(78,200,255,0.65)', true);
+        drawDirection(selOffscreenInd, shortName, '#4ec8ff');
       }
       ctx.restore();
     }
@@ -645,6 +710,7 @@ export function createReticleOverlay(canvasEl) {
 
     // 3c. Orbital globe front-hemisphere Volcano & Landing-Site Pins
     if (surfacePins.length > 0) {
+      globeBoxes.length = 0; // Pins are intentionally drawn on the globe.
       for (const pin of surfacePins) {
         const pt = toScreen(vp, pin.posChart, widthCss, heightCss);
         if (!pt) continue;
@@ -678,28 +744,13 @@ export function createReticleOverlay(canvasEl) {
 
     // 3d. Surface mineral outcrop, outpost beacon & celestial sky body range tags
     if (surfaceMarkers.length > 0) {
+      const labeledBeacons = [];
       for (const sm of surfaceMarkers) {
         const navInd = (!rightPanelWide && sm.isNavTarget && sm.posChart)
-          ? computeOffscreenEdgeIndicator(vp, sm.posChart, { widthCss, heightCss, rightPanelWide })
+          ? computeOffscreenEdgeIndicator(vp, sm.posChart, edgeOptions)
           : null;
         if (navInd) {
-          const navCol = sm.color || '#38e0ff';
-          ctx.save();
-          ctx.translate(navInd.x, navInd.y);
-          ctx.rotate(navInd.angleRad);
-          ctx.fillStyle = 'rgba(56, 224, 255, 0.28)';
-          ctx.strokeStyle = navCol;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(11, 0);
-          ctx.lineTo(-6, -7);
-          ctx.lineTo(-3, 0);
-          ctx.lineTo(-6, 7);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
-          drawTag(sm.label || 'Waypoint', navInd.x - navInd.ux * 22, navInd.y - navInd.uy * 16, '#dff6ff', navCol, true);
+          drawDirection(navInd, sm.label || 'Waypoint', sm.color || '#38e0ff');
           continue;
         }
         const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
@@ -727,8 +778,18 @@ export function createReticleOverlay(canvasEl) {
           ctx.lineTo(pt.x - 5, pt.y);
           ctx.closePath();
         }
+        ctx.strokeStyle = '#061021';
+        ctx.lineWidth = 3;
+        ctx.stroke();
         ctx.fill();
-        drawTag(sm.label, pt.x + 9, pt.y, isBeacon ? '#fde68a' : '#d6f4ff', isBeacon ? 'rgba(251,191,36,0.55)' : 'rgba(78,200,255,0.45)');
+        // Independent pilots can place identically named outposts within a few metres.
+        // Keep every pin and radar contact, but label each tight cluster once.
+        if (isBeacon) {
+          const name = sm.label.split(' · ').slice(0, -1).join(' · ') || sm.label;
+          if (labeledBeacons.some(b => b.name === name && Math.hypot(pt.x - b.x, pt.y - b.y) < 50)) continue;
+          labeledBeacons.push({ name, x: pt.x, y: pt.y });
+        }
+        drawTag(sm.label, pt.x + 10, pt.y, isBeacon ? '#fde68a' : '#d6f4ff', sm.color || '#4ec8ff', sm.isNavTarget);
       }
     }
 
@@ -908,7 +969,7 @@ export function createReticleOverlay(canvasEl) {
       };
 
       ctx.save();
-      ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+      ctx.fillStyle = 'rgba(5, 12, 26, 0.90)';
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -928,8 +989,8 @@ export function createReticleOverlay(canvasEl) {
       ctx.stroke();
 
       // True north tick
-      const [nx, ny] = toRadar(px0, pz0 - rangeM * 0.92);
-      ctx.font = '700 8.5px "JetBrains Mono", ui-monospace, monospace';
+      const [nx, ny] = toRadar(px0, pz0 - rangeM * 0.80);
+      ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(180, 224, 255, 0.85)';
       ctx.fillText('N', nx, ny);
@@ -1012,7 +1073,7 @@ export function createReticleOverlay(canvasEl) {
       }
 
       const footerText = hasAtmoWind ? `120m · ${Math.round(surfaceWind.speedMS)}m/s` : '120m';
-      ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
       const fw = Math.ceil(ctx.measureText(footerText).width) + 10;
       const fh = 13;
       const fyCenter = cy + r + 10;
@@ -1097,7 +1158,7 @@ export function createReticleOverlay(canvasEl) {
         ctx.lineWidth = 1.2;
         ctx.strokeRect(px, py, pw, ph);
         ctx.fillStyle = `rgba(240, 249, 255, ${Math.min(1, a * 2.4).toFixed(3)})`;
-        ctx.fillText(pillText, widthCss * 0.5, py + ph * 0.5);
+        ctx.fillText(pillText, px + pw * 0.5, py + ph * 0.5, pw - 12);
       }
       ctx.restore();
     }
@@ -1105,6 +1166,7 @@ export function createReticleOverlay(canvasEl) {
 
   return Object.freeze({
     render,
+    dispose: () => observer?.disconnect(),
     clear: () => {
       if (ctx && canvasEl) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
     }
