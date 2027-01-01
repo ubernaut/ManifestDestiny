@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPlanetaryUmbraConeSegmentsM } from '../../src/core/orbitalTrajectories.js';
 import { buildProbeFlightSceneOverlays } from '../../src/render/probeSceneBuilder.js';
-import { formatSurfacePressureLine, formatSurfaceStatusLine } from '../../src/ui/hudController.js';
+import { formatSurfaceActivityLine, formatSurfacePressureLine, formatSurfaceStatusLine } from '../../src/ui/hudController.js';
 import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
 
 test('buildPlanetaryUmbraConeSegmentsM computes exact converging apex and tapering rings', () => {
@@ -128,6 +128,37 @@ test('formatSurfaceStatusLine and formatSurfacePressureLine stay single-line (<=
   );
   assert.equal(earth, 'P 1.00 atm · ρ 1.2 kg/m³ · H 8.4 km');
   assert.ok(earth.length <= 40);
+
+  const wpStatus = formatSurfaceStatusLine({
+    customWaypoint: { x: 40, z: 30, label: 'Nav Waypoint' },
+    altitudeAglM: 18.2,
+    probeWorldPos: [10, 0, -10]
+  });
+  assert.equal(wpStatus, 'WAYPOINT · Alt: 18.2 m · (10, -10) m');
+  assert.ok(wpStatus.length <= 40);
+
+  const wpAct = formatSurfaceActivityLine({
+    customWaypoint: { x: 40, z: 30, label: 'Survey Ridge North Alpha' },
+    probeWorldPos: [10, 0, -10]
+  });
+  assert.equal(wpAct.hasWaypoint, true);
+  assert.equal(wpAct.color, '#7dd3fc');
+  assert.equal(wpAct.text, 'Waypoint: Survey Ridge No… · 50 m');
+
+  const ocAct = formatSurfaceActivityLine({
+    activeOutcrop: { shortLabel: 'Vein Fe-9' }
+  });
+  assert.equal(ocAct.hasWaypoint, false);
+  assert.equal(ocAct.color, '#4ade80');
+  assert.equal(ocAct.text, 'Outcrop Bonus: Vein Fe-9 (ACTIVE!)');
+
+  const idleAct = formatSurfaceActivityLine({
+    outcrops: [{}, {}, {}],
+    deployedBeacons: [{}]
+  });
+  assert.equal(idleAct.hasWaypoint, false);
+  assert.equal(idleAct.color, '');
+  assert.equal(idleAct.text, 'Outcrops: 3 nearby · Beacons: 1');
 
   assert.equal(formatSurfacePressureLine({ pressurePa: 0 }, null), 'P = 0.000 atm · Vacuum');
 });

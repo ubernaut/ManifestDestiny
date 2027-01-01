@@ -1029,6 +1029,12 @@ async function boot() {
           hudRef?.update(buildHudContext(true));
         }
       },
+      onClearSurfaceWaypoint: () => {
+        if (!surfaceSim) return;
+        surfaceSim.clearTargetWaypoint();
+        hudRef?.showToast('Surface waypoint cleared', 'info', 1800);
+        hudRef?.update(buildHudContext(true));
+      },
       onTakeCoreSample: () => {
         if (!surfaceSim) return;
         const assay = surfaceSim.recordCoreAssay();

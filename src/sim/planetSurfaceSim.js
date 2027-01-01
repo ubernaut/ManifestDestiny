@@ -606,6 +606,12 @@ export function createPlanetSurfaceSim(device, {
     return customWaypoint;
   }
 
+  function clearTargetWaypoint() {
+    customWaypoint = null;
+    autopilotOutcropId = null;
+    return true;
+  }
+
   function recordCoreAssay() {
     let activeOutcrop = null;
     let nearestDist = Infinity;
@@ -759,6 +765,7 @@ export function createPlanetSurfaceSim(device, {
     toggleTouchdown,
     setTargetOutcrop,
     setTargetWaypoint,
+    clearTargetWaypoint,
     recordCoreAssay,
     setDrillActive,
     deploySurfaceBeacon,

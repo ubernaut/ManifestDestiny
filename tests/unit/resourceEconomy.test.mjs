@@ -344,3 +344,26 @@ test('trimExcessCargo sheds bulk elements via water-filling while preserving rar
   const noop = inv.trimExcessCargo(1.0);
   assert.equal(noop.jettisonedKg, 0);
 });
+
+test('all 10 body classes produce concise single-line harvestActionLabel (<= 14 chars)', () => {
+  const cases = [
+    { isStar: true, planetClass: 'star', tempK: 5778 },
+    { planetClass: 'gas-giant', radiusKm: 70_000, tempK: 165 },
+    { planetClass: 'ice-giant', radiusKm: 25_000, tempK: 76 },
+    { planetClass: 'metallic-asteroid', radiusKm: 12, tempK: 280 },
+    { planetClass: 'carbon-asteroid', radiusKm: 10, tempK: 240 },
+    { planetClass: 'icy-dwarf', radiusKm: 1200, tempK: 60 },
+    { planetClass: 'ocean-world', radiusKm: 6500, tempK: 290 },
+    { planetClass: 'volcanic-world', radiusKm: 4200, tempK: 1200 },
+    { planetClass: 'greenhouse-world', radiusKm: 6050, tempK: 735 },
+    { planetClass: 'rocky-terrestrial', radiusKm: 6371, tempK: 288 }
+  ];
+  const seen = new Set();
+  for (const spec of cases) {
+    const prof = derivePlanetaryElementalProfile(spec, { metallicityFeH: 0.0, cToO: 0.55 });
+    assert.ok(prof.harvestActionLabel && prof.harvestActionLabel.length > 0, `Missing label for ${spec.planetClass}`);
+    assert.ok(prof.harvestActionLabel.length <= 14, `Label "${prof.harvestActionLabel}" exceeds 14 chars for ${spec.planetClass}`);
+    seen.add(prof.harvestActionLabel);
+  }
+  assert.equal(seen.size, cases.length, 'Expected distinct harvestActionLabel for each of the 10 body classes');
+});

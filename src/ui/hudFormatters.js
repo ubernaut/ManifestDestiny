@@ -244,10 +244,40 @@ export function formatSurfaceStatusLine(surfaceState) {
   const alt = Number(surfaceState?.altitudeAglM) || 0;
   const st = surfaceState?.autopilotOutcropId
     ? 'AUTOPILOT'
-    : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
+    : (surfaceState?.customWaypoint
+      ? 'WAYPOINT'
+      : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING')));
   const px = Math.round(surfaceState?.probeWorldPos?.[0] || 0);
   const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
   return `${st} · Alt: ${alt.toFixed(1)} m · (${px}, ${pz}) m`;
+}
+
+export function formatSurfaceActivityLine(surfaceState) {
+  const wp = surfaceState?.customWaypoint;
+  if (wp) {
+    const px = Number(surfaceState?.probeWorldPos?.[0]) || 0;
+    const pz = Number(surfaceState?.probeWorldPos?.[2]) || 0;
+    const distM = Math.round(Math.hypot((Number(wp.x) || 0) - px, (Number(wp.z) || 0) - pz));
+    const rawLbl = String(wp.label || 'Survey Waypoint').trim();
+    const lbl = rawLbl.length > 16 ? `${rawLbl.slice(0, 15).trim()}…` : rawLbl;
+    return {
+      text: `Waypoint: ${lbl} · ${distM} m`,
+      color: '#7dd3fc',
+      hasWaypoint: true
+    };
+  }
+  if (surfaceState?.activeOutcrop) {
+    return {
+      text: `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`,
+      color: '#4ade80',
+      hasWaypoint: false
+    };
+  }
+  return {
+    text: `Outcrops: ${surfaceState?.outcrops?.length || 0} nearby · Beacons: ${surfaceState?.deployedBeacons?.length || 0}`,
+    color: '',
+    hasWaypoint: false
+  };
 }
 
 export function formatSurfaceSiteLine(surfaceState) {

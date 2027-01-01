@@ -25,6 +25,7 @@ import {
   formatRemotePeerSubLabel,
   formatStarArchLabel,
   formatStarSpectralCode,
+  formatSurfaceActivityLine,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
@@ -49,6 +50,7 @@ export {
   formatRemotePeerSubLabel,
   formatStarArchLabel,
   formatStarSpectralCode,
+  formatSurfaceActivityLine,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
@@ -737,7 +739,9 @@ export function createHudController({
           gCard.append(mGrid);
         }
         if (geo.workshopMaterials?.length) {
-          gCard.append(el('div', 'item-sub', `Workshop Mat: ${geo.workshopMaterials.slice(0, 6).join(' · ')}`));
+          const matEl = el('div', 'item-sub', `Workshop Mat: ${geo.workshopMaterials.slice(0, 5).join(' · ')}`);
+          matEl.title = `All SPH-derived Workshop materials: ${geo.workshopMaterials.join(', ')}`;
+          gCard.append(matEl);
         }
         if (inspectionState?.sphReady) {
           const sphRow = el('div', 'btn-row');
@@ -933,13 +937,15 @@ export function createHudController({
 
     const actions = el('div', 'btn-row');
     const transferring = Boolean(probeState?.autopilotApproach);
-    const warpBtn = el('button', `btn${transferring ? ' warn' : ''}`, transferring ? 'Cancel Transfer' : 'Approach Target');
+    const windowOpen = !transferring && Boolean(hohmannTransfer?.launchWindowOpen);
+    const warpBtn = el('button', `btn${transferring ? ' warn' : (windowOpen ? ' success' : '')}`, transferring ? 'Cancel Transfer' : 'Approach Target');
     warpBtn.id = 'btn-probe-approach';
     warpBtn.dataset.testid = 'probe-approach';
+    warpBtn.title = formatProbeTargetTooltip(hohmannTransfer);
     warpBtn.addEventListener('click', () => callbacks.onApproachTarget?.());
     const mineLabel = probeState?.miningActive
-      ? 'Stop Harvesting'
-      : (selBody?.elementalProfile?.harvestActionLabel || 'Harvest Resources');
+      ? 'Stop Harvest'
+      : (selBody?.elementalProfile?.harvestActionLabel || 'Mine Regolith');
     const mineBtn = el('button', `btn ${probeState?.miningActive ? 'warn' : 'primary'}`, mineLabel);
     mineBtn.id = 'btn-probe-mine';
     mineBtn.dataset.testid = 'probe-mine';
@@ -1047,17 +1053,36 @@ export function createHudController({
       const surfSiteLine = el('div', 'item-sub', siteFmt.text);
       surfSiteLine.id = 'md-surf-live-site';
       if (siteFmt.color) surfSiteLine.style.color = siteFmt.color;
+      const actFmt = formatSurfaceActivityLine(surfaceState);
+      const surfActivityLine = el('div', 'item-sub', actFmt.text);
+      surfActivityLine.id = 'md-surf-live-activity';
+      surfActivityLine.dataset.testid = 'surface-activity-readout';
+      surfActivityLine.style.color = actFmt.color;
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         surfStatusLine,
         surfGravLine,
         el('div', 'item-sub', pressureLine),
         surfSiteLine,
-        el('div', 'item-sub', `Biome: ${surfaceState?.biomeLabel || surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`),
-        el('div', 'item-sub', surfaceState?.activeOutcrop
-          ? `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`
-          : `Outcrops: ${surfaceState?.outcrops?.length || 0} nearby · Beacons: ${surfaceState?.deployedBeacons?.length || 0}`)
+        el('div', 'item-sub', `Biome: ${surfaceState?.biomeLabel || surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`)
       );
+      if (actFmt.hasWaypoint) {
+        const wpRow = el('div', '');
+        wpRow.style.display = 'flex';
+        wpRow.style.alignItems = 'center';
+        wpRow.style.justifyContent = 'space-between';
+        wpRow.style.gap = '6px';
+        const clearWpBtn = el('button', 'btn', '×');
+        clearWpBtn.style.padding = '1px 6px';
+        clearWpBtn.style.fontSize = '10px';
+        clearWpBtn.dataset.testid = 'surface-clear-waypoint';
+        clearWpBtn.title = 'Cancel surface waypoint';
+        clearWpBtn.addEventListener('click', () => callbacks.onClearSurfaceWaypoint?.());
+        wpRow.append(surfActivityLine, clearWpBtn);
+        stats.append(wpRow);
+      } else {
+        stats.append(surfActivityLine);
+      }
       leftPanel.append(stats);
 
       if (surfaceState?.geology?.minerals?.length) {
@@ -1094,7 +1119,7 @@ export function createHudController({
       }
 
       const row1 = el('div', 'btn-row');
-      const drillBtn = el('button', `btn ${(surfaceState?.drillActive || surfaceState?.drillRequested) ? 'warn' : 'primary'}`, surfaceState?.drillActive ? 'Stop Core Drill' : (surfaceState?.drillRequested ? 'Drill Armed (Descending)' : 'Core Drill Minerals (H)'));
+      const drillBtn = el('button', `btn ${(surfaceState?.drillActive || surfaceState?.drillRequested) ? 'warn' : 'primary'}`, surfaceState?.drillActive ? 'Stop Drill (H)' : (surfaceState?.drillRequested ? 'Drill Armed...' : 'Core Drill (H)'));
       drillBtn.dataset.testid = 'surface-drill';
       drillBtn.addEventListener('click', () => callbacks.onToggleSurfaceDrill?.());
       const tdBtn = el('button', 'btn', surfaceState?.landed ? 'Hover (L)' : 'Touchdown (L)');
@@ -1161,7 +1186,7 @@ export function createHudController({
 
       const entries = Object.entries(inventorySnap.elementsKg || {}).sort((a, b) => b[1] - a[1]);
       if (entries.length === 0) {
-        rightPanel.append(el('p', 'muted', 'Land and activate Core Drill Minerals (H) to harvest enriched surface minerals at 2.5× rate!'));
+        rightPanel.append(el('p', 'muted', 'Land and activate Core Drill (H) to harvest enriched surface minerals at 2.5× rate!'));
       } else {
         const grid = el('div', 'elem-grid');
         for (const [sym, kg] of entries.slice(0, 14)) {
@@ -1417,6 +1442,12 @@ export function createHudController({
         siteEl.textContent = sf.text;
         siteEl.style.color = sf.color;
       }
+      const actEl = document.getElementById('md-surf-live-activity');
+      if (actEl) {
+        const af = formatSurfaceActivityLine(ctx.surfaceState);
+        actEl.textContent = af.text;
+        actEl.style.color = af.color;
+      }
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
       const mEl = document.getElementById('md-probe-live-mass');
       if (mEl && ctx.capabilities) {
@@ -1452,6 +1483,12 @@ export function createHudController({
         oEl.textContent = disp.text;
         oEl.title = disp.title;
         oEl.style.color = disp.color || '';
+      }
+      const apBtn = document.getElementById('btn-probe-approach');
+      if (apBtn) {
+        const transferring = Boolean(ctx.probeState?.autopilotApproach);
+        apBtn.classList.toggle('success', !transferring && Boolean(ctx.hohmannTransfer?.launchWindowOpen));
+        apBtn.title = formatProbeTargetTooltip(ctx.hohmannTransfer);
       }
     }
   }
