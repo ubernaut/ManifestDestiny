@@ -6,8 +6,56 @@ import {
   createPlanetarySurfaceSessionWebGpu,
   evaluatePlanetaryTerrainHeight
 } from '@ulg/src/runtime/astrophysics/planetarySurfaceVehiclesGpu.js';
-import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+import { clamp, hashStringToSeed, mulberry32 } from '../core/deterministicRng.js';
 import { applySiteMineralEnrichment } from './planetaryGeologyEngine.js';
+
+/**
+ * Generates 3 deterministic, terrain-anchored mineral outcrop crystal veins around `[0, 0]`
+ * adapted to the planet's SPH mineralogy (silicate/volcanic, carbon/SiC, or cryo-ice).
+ */
+export function generateSurfaceOutcrops(landingSite = null, geology = null, evalHeightFn = () => 0, seed = 20270101) {
+  const rand = mulberry32((Number(seed) || 20270101) ^ 0x4b1d7f);
+  const leadId = geology?.minerals?.[0]?.id || '';
+  const isCryo = leadId === 'water-ice';
+  const isCarbon = leadId === 'graphite' || leadId === 'moissanite';
+
+  const defs = isCryo
+    ? [
+      { id: 'outcrop-clathrate', name: 'Clathrate Geyser Spire', shortLabel: 'Clathrate Vent', color: [0.32, 0.88, 1.0], bonus: { C: 2.3, H: 1.9, O: 1.6 } },
+      { id: 'outcrop-ammonia', name: 'Ammonia Hydrate Ridge', shortLabel: 'NH3 Crystal', color: [0.68, 0.78, 1.0], bonus: { N: 2.4, O: 1.7, H: 1.8 } },
+      { id: 'outcrop-regolith', name: 'Cryo-Vent Metal Vein', shortLabel: 'Fe-Ni Vent', color: [1.0, 0.82, 0.36], bonus: { Fe: 2.2, Ni: 2.4, Cu: 2.1 } }
+    ]
+    : (isCarbon
+      ? [
+        { id: 'outcrop-sic', name: 'Moissanite SiC Vein', shortLabel: 'SiC Vein', color: [0.35, 0.96, 0.82], bonus: { Si: 2.4, C: 2.2 } },
+        { id: 'outcrop-tic', name: 'Titanium Carbide Cluster', shortLabel: 'TiC Spire', color: [0.58, 0.82, 1.0], bonus: { Ti: 2.5, C: 2.0, W: 1.9 } },
+        { id: 'outcrop-cohenite', name: 'Cohenite Iron Seam', shortLabel: 'Fe-Ni Seam', color: [1.0, 0.76, 0.32], bonus: { Fe: 2.3, Ni: 2.3, U: 1.8 } }
+      ]
+      : [
+        { id: 'outcrop-ilmenite', name: 'Ilmenite Oxide Vein', shortLabel: 'Ilmenite Vein', color: [1.0, 0.74, 0.28], bonus: { Ti: 2.4, Fe: 2.0 } },
+        { id: 'outcrop-pegmatite', name: 'Pegmatite Crystal Spire', shortLabel: 'Pegmatite Spire', color: [0.46, 0.86, 1.0], bonus: { Al: 2.3, Li: 2.5, Si: 1.8, U: 2.2 } },
+        { id: 'outcrop-sulfide', name: 'Hydrothermal Sulfide Vent', shortLabel: 'Sulfide Vent', color: [0.30, 0.96, 0.64], bonus: { Cu: 2.4, W: 2.3, Ni: 2.1 } }
+      ]);
+
+  return defs.map((d, idx) => {
+    const angle = (idx / defs.length) * Math.PI * 2 + 0.52 + (rand() - 0.5) * 0.45;
+    const dist = 34 + idx * 18 + rand() * 14;
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+    const y = Number(evalHeightFn(x, z)) || 0;
+    return Object.freeze({
+      id: d.id,
+      name: d.name,
+      shortLabel: d.shortLabel,
+      x,
+      z,
+      y,
+      color: Object.freeze(d.color),
+      enrichmentMultipliers: Object.freeze(d.bonus),
+      siteId: landingSite?.id || null
+    });
+  });
+}
 
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
@@ -43,6 +91,10 @@ export function createPlanetSurfaceSim(device, {
   let disposed = false;
   let lastGroundH = env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(0, 0, env) : 0;
   const enrichedProfile = applySiteMineralEnrichment(bodySpec?.elementalProfile, landingSite);
+  const evalH = (x, z) => (env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(x, z, env) : 0);
+  const outcrops = generateSurfaceOutcrops(landingSite, geology, evalH, safeSeed);
+  const deployedBeacons = [];
+  let beaconSeq = 1;
 
   function step(dtS, controls = {}) {
     if (disposed) return;
@@ -144,6 +196,20 @@ export function createPlanetSurfaceSim(device, {
     return drillRequested;
   }
 
+  function deploySurfaceBeacon(name = 'Survey Outpost Beacon') {
+    const bx = posX + 4.5;
+    const bz = posZ + 2.5;
+    const by = evalH(bx, bz);
+    const rec = Object.freeze({
+      id: `surf-beacon-${beaconSeq++}-${Date.now().toString(36)}`,
+      name: String(name || 'Survey Outpost Beacon').slice(0, 40),
+      posXZ: [bx, bz],
+      worldPos: [bx, by, bz]
+    });
+    deployedBeacons.push(rec);
+    return rec;
+  }
+
   function getSurfaceRenderState() {
     const probeY = lastGroundH + altitudeAglM + (landed ? 0.55 : 0.9);
     const probeWorldPos = [posX, probeY, posZ];
@@ -151,6 +217,25 @@ export function createPlanetSurfaceSim(device, {
     const localSample = session.getLocalSample?.() || null;
     const skyEnv = session.getActiveSkyEnv?.() || env;
     const drillFiring = drillRequested && altitudeAglM <= 8.5;
+
+    let activeOutcrop = null;
+    let nearestDist = Infinity;
+    const outcropList = outcrops.map((oc) => {
+      const distM = Math.hypot(oc.x - posX, oc.z - posZ);
+      if (distM <= 24.0 && distM < nearestDist) {
+        nearestDist = distM;
+        activeOutcrop = oc;
+      }
+      return {
+        ...oc,
+        worldPos: [oc.x, oc.y, oc.z],
+        distM
+      };
+    });
+    const effectiveProfile = activeOutcrop
+      ? applySiteMineralEnrichment(enrichedProfile, { enrichmentMultipliers: activeOutcrop.enrichmentMultipliers })
+      : enrichedProfile;
+
     return {
       terrainVertBuf: session.getResidentTerrainVertBuffer(),
       terrainIdxBuf: session.getResidentTerrainIndexBuffer(),
@@ -168,7 +253,10 @@ export function createPlanetSurfaceSim(device, {
       drillBeamWorld: drillFiring ? { start: probeWorldPos, end: groundPt } : null,
       skyEnv,
       localSample,
-      enrichedProfile,
+      enrichedProfile: effectiveProfile,
+      outcrops: outcropList,
+      activeOutcrop,
+      deployedBeacons: [...deployedBeacons],
       landingSite,
       geology,
       gravityMS2: Number(env.gravityMS2) || 9.81,
@@ -191,6 +279,7 @@ export function createPlanetSurfaceSim(device, {
     step,
     toggleTouchdown,
     setDrillActive,
+    deploySurfaceBeacon,
     getSurfaceRenderState,
     getEnrichedProfile: () => enrichedProfile,
     getProbePos: () => [posX, lastGroundH + altitudeAglM, posZ],

@@ -105,6 +105,8 @@ export function createReticleOverlay(canvasEl) {
     childMarkers = [],
     peerMarkers = [],
     pingFlares = [],
+    surfacePins = [],
+    surfaceMarkers = [],
     miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
@@ -396,6 +398,64 @@ export function createReticleOverlay(canvasEl) {
         }
       }
       ctx.restore();
+    }
+
+    // 3c. Orbital globe front-hemisphere Volcano & Landing-Site Pins
+    if (surfacePins.length > 0) {
+      for (const pin of surfacePins) {
+        const pt = toScreen(vp, pin.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        if (pin.kind === 'volcano') {
+          ctx.strokeStyle = '#ff9234';
+          ctx.fillStyle = 'rgba(255, 118, 36, 0.85)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - 6);
+          ctx.lineTo(pt.x + 6, pt.y);
+          ctx.lineTo(pt.x, pt.y + 6);
+          ctx.lineTo(pt.x - 6, pt.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          drawTag(`🔥 ${pin.label}`, pt.x + 10, pt.y, '#ffd8b2', 'rgba(255,146,52,0.55)');
+        } else {
+          ctx.strokeStyle = '#4ec8ff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#e6f8ff';
+          ctx.fill();
+          drawTag(`◎ ${pin.label}`, pt.x + 11, pt.y, '#d6f4ff', 'rgba(78,200,255,0.65)', true);
+        }
+      }
+    }
+
+    // 3d. Surface mineral outcrop & deployed outpost beacon range tags
+    if (surfaceMarkers.length > 0) {
+      for (const sm of surfaceMarkers) {
+        const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const isBeacon = sm.kind === 'beacon';
+        ctx.fillStyle = sm.color || (isBeacon ? '#fbbf24' : '#4ec8ff');
+        ctx.beginPath();
+        if (isBeacon) {
+          ctx.moveTo(pt.x, pt.y - 6);
+          ctx.lineTo(pt.x + 5, pt.y + 5);
+          ctx.lineTo(pt.x - 5, pt.y + 5);
+          ctx.closePath();
+        } else {
+          ctx.moveTo(pt.x, pt.y - 5);
+          ctx.lineTo(pt.x + 5, pt.y);
+          ctx.lineTo(pt.x, pt.y + 5);
+          ctx.lineTo(pt.x - 5, pt.y);
+          ctx.closePath();
+        }
+        ctx.fill();
+        drawTag(sm.label, pt.x + 9, pt.y, isBeacon ? '#fde68a' : '#d6f4ff', isBeacon ? 'rgba(251,191,36,0.55)' : 'rgba(78,200,255,0.45)');
+      }
     }
 
     // 4. Bow-anchored mining plasma laser & pulsing surface impact flare (draws cleanly over transparent probe hull!)

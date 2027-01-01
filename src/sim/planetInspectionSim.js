@@ -93,7 +93,11 @@ export function createPlanetInspectionManager(device) {
   let activeSession = null;
   let activeInterior = null;
   let activeGeology = null;
+  let activeBodySpec = null;
+  let activeNebulaEnv = null;
   let activeStatus = 'idle'; // 'idle' | 'computing' | 'ready' | 'analytic-only' | 'error'
+  let replaying = false;
+  let replayInFlight = false;
   let requestSeq = 0;
   let disposed = false;
 
@@ -110,6 +114,9 @@ export function createPlanetInspectionManager(device) {
     activeBodyId = null;
     activeInterior = null;
     activeGeology = null;
+    activeBodySpec = null;
+    activeNebulaEnv = null;
+    replaying = false;
     activeStatus = 'idle';
     clearSession();
   }
@@ -123,8 +130,11 @@ export function createPlanetInspectionManager(device) {
     const seq = ++requestSeq;
     activeBodyKey = key;
     activeBodyId = bodySpec.id;
+    activeBodySpec = bodySpec;
+    activeNebulaEnv = nebulaEnv;
     activeInterior = computeInteriorSummary(bodySpec);
     activeGeology = null;
+    replaying = false;
     clearSession();
 
     if (!device || !isEligibleForSphGeology(bodySpec)) {
@@ -236,12 +246,64 @@ export function createPlanetInspectionManager(device) {
     };
   }
 
+  function getActiveSphParcels() {
+    if (!activeSession) return null;
+    return {
+      bodyId: activeBodyId,
+      buffer: activeSession.getResidentParcelsBuffer(),
+      count: activeSession.parcelCount,
+      geoTimeMyr: activeSession.geoTimeMyr,
+      stepIndex: activeSession.stepIndex,
+      replaying
+    };
+  }
+
+  function startGenesisReplay() {
+    if (disposed || !activeSession || typeof activeSession.resetToProtoplanet !== 'function') return false;
+    activeSession.resetToProtoplanet();
+    replaying = true;
+    return true;
+  }
+
+  function stepGenesisReplay({ onFinished = null } = {}) {
+    if (disposed || !activeSession || !replaying || replayInFlight) return false;
+    if (activeSession.stepIndex >= 40) {
+      replaying = false;
+      return false;
+    }
+    replayInFlight = true;
+    const seq = requestSeq;
+    activeSession.step({ substeps: 2, dt: 0.032, updateSurfaceMap: true, erosionPasses: 4, readTelemetry: false })
+      .then(async () => {
+        if (disposed || seq !== requestSeq || !activeSession) return;
+        if (activeSession.stepIndex >= 40) {
+          replaying = false;
+          const geoF32 = await activeSession.exportGeologyMapSnapshot();
+          if (!disposed && seq === requestSeq && activeSession) {
+            activeGeology = analyzeSphGeologySnapshot({
+              geoF32,
+              width: activeSession.mapWidth,
+              height: activeSession.mapHeight,
+              genesisParams: activeSession.genesisParams,
+              bodySpec: activeBodySpec || {},
+              nebulaEnv: activeNebulaEnv
+            });
+            onFinished?.(getState());
+          }
+        }
+      })
+      .catch(() => { replaying = false; })
+      .finally(() => { replayInFlight = false; });
+    return true;
+  }
+
   function getState() {
     return {
       bodyId: activeBodyId,
       status: activeStatus,
       interior: activeInterior,
       geology: activeGeology,
+      replaying,
       sphReady: activeStatus === 'ready' && Boolean(activeSession)
     };
   }
@@ -256,6 +318,9 @@ export function createPlanetInspectionManager(device) {
     inspectBody,
     extractLandingPatch,
     getActiveSphMap,
+    getActiveSphParcels,
+    startGenesisReplay,
+    stepGenesisReplay,
     getState,
     clear,
     dispose

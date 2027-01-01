@@ -292,12 +292,24 @@ export function createHudController({
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
-    const settleBadge = el('div', 'item-sub', galaxySettle?.settled
-      ? 'Galaxy settled (0.01× drift) — click any star mote'
-      : `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)...`);
+    const settleRow = el('div', 'btn-row');
+    settleRow.style.alignItems = 'center';
+    const settleBadge = el('div', 'item-sub', galaxySettle?.frozen
+      ? 'Galaxy frozen — click any star mote'
+      : (galaxySettle?.settled
+        ? 'Galaxy settled (0.01× drift)'
+        : `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)...`));
     settleBadge.dataset.testid = 'galaxy-settle-status';
     settleBadge.style.color = galaxySettle?.settled ? 'var(--good)' : 'var(--accent-2)';
-    leftPanel.append(settleBadge);
+    settleBadge.style.flex = '1';
+    const freezeBtn = el('button', `btn${galaxySettle?.frozen ? ' primary' : ''}`, galaxySettle?.frozen ? 'Resume' : 'Freeze');
+    freezeBtn.dataset.testid = 'toggle-galaxy-freeze';
+    freezeBtn.style.flex = '0 0 auto';
+    freezeBtn.style.padding = '3px 8px';
+    freezeBtn.style.fontSize = '10px';
+    freezeBtn.addEventListener('click', () => callbacks.onToggleGalaxyFreeze?.());
+    settleRow.append(settleBadge, freezeBtn);
+    leftPanel.append(settleRow);
     leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Click any luminous star mote directly in the galaxy (double-click to dive) or pick from the catalog.'));
 
     const galList = el('div', 'list-scroll');
@@ -360,7 +372,7 @@ export function createHudController({
     }
   }
 
-  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState, selectedLandingSiteId }) {
+  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState, selectedLandingSiteId, sphXrayMode }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', systemSummary?.systemName || 'Star System'));
     leftPanel.append(el('p', 'muted', coolingProgress < 0.99
@@ -500,6 +512,21 @@ export function createHudController({
         }
         if (geo.workshopMaterials?.length) {
           gCard.append(el('div', 'item-sub', `Workshop Mat: ${geo.workshopMaterials.slice(0, 6).join(' · ')}`));
+        }
+        if (inspectionState?.sphReady) {
+          const sphRow = el('div', 'btn-row');
+          const xrayBtn = el('button', `btn${sphXrayMode ? ' primary' : ''}`, sphXrayMode ? 'Hide 3D X-Ray' : 'SPH 3D X-Ray');
+          xrayBtn.dataset.testid = 'toggle-sph-xray';
+          xrayBtn.style.padding = '4px 6px';
+          xrayBtn.style.fontSize = '10px';
+          xrayBtn.addEventListener('click', () => callbacks.onToggleSphXray?.());
+          const replayBtn = el('button', 'btn', inspectionState.replaying ? 'Replaying...' : 'Replay SPH');
+          replayBtn.dataset.testid = 'replay-sph-genesis';
+          replayBtn.style.padding = '4px 6px';
+          replayBtn.style.fontSize = '10px';
+          replayBtn.addEventListener('click', () => callbacks.onReplaySphGenesis?.());
+          sphRow.append(xrayBtn, replayBtn);
+          gCard.append(sphRow);
         }
         if (geo.landingSites?.length && !sel.isStar && (Number(sel.radiusM) || 0) < 1.6e7) {
           gCard.append(el('h3', '', 'SPH Landing Sites'));
@@ -705,7 +732,10 @@ export function createHudController({
         el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K`),
         el('div', 'item-sub', `P = ${((surfaceState?.pressurePa || 0) / 101325).toFixed(3)} atm`),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
-        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`)
+        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`),
+        el('div', 'item-sub', surfaceState?.activeOutcrop
+          ? `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`
+          : `Outcrops: ${surfaceState?.outcrops?.length || 0} nearby · Beacons: ${surfaceState?.deployedBeacons?.length || 0}`)
       );
       leftPanel.append(stats);
 
@@ -733,10 +763,14 @@ export function createHudController({
       row1.append(drillBtn, tdBtn);
       leftPanel.append(row1);
 
+      const beaconBtn = el('button', 'btn', 'Deploy Surface Beacon');
+      beaconBtn.dataset.testid = 'deploy-surface-beacon';
+      beaconBtn.addEventListener('click', () => callbacks.onDeploySurfaceBeacon?.());
+
       const launchBtn = el('button', 'btn', '↑ Launch to Orbit');
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
-      leftPanel.append(launchBtn, makeCommsCard(comms));
+      leftPanel.append(beaconBtn, launchBtn, makeCommsCard(comms));
     }
 
     if (rebuildRight) {
@@ -856,7 +890,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -886,7 +920,8 @@ export function createHudController({
           claims: netSnap.claims,
           planetFocusMode: ctx.planetFocusMode,
           inspectionState: ctx.inspectionState,
-          selectedLandingSiteId: ctx.selectedLandingSiteId
+          selectedLandingSiteId: ctx.selectedLandingSiteId,
+          sphXrayMode: ctx.sphXrayMode
         });
       } else if (phase === GAME_PHASES.PLANET_SURFACE) {
         const bodySpec = (ctx.bodies || []).find((b) => b.id === ctx.selectedBodyId);

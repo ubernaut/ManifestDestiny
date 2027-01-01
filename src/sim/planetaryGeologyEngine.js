@@ -332,6 +332,17 @@ export function analyzeSphGeologySnapshot({
 }
 
 /**
+ * Converts planetary latitude/longitude degrees into a unit normal matching
+ * `SPHERE_WGSL`'s equirectangular convention (`atan2(n.z, n.x)`, `acos(n.y)`).
+ */
+export function latLonDegToUnitNormal(latDeg, lonDeg) {
+  const latR = (Number(latDeg) || 0) * (Math.PI / 180);
+  const lonR = (Number(lonDeg) || 0) * (Math.PI / 180);
+  const c = Math.cos(latR);
+  return [c * Math.cos(lonR), Math.sin(latR), c * Math.sin(lonR)];
+}
+
+/**
  * Applies a chosen SPH landing site's mineral enrichment multipliers to a body's
  * elemental profile while strictly renormalizing fractions to sum to 1.0!
  */

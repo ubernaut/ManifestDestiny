@@ -32,6 +32,7 @@ import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
+import { latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
 import { createPlanetSurfaceSim } from './sim/planetSurfaceSim.js';
 import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
@@ -188,6 +189,7 @@ async function boot() {
   let systemSim = null;
   let surfaceSim = null;
   let selectedLandingSiteId = null;
+  let sphXrayMode = false;
   let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
   let activeGalaxy = null;
   let cosmoFocusMpc = [cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5];
@@ -797,6 +799,49 @@ async function boot() {
       },
       onSelectLandingSite: (siteId) => {
         selectedLandingSiteId = siteId;
+        const sites = planetInspector.getState().geology?.landingSites || [];
+        const picked = sites.find((s) => s.id === siteId);
+        if (picked && sm.getState().phase === GAME_PHASES.SYSTEM_PREVIEW && planetFocusMode) {
+          const n = latLonDegToUnitNormal(picked.latDeg, picked.lonDeg);
+          continuousCam.flyTo({
+            yaw: Math.atan2(n[0], n[2]),
+            pitch: clamp(Math.asin(clamp(n[1], -0.98, 0.98)), -1.1, 1.1),
+            durationS: 0.9
+          });
+        }
+        hudRef?.update(buildHudContext(true));
+      },
+      onToggleGalaxyFreeze: () => {
+        if (!galaxySim) return;
+        const next = galaxySim.setFrozen(!galaxySim.isFrozen());
+        hudRef?.showToast(next ? 'Galaxy frozen — click any star mote effortlessly' : 'Galaxy drift resumed', 'info', 2200);
+        hudRef?.update(buildHudContext(true));
+      },
+      onToggleSphXray: () => {
+        sphXrayMode = !sphXrayMode;
+        hudRef?.update(buildHudContext(true));
+      },
+      onReplaySphGenesis: () => {
+        if (planetInspector.startGenesisReplay()) {
+          sphXrayMode = true;
+          hudRef?.showToast('Replaying 3D 5-species SPH planetary differentiation!', 'info', 2800);
+          hudRef?.update(buildHudContext(true));
+        }
+      },
+      onDeploySurfaceBeacon: () => {
+        if (!surfaceSim) return;
+        const body = systemSim?.getBodyById(sm.getState().selectedBodyId);
+        const label = `${body?.name || 'World'} Outpost`;
+        const b = surfaceSim.deploySurfaceBeacon(label);
+        net.publishStructure(b.id, {
+          systemId: systemSim?.getSystemSummary()?.systemId || 'unknown',
+          galaxyId: activeGalaxy?.id || 'gal-spiral-0',
+          name: b.name,
+          posM: [...probeState.posM],
+          surfacePosXZ: b.posXZ
+        });
+        audio.playBuildSuccess();
+        hudRef?.showToast(`Deployed ${b.name} on terrain & published to mesh!`, 'success', 3200);
         hudRef?.update(buildHudContext(true));
       },
       onLandOnPlanet: (bodyId, siteId) => {
@@ -961,6 +1006,7 @@ async function boot() {
       bodies,
       selectedBodyId: state.selectedBodyId,
       selectedLandingSiteId,
+      sphXrayMode,
       galaxySettle: galaxySim?.getSettleState() || null,
       surfaceState: surfaceSim?.getSurfaceRenderState() || null,
       systemSummary: systemSim?.getSystemSummary() || null,
@@ -1506,6 +1552,7 @@ async function boot() {
     let miningBeamOverlay = null;
     const childMarkers = [];
     const peerMarkers = [];
+    const surfacePins = [];
 
     // 1. L0 Cosmic Web (true Mpc scale!)
     lastProjectedHalos = [];
@@ -1801,10 +1848,30 @@ async function boot() {
         }
 
         const hasOcean = String(b.planetClass || '').includes('earth') || String(b.planetClass || '').includes('ocean') || Boolean(activeSphMap && activeSphMap.bodyId === b.id && activeSphMap.hasOcean);
+        const isSphBody = Boolean(activeSphMap && activeSphMap.bodyId === b.id);
+        const inspNow = planetInspector.getState();
+        // Live 3D 5-species SPH planetary genesis X-ray parcel cloud!
+        if (sphXrayMode && phase === GAME_PHASES.SYSTEM_PREVIEW && inspNow.bodyId === b.id) {
+          if (inspNow.replaying) {
+            planetInspector.stepGenesisReplay({ onFinished: () => hudRef?.update(buildHudContext(true)) });
+          }
+          const parcels = planetInspector.getActiveSphParcels();
+          if (parcels && parcels.buffer && parcels.count > 0) {
+            particleClouds.push({
+              buffer: parcels.buffer,
+              count: parcels.count,
+              mode: 5,
+              worldScale: proj.radiusChart * 1.06,
+              pointSize: clamp(proj.radiusChart * 0.048, 0.03, 0.24),
+              alphaGain: 0.92,
+              offsetHi: proj.posChart
+            });
+          }
+        }
         // Only send sphere to GPU if physically resolvable (angular size > ~0.3 px) so tiny sub-pixel bodies
         // render cleanly via crisp optical glints on the reticle overlay without raster aliasing!
-        if (projectedRadiusPx >= 0.35 || b.isStar) {
-          if (activeSphMap && activeSphMap.bodyId === b.id) {
+        if ((projectedRadiusPx >= 0.35 || b.isStar) && !(sphXrayMode && phase === GAME_PHASES.SYSTEM_PREVIEW && inspNow.bodyId === b.id)) {
+          if (isSphBody) {
             sphBodyInstanceIdx = spheres.length;
           }
           const secLight = b.isStar
@@ -1838,6 +1905,46 @@ async function boot() {
             lightDir: proj.lightDir,
             planetRadiusRatio: proj.radiusChart / Math.max(1e-6, outerChart)
           });
+        }
+        // Orbital globe front-hemisphere Volcano & Landing-Site Pins when focused!
+        if (phase === GAME_PHASES.SYSTEM_PREVIEW && planetFocusMode && b.id === selId && projectedRadiusPx > 32) {
+          const geoNow = planetInspector.getState().geology;
+          if (geoNow && planetInspector.getState().bodyId === b.id) {
+            const tx = cam.eyeChart[0] - proj.posChart[0];
+            const ty = cam.eyeChart[1] - proj.posChart[1];
+            const tz = cam.eyeChart[2] - proj.posChart[2];
+            const tLen = Math.hypot(tx, ty, tz) || 1;
+            const toEye = [tx / tLen, ty / tLen, tz / tLen];
+            for (const v of (geoNow.volcanoes || []).slice(0, 4)) {
+              const n = latLonDegToUnitNormal(v.latDeg, v.lonDeg);
+              if (n[0] * toEye[0] + n[1] * toEye[1] + n[2] * toEye[2] > 0.12) {
+                surfacePins.push({
+                  kind: 'volcano',
+                  label: v.name,
+                  posChart: [
+                    proj.posChart[0] + n[0] * proj.radiusChart * 1.02,
+                    proj.posChart[1] + n[1] * proj.radiusChart * 1.02,
+                    proj.posChart[2] + n[2] * proj.radiusChart * 1.02
+                  ]
+                });
+              }
+            }
+            const siteNow = (geoNow.landingSites || []).find((s) => s.id === selectedLandingSiteId) || geoNow.landingSites?.[0];
+            if (siteNow) {
+              const n = latLonDegToUnitNormal(siteNow.latDeg, siteNow.lonDeg);
+              if (n[0] * toEye[0] + n[1] * toEye[1] + n[2] * toEye[2] > 0.08) {
+                surfacePins.push({
+                  kind: 'landing',
+                  label: siteNow.name,
+                  posChart: [
+                    proj.posChart[0] + n[0] * proj.radiusChart * 1.025,
+                    proj.posChart[1] + n[1] * proj.radiusChart * 1.025,
+                    proj.posChart[2] + n[2] * proj.radiusChart * 1.025
+                  ]
+                });
+              }
+            }
+          }
         }
       }
 
@@ -2128,6 +2235,57 @@ async function boot() {
       ];
       const tgtSurf = [pPos[0], pPos[1] + 0.3, pPos[2]];
 
+      // Build grounded probe shadow, glowing mineral crystal outcrops, beacons & drill dust
+      const surfBoxes = [];
+      const surfaceMarkers = [];
+      const shadowScale = clamp(1.0 - (sState.altitudeAglM || 0) * 0.025, 0.35, 1.0);
+      surfBoxes.push({
+        pos: [pPos[0], sState.groundHeightM + 0.05, pPos[2]],
+        scale: [1.55 * shadowScale, 0.03, 1.05 * shadowScale],
+        color: [0.02, 0.02, 0.03],
+        emissive: -0.22
+      });
+      for (const oc of (sState.outcrops || [])) {
+        surfBoxes.push(
+          { pos: [oc.x, oc.y + 0.9, oc.z], scale: [0.55, 1.15, 0.55], color: oc.color, emissive: 0.55 },
+          { pos: [oc.x + 0.7, oc.y + 0.55, oc.z - 0.3], scale: [0.35, 0.7, 0.35], color: oc.color, emissive: 0.42 },
+          { pos: [oc.x - 0.65, oc.y + 0.45, oc.z + 0.4], scale: [0.3, 0.55, 0.3], color: oc.color, emissive: 0.36 }
+        );
+        surfaceMarkers.push({
+          kind: 'outcrop',
+          label: `${oc.shortLabel} · ${Math.round(oc.distM)} m`,
+          color: `rgb(${Math.round(oc.color[0] * 255)},${Math.round(oc.color[1] * 255)},${Math.round(oc.color[2] * 255)})`,
+          posChart: [oc.x, oc.y + 2.4, oc.z]
+        });
+      }
+      for (const bc of (sState.deployedBeacons || [])) {
+        const [bx, by, bz] = bc.worldPos;
+        surfBoxes.push(
+          { pos: [bx, by + 0.5, bz], scale: [0.55, 0.55, 0.55], color: [0.95, 0.76, 0.24], emissive: 0.45 },
+          { pos: [bx, by + 1.8, bz], scale: [0.16, 1.15, 0.16], color: [0.98, 0.88, 0.45], emissive: 0.65 },
+          { pos: [bx, by + 3.05, bz], scale: [0.28, 0.28, 0.28], color: [0.28, 0.94, 1.0], emissive: 0.95 }
+        );
+        const bDist = Math.round(Math.hypot(bx - pPos[0], bz - pPos[2]));
+        surfaceMarkers.push({
+          kind: 'beacon',
+          label: `${bc.name} · ${bDist} m`,
+          color: '#fbbf24',
+          posChart: [bx, by + 3.6, bz]
+        });
+      }
+      if (sState.drillActive || (sState.autoLanding && sState.altitudeAglM < 10.0)) {
+        for (let k = 0; k < 6; k += 1) {
+          const ang = timeS * 3.8 + (k / 6) * Math.PI * 2;
+          const rad = 0.6 + ((timeS * 2.2 + k * 0.37) % 1.8);
+          surfBoxes.push({
+            pos: [pPos[0] + Math.cos(ang) * rad, sState.groundHeightM + 0.25 + (k % 3) * 0.25, pPos[2] + Math.sin(ang) * rad],
+            scale: [0.14, 0.14, 0.14],
+            color: k % 2 === 0 ? [1.0, 0.86, 0.42] : [0.42, 0.92, 1.0],
+            emissive: 0.9
+          });
+        }
+      }
+
       lastRenderFrame = renderer.renderSurfaceScene({
         eye: eyeSurf,
         target: tgtSurf,
@@ -2139,6 +2297,7 @@ async function boot() {
         indexCount: sState.indexCount,
         boulderVertBuf: sState.boulderVertBuf,
         boulderVertCount: sState.boulderVertCount,
+        partBoxes: surfBoxes,
         lineVerts: drillLines,
         workshopOverlay: {
           alpha: 1.0,
@@ -2167,6 +2326,7 @@ async function boot() {
         dpr: Math.min(window.devicePixelRatio || 1, 2),
         log10SpanM: cam.log10SpanM,
         rightPanelWide: workshopMode,
+        surfaceMarkers,
         miningBeamOverlay: surfMiningOverlay
       });
 
@@ -2252,6 +2412,7 @@ async function boot() {
       childMarkers,
       peerMarkers,
       pingFlares,
+      surfacePins,
       miningBeamOverlay,
       nebulaAlpha: currentWeights.nebula
     });

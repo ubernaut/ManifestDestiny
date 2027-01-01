@@ -123,6 +123,7 @@ export function createGalaxySim(device, galaxy, {
   let frameCounter = 0;
   let elapsedS = 0;
   let lastSpeedFactor = 1.0;
+  let frozen = false;
   let stepInFlight = false;
   let readbackInFlight = false;
   let disposed = false;
@@ -151,7 +152,7 @@ export function createGalaxySim(device, galaxy, {
   }
 
   function step(dtS) {
-    if (disposed) return;
+    if (disposed || frozen) return;
     const rawDt = Math.max(0, Math.min(0.1, Number(dtS) || 0.016));
     elapsedS += rawDt;
     const speedFactor = computeGalaxySettleFactor(elapsedS);
@@ -180,11 +181,17 @@ export function createGalaxySim(device, galaxy, {
     }
   }
 
+  function setFrozen(val) {
+    frozen = Boolean(val);
+    return frozen;
+  }
+
   function getSettleState() {
     return Object.freeze({
       elapsedS,
-      speedFactor: lastSpeedFactor,
-      settled: lastSpeedFactor <= 0.02,
+      speedFactor: frozen ? 0 : lastSpeedFactor,
+      settled: frozen || lastSpeedFactor <= 0.02,
+      frozen,
       progress: clamp(elapsedS / 5.0, 0, 1)
     });
   }
@@ -256,6 +263,8 @@ export function createGalaxySim(device, galaxy, {
     updateTrackedMotePosition,
     getSampleVisibleMote,
     getSettleState,
+    setFrozen,
+    isFrozen: () => frozen,
     getGalaxy: () => galaxy,
     dispose
   });

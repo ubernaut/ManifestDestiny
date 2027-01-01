@@ -183,11 +183,23 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7512.6 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability` 8.6 s, `fullGameFlow` 45.7 s including landing + core-drill harvest + launch-to-orbit, `multiplayerTwoTabs` 6.2 s; 0 console/page errors; `02`, `11`, `15` screenshots visually audited!).
 
-### Next (Milestone 14 candidates)
+### Milestone 14 (Live GH Pages Deploy #13)
 
-- Surface **ambient dust/exhaust plumes** from `surfaceSession.getResidentPlumesBuffer()` during landing retro-burn and hover flight.
-- **Deployable surface mining outposts / beacons** visible both on terrain and from orbit via PeerCompute.
-- **Volcano & tectonic plate overlay toggle** on the orbital globe (`SYSTEM_PREVIEW`).
-- **Live surface landing-site biome color/elevation preview** + mineral enrichment badges right on the landing site cards.
+- **Galaxy `Freeze / Resume` Toggle & Live Settle Percentage:** Added `setFrozen`/`isFrozen` in `src/sim/galaxySim.js`, added `progress` & `frozen` to `selKey` in `src/ui/hudController.js`, and mounted `[data-testid="toggle-galaxy-freeze"]` beside the settle status readout.
+- **Live 3D 5-Species SPH Parcel X-Ray & Orbital Globe Pins:** Exported `latLonDegToUnitNormal` (`src/sim/planetaryGeologyEngine.js`), added `getActiveSphParcels` / `startGenesisReplay` / `stepGenesisReplay` (`src/sim/planetInspectionSim.js`), added `mode == 5u` SPH parcel rendering (`PARTICLE_WGSL`) in `src/render/unified40OomRenderer.js`, added front-hemisphere volcano & landing-site pins (`surfacePins` in `src/ui/reticleOverlay.js`), smooth camera orbit onto selected landing sites, and `SPH 3D X-Ray` / `Replay SPH` controls.
+- **Surface Mineral Outcrops, Outpost Beacons & Drill Sparks:** Exported deterministic `generateSurfaceOutcrops` (`src/sim/planetSurfaceSim.js`) producing 3 terrain-anchored crystal veins adapted to silicate/carbon/cryo mineralogy with live `24 m` proximity enrichment stacking, added `deploySurfaceBeacon` publishing directly to PeerCompute, added `partBoxes` rendering inside `renderSurfaceScene`, and added `surfaceMarkers` distance tags (`reticleOverlay.js`).
+
+### Verification (Milestone 14)
+
+- `npm test`: **51/51 passing** (including `sphPinsAndOutcrops.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7523.2 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 8.1 s, `fullGameFlow` 46.3 s including Freeze toggle, SPH 3D X-Ray, volcano/landing pins, deployed beacon & core drill, `multiplayerTwoTabs` 5.6 s; 0 console/page errors; `02`, `11`, `11b`, `15` screenshots audited visually!).
+
+### Next (Milestone 15 candidates)
+
+- Apply the `isRockyOrVolcanic` guard inside `analyzeSphGeologySnapshot` so volcanic moons label hotspots `Mons` / `Volcanic Rift Caldera` instead of `Geyser` / `Cryo-Vent Field`.
+- Replace hard dark rectangle probe shadow on `PLANET_SURFACE` with a soft radial contact shadow ellipse + richer atmospheric horizon dust plumes.
+- **Remote peer surface/outpost visualization** (render other players' deployed surface beacons on shared worlds!).
+- **Periodic live production performance & mobile landing-ops check.**
 
 

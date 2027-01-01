@@ -256,6 +256,27 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     col = mix(coreCol, jetCol * 1.55, clamp(jetF * 0.92 + magF * 0.22 * (1.0 - densF), 0.0, 1.0));
     size = ptSizeBase * (0.62 + 0.85 * densF + 0.82 * jetF);
     alpha = alphaGain * (0.28 + 0.55 * densF + 0.68 * jetF);
+  } else if (mode == 5u) {
+    // Mode 5: Live 3D 5-species SPH planetary genesis parcels (core, mantle, crust, LHB impactors, volatiles)
+    let o = iid * 16u;
+    if (data[o + 15u] < 0.5) { return hideVert(q); }
+    let localP = vec3<f32>(data[o], data[o + 1u], data[o + 2u]);
+    p = uCloud.p1.xyz + localP * worldScale;
+    let temp = clamp(data[o + 7u], 0.0, 1.0);
+    let species = u32(round(data[o + 8u]));
+    if (species == 0u) {
+      col = mix(vec3<f32>(0.95, 0.65, 0.18), vec3<f32>(1.0, 0.94, 0.62), temp);
+    } else if (species == 1u) {
+      col = mix(vec3<f32>(0.72, 0.22, 0.14), vec3<f32>(1.0, 0.52, 0.16), temp);
+    } else if (species == 2u) {
+      col = vec3<f32>(0.48, 0.78, 0.94);
+    } else if (species == 3u) {
+      col = vec3<f32>(1.0, 0.96, 0.78);
+    } else {
+      col = vec3<f32>(0.20, 0.66, 1.0);
+    }
+    size = ptSizeBase * select(1.0, 1.65, species == 3u);
+    alpha = alphaGain * 0.78;
   } else {
     let offset = u32(round(uCloud.p2.w));
     let o = (iid + offset) * 16u;
@@ -1528,6 +1549,7 @@ export function createUnified40OomRenderer(device, canvas) {
     indexCount = 0,
     boulderVertBuf = null,
     boulderVertCount = 0,
+    partBoxes = [],
     lineVerts = null,
     workshopOverlay = null
   }) {
@@ -1556,11 +1578,25 @@ export function createUnified40OomRenderer(device, canvas) {
     sf.set([sunDir[0], sunDir[1], sunDir[2], 0], 28);
     device.queue.writeBuffer(surfFrameUniformBuf, 0, sf);
 
-    // Frame uniform for surface drill lineVerts
+    // Frame uniform for surface drill lineVerts & outcrop/beacon boxes
     const lf = new Float32Array(48);
     lf.set(vp, 0);
     lf.set([eye[0], eye[1], eye[2], 1], 16);
+    lf.set([target[0] + sunDir[0] * 500, target[1] + sunDir[1] * 500, target[2] + sunDir[2] * 500, 0], 32);
     device.queue.writeBuffer(frameBuf, 0, lf);
+
+    const bxCount = Math.min(MAX_BOXES, Array.isArray(partBoxes) ? partBoxes.length : 0);
+    if (bxCount > 0) {
+      const bxData = new Float32Array(bxCount * BOX_INSTANCE_FLOATS);
+      for (let i = 0; i < bxCount; i += 1) {
+        const b = partBoxes[i];
+        const o = i * BOX_INSTANCE_FLOATS;
+        bxData[o + 0] = b.pos[0]; bxData[o + 1] = b.pos[1]; bxData[o + 2] = b.pos[2]; bxData[o + 3] = b.emissive ?? 0.0;
+        bxData[o + 4] = b.scale[0]; bxData[o + 5] = b.scale[1]; bxData[o + 6] = b.scale[2]; bxData[o + 7] = 0;
+        bxData[o + 8] = b.color[0]; bxData[o + 9] = b.color[1]; bxData[o + 10] = b.color[2]; bxData[o + 11] = 0;
+      }
+      device.queue.writeBuffer(boxInstBuf, 0, bxData);
+    }
 
     let lineCount = 0;
     if (lineVerts && lineVerts.length >= 14) {
@@ -1620,6 +1656,14 @@ export function createUnified40OomRenderer(device, canvas) {
       pass.setBindGroup(0, surfTerrBg);
       pass.setVertexBuffer(0, boulderVertBuf);
       pass.draw(boulderVertCount);
+    }
+
+    if (bxCount > 0) {
+      pass.setPipeline(bxPipe);
+      pass.setBindGroup(0, bxBindGroup);
+      pass.setVertexBuffer(0, boxVb);
+      pass.setIndexBuffer(boxIb, 'uint16');
+      pass.drawIndexed(boxMesh.indexCount, bxCount);
     }
 
     if (lineCount > 0) {

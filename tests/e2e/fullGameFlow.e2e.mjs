@@ -43,6 +43,10 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const bbToGalSpans = await sampleSpanSeries(page, 10, 160);
   expect(bbToGalSpans[0]).toBeGreaterThan(bbToGalSpans[bbToGalSpans.length - 1] + 0.3);
   await page.waitForTimeout(600);
+  await expect(page.getByTestId('toggle-galaxy-freeze')).toBeVisible();
+  await page.getByTestId('toggle-galaxy-freeze').click();
+  await expect(page.getByTestId('galaxy-settle-status')).toContainText('frozen');
+  await page.getByTestId('toggle-galaxy-freeze').click();
   const galState = await page.evaluate(() => window.__manifestDestiny.getState());
   expect(galState.activeGalaxy).toMatch(/^gal-spiral-/);
   expect(galState.cosmology.ageGyr).toBeCloseTo(16.0, 2);
@@ -154,7 +158,12 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.getByTestId('toggle-planet-focus').click();
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
     await page.waitForTimeout(500);
+    await expect(page.getByTestId('toggle-sph-xray')).toBeVisible();
     await page.screenshot({ path: `${shotDir}/11-rocky-sph-true-scale.png` });
+    await page.getByTestId('toggle-sph-xray').click();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${shotDir}/11b-rocky-sph-xray.png` });
+    await page.getByTestId('toggle-sph-xray').click();
     await page.getByTestId('toggle-planet-focus').click();
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
   }
@@ -199,6 +208,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.getByTestId('land-on-planet').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
     await page.getByTestId('surface-drill').click();
+    await page.getByTestId('deploy-surface-beacon').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().inventory.totalMassKg > 200, { timeout: 25_000 });
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${shotDir}/15-planet-surface-landed.png` });
