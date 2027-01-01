@@ -114,6 +114,7 @@ export function createReticleOverlay(canvasEl) {
     entryVeil = null,
     nebulaCoreGlow = null,
     miningBeamOverlay = null,
+    thrusterPlumeOverlay = null,
     nebulaAlpha = 0
   } = {}) {
     if (!ctx || !canvasEl || !vp) return;
@@ -317,7 +318,7 @@ export function createReticleOverlay(canvasEl) {
       if (probeMarker && log10SpanM < 2.2) {
         const probePt = toScreen(vp, probeMarker.posChart, widthCss, heightCss);
         if (probePt) {
-          placedBoxes.push({ x: probePt.x - 105, y: probePt.y - 62, w: 210, h: 124 });
+          placedBoxes.push({ x: probePt.x - 115, y: probePt.y - 84, w: 230, h: 156 });
         }
       }
       const markerAlpha = (1.0 - smoothstep(0.25, 0.75, nebulaAlpha)) * (rightPanelWide ? 0.62 : 1.0);
@@ -585,12 +586,19 @@ export function createReticleOverlay(canvasEl) {
       const p0 = toScreen(vp, miningBeamOverlay.startChart, widthCss, heightCss);
       const p1 = toScreen(vp, miningBeamOverlay.endChart, widthCss, heightCss);
       if (p0 && p1) {
+        const rgb = Array.isArray(miningBeamOverlay.colorRgb) ? miningBeamOverlay.colorRgb : [0.22, 0.88, 1.0];
+        const r8 = Math.round(Math.max(0, Math.min(1, Number(rgb[0]) || 0)) * 255);
+        const g8 = Math.round(Math.max(0, Math.min(1, Number(rgb[1]) || 0)) * 255);
+        const b8 = Math.round(Math.max(0, Math.min(1, Number(rgb[2]) || 0)) * 255);
+        const sr8 = Math.round(Math.min(1, (Number(rgb[0]) || 0) * 0.55 + 0.45) * 255);
+        const sg8 = Math.round(Math.min(1, (Number(rgb[1]) || 0) * 0.55 + 0.45) * 255);
+        const sb8 = Math.round(Math.min(1, (Number(rgb[2]) || 0) * 0.55 + 0.45) * 255);
         const tPulse = 0.72 + 0.28 * Math.sin((miningBeamOverlay.timeS || 0) * 14.0);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        // Outer cyan glow sheath
-        ctx.strokeStyle = `rgba(56, 224, 255, ${0.42 * tPulse})`;
+        // Outer chemistry-tinted glow sheath
+        ctx.strokeStyle = `rgba(${r8}, ${g8}, ${b8}, ${0.46 * tPulse})`;
         ctx.lineWidth = 7.5;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -598,8 +606,8 @@ export function createReticleOverlay(canvasEl) {
         ctx.lineTo(p1.x, p1.y);
         ctx.stroke();
 
-        // Mid electric-gold plasma strand
-        ctx.strokeStyle = `rgba(255, 224, 108, ${0.78 * tPulse})`;
+        // Mid brightened plasma strand
+        ctx.strokeStyle = `rgba(${sr8}, ${sg8}, ${sb8}, ${0.82 * tPulse})`;
         ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
@@ -620,7 +628,9 @@ export function createReticleOverlay(canvasEl) {
           const u = ((now * 1.45) + k / 6) % 1.0;
           const sx = p1.x + (p0.x - p1.x) * u;
           const sy = p1.y + (p0.y - p1.y) * u;
-          ctx.fillStyle = k % 2 === 0 ? 'rgba(255, 214, 92, 0.95)' : 'rgba(92, 240, 255, 0.95)';
+          ctx.fillStyle = k % 2 === 0
+            ? `rgba(${sr8}, ${sg8}, ${sb8}, 0.95)`
+            : `rgba(${r8}, ${g8}, ${b8}, 0.95)`;
           ctx.beginPath();
           ctx.arc(sx, sy, 2.4 + (k % 2), 0, Math.PI * 2);
           ctx.fill();
@@ -629,9 +639,9 @@ export function createReticleOverlay(canvasEl) {
         // Bow emitter flare & planet surface extraction flare
         const drawFlare = (fx, fy, fr) => {
           const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, fr);
-          g.addColorStop(0, 'rgba(255, 255, 240, 0.95)');
-          g.addColorStop(0.35, 'rgba(84, 224, 255, 0.72)');
-          g.addColorStop(1, 'rgba(84, 224, 255, 0)');
+          g.addColorStop(0, 'rgba(255, 255, 248, 0.95)');
+          g.addColorStop(0.35, `rgba(${r8}, ${g8}, ${b8}, 0.76)`);
+          g.addColorStop(1, `rgba(${r8}, ${g8}, ${b8}, 0)`);
           ctx.fillStyle = g;
           ctx.beginPath();
           ctx.arc(fx, fy, fr, 0, Math.PI * 2);
@@ -640,6 +650,88 @@ export function createReticleOverlay(canvasEl) {
         drawFlare(p0.x, p0.y, 13 * tPulse);
         drawFlare(p1.x, p1.y, 24 * tPulse);
         ctx.restore();
+      }
+    }
+
+    // 4b. Additive Lorentz / Nuclear-Electric thruster exhaust plume & Mach shock diamonds
+    if (thrusterPlumeOverlay && thrusterPlumeOverlay.nozzleChart && thrusterPlumeOverlay.tipChart) {
+      const p0 = toScreen(vp, thrusterPlumeOverlay.nozzleChart, widthCss, heightCss);
+      const p1 = toScreen(vp, thrusterPlumeOverlay.tipChart, widthCss, heightCss);
+      if (p0 && p1) {
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const lenPx = Math.hypot(dx, dy);
+        if (lenPx >= 3) {
+          const nx = -dy / lenPx;
+          const ny = dx / lenPx;
+          const rgb = Array.isArray(thrusterPlumeOverlay.colorRgb) ? thrusterPlumeOverlay.colorRgb : [0.36, 0.74, 1.0];
+          const r8 = Math.round(Math.max(0, Math.min(1, Number(rgb[0]) || 0)) * 255);
+          const g8 = Math.round(Math.max(0, Math.min(1, Number(rgb[1]) || 0)) * 255);
+          const b8 = Math.round(Math.max(0, Math.min(1, Number(rgb[2]) || 0)) * 255);
+          const intensity = Math.max(0.2, Math.min(1, Number(thrusterPlumeOverlay.intensity) || 0.6));
+          const tPulse = 0.85 + 0.15 * Math.sin((thrusterPlumeOverlay.timeS || 0) * 26.0);
+          const baseHalfW = Math.max(4, Math.min(18, lenPx * 0.24));
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+
+          // Outer tapered plasma cone
+          const coneGrad = ctx.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
+          coneGrad.addColorStop(0, `rgba(${r8}, ${g8}, ${b8}, ${0.72 * intensity * tPulse})`);
+          coneGrad.addColorStop(0.55, `rgba(${r8}, ${g8}, ${b8}, ${0.30 * intensity})`);
+          coneGrad.addColorStop(1, `rgba(${r8}, ${g8}, ${b8}, 0)`);
+          ctx.fillStyle = coneGrad;
+          ctx.beginPath();
+          ctx.moveTo(p0.x + nx * baseHalfW, p0.y + ny * baseHalfW);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p0.x - nx * baseHalfW, p0.y - ny * baseHalfW);
+          ctx.closePath();
+          ctx.fill();
+
+          // Inner hot white-tinted core cone
+          const coreHalfW = baseHalfW * 0.45;
+          const coreGrad = ctx.createLinearGradient(p0.x, p0.y, p0.x + dx * 0.72, p0.y + dy * 0.72);
+          coreGrad.addColorStop(0, `rgba(255, 255, 255, ${0.92 * intensity * tPulse})`);
+          coreGrad.addColorStop(0.5, `rgba(${r8}, ${g8}, ${b8}, ${0.55 * intensity})`);
+          coreGrad.addColorStop(1, `rgba(${r8}, ${g8}, ${b8}, 0)`);
+          ctx.fillStyle = coreGrad;
+          ctx.beginPath();
+          ctx.moveTo(p0.x + nx * coreHalfW, p0.y + ny * coreHalfW);
+          ctx.lineTo(p0.x + dx * 0.72, p0.y + dy * 0.72);
+          ctx.lineTo(p0.x - nx * coreHalfW, p0.y - ny * coreHalfW);
+          ctx.closePath();
+          ctx.fill();
+
+          // 3 pulsing Mach shock diamonds along exhaust axis
+          for (const u of [0.22, 0.48, 0.74]) {
+            const sx = p0.x + dx * u;
+            const sy = p0.y + dy * u;
+            const dw = baseHalfW * (0.48 - u * 0.34) * tPulse;
+            const dl = Math.max(3, lenPx * 0.08 * (1 - u * 0.4));
+            const ux = dx / lenPx;
+            const uy = dy / lenPx;
+            ctx.fillStyle = `rgba(240, 252, 255, ${(0.75 - u * 0.52) * intensity})`;
+            ctx.beginPath();
+            ctx.moveTo(sx + ux * dl, sy + uy * dl);
+            ctx.lineTo(sx + nx * dw, sy + ny * dw);
+            ctx.lineTo(sx - ux * dl, sy - uy * dl);
+            ctx.lineTo(sx - nx * dw, sy - ny * dw);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Bright nozzle exit glow flare
+          const nfR = Math.max(9, baseHalfW * 1.45) * tPulse;
+          const nGrad = ctx.createRadialGradient(p0.x, p0.y, 0, p0.x, p0.y, nfR);
+          nGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+          nGrad.addColorStop(0.4, `rgba(${r8}, ${g8}, ${b8}, ${0.75 * intensity})`);
+          nGrad.addColorStop(1, `rgba(${r8}, ${g8}, ${b8}, 0)`);
+          ctx.fillStyle = nGrad;
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, nfR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 

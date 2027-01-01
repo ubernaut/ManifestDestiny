@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildChildProbeBeamPrimitives,
+  buildSpaceMiningBeamPrimitives,
+  buildThrusterPlumeOverlay
+} from '../../src/render/probeEffects.js';
+
+test('buildThrusterPlumeOverlay returns null when idle and opposes thrustDir with nuclear scaling', () => {
+  assert.equal(buildThrusterPlumeOverlay({ thrustDir: [1, 0, 0], throttle: 0.02 }), null);
+  assert.equal(buildThrusterPlumeOverlay({ thrustDir: [0, 0, 0], throttle: 0.8 }), null);
+
+  const elec = buildThrusterPlumeOverlay({
+    probePosChart: [0, 0, 0],
+    thrustDir: [0, 0, 1],
+    throttle: 0.8,
+    nuclearPowerW: 0,
+    meterToChart: 2.0,
+    timeS: 0
+  });
+  assert.ok(elec);
+  assert.equal(elec.isNuclear, false);
+  assert.ok(elec.nozzleChart[2] < 0 && elec.tipChart[2] < elec.nozzleChart[2], 'Exhaust must extend opposite thrustDir');
+  assert.ok(elec.lineVerts.length === 42 && elec.lineVerts.every((v) => Number.isFinite(v)));
+
+  const nuc = buildThrusterPlumeOverlay({
+    probePosChart: [0, 0, 0],
+    thrustDir: [0, 0, 1],
+    throttle: 0.8,
+    nuclearPowerW: 120_000,
+    meterToChart: 2.0,
+    timeS: 0
+  });
+  assert.equal(nuc.isNuclear, true);
+  assert.ok(Math.abs(nuc.tipChart[2] - nuc.nozzleChart[2]) > Math.abs(elec.tipChart[2] - elec.nozzleChart[2]));
+  assert.notDeepEqual([...nuc.colorRgb], [...elec.colorRgb]);
+});
+
+test('buildSpaceMiningBeamPrimitives builds 5 helical strands and 8 chemistry-tinted ore spheres', () => {
+  const beamRgb = [1.0, 0.62, 0.26];
+  const res = buildSpaceMiningBeamPrimitives({
+    startPt: [0, 0, 0],
+    surfacePt: [10, 0, 0],
+    beamRgb,
+    timeS: 0.25
+  });
+  assert.equal(res.lineVerts.length, 5 * 12 * 14);
+  assert.equal(res.spheres.length, 8);
+  assert.deepEqual(res.spheres[0].color0, beamRgb);
+  assert.deepEqual(res.spheres[0].color1, beamRgb);
+  assert.equal(res.lineVerts[3], beamRgb[0]);
+  assert.equal(res.lineVerts[4], beamRgb[1]);
+  assert.equal(res.lineVerts[5], beamRgb[2]);
+});
+
+test('buildChildProbeBeamPrimitives terminates on target front surface and blends gold tint', () => {
+  const res = buildChildProbeBeamPrimitives({
+    cpPosChart: [0, 0, 0],
+    targetPosChart: [100, 0, 0],
+    targetRadiusChart: 10,
+    beamRgb: [1.0, 0.62, 0.26]
+  });
+  assert.ok(Math.abs(res.endPt[0] - (100 - 10 * 1.03)) < 1e-6);
+  assert.equal(res.lineVerts.length, 14);
+  assert.ok(Math.abs(res.lineVerts[3] - 1.0) < 1e-6);
+  assert.ok(Math.abs(res.lineVerts[4] - 0.74) < 1e-6);
+  assert.ok(Math.abs(res.lineVerts[5] - 0.31) < 1e-6);
+});

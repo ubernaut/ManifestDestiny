@@ -29,7 +29,7 @@ function compassName(latDeg, lonDeg, idx, prefix) {
 
 export function isCryoWorldEffective(genesisParams = {}, bodySpec = {}) {
   const clsStr = String(bodySpec?.planetClass || '').toLowerCase();
-  const isRockyOrVolcanic = clsStr.includes('volcanic') || clsStr.includes('lava') || clsStr.includes('rocky') || clsStr.includes('iron') || clsStr.includes('silicate') || clsStr.includes('terrestrial');
+  const isRockyOrVolcanic = clsStr.includes('volcanic') || clsStr.includes('lava') || clsStr.includes('rocky') || clsStr.includes('iron') || clsStr.includes('silicate') || clsStr.includes('terrestrial') || clsStr.includes('carbon') || clsStr.includes('carbide');
   if (isRockyOrVolcanic) return false;
   const tempK = Number(genesisParams?.tempK ?? bodySpec?.tempK) || 288;
   return Boolean(genesisParams?.isCryoWorld) || tempK < 205;
@@ -65,7 +65,7 @@ function deriveMineralsAndWorkshopMaterials({
   const metSolar = Math.max(0.05, Number(nebulaEnv?.metallicitySolar ?? genesisParams?.metallicitySolar) || 1.0);
   const feCoreFrac = clamp(Number(genesisParams?.feCoreFrac) || 0.28, 0.04, 0.78);
   const isCryo = isCryoWorldEffective(genesisParams, bodySpec);
-  const isCarbon = Boolean(genesisParams?.isCarbonRich) || cToO >= 0.78;
+  const isCarbon = Boolean(genesisParams?.isCarbonRich) || cToO >= 0.78 || /carbon|carbide/.test(String(bodySpec?.planetClass || '').toLowerCase());
   const isMetallic = feCoreFrac > 0.44 || String(bodySpec?.planetClass || '').includes('iron');
 
   let raw = [];

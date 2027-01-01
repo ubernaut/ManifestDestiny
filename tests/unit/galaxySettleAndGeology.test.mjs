@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { computeGalaxySettleFactor } from '../../src/sim/galaxySim.js';
 import {
   analyzeSphGeologySnapshot,
-  applySiteMineralEnrichment
+  applySiteMineralEnrichment,
+  isCryoWorldEffective
 } from '../../src/sim/planetaryGeologyEngine.js';
 import { GAME_PHASES, createGameStateMachine } from '../../src/core/gameStateMachine.js';
 import { createElementalInventory, derivePlanetaryElementalProfile } from '../../src/sim/resourceEconomy.js';
@@ -89,6 +90,16 @@ test('analyzeSphGeologySnapshot derives tectonics, volcanoes, minerals, and land
   });
   assert.ok(cryo.minerals.some((m) => m.id === 'water-ice'));
   assert.ok(cryo.volcanoes.every((v) => v.kind === 'Cryovolcanic Plume'));
+
+  assert.equal(isCryoWorldEffective({}, { planetClass: 'carbon-asteroid', tempK: 155 }), false);
+  const carbAst = analyzeSphGeologySnapshot({
+    genesisParams: { tempK: 155, cToO: 0.55 },
+    bodySpec: { planetClass: 'carbon-asteroid', isMinorBody: true, tempK: 155, cToO: 0.55 },
+    nebulaEnv: { cToO: 0.55, metallicitySolar: 1.0 }
+  });
+  assert.ok(carbAst.minerals.some((m) => m.id === 'graphite'));
+  assert.ok(carbAst.minerals.some((m) => m.id === 'moissanite'));
+  assert.ok(!carbAst.minerals.some((m) => m.id === 'water-ice'));
 });
 
 test('applySiteMineralEnrichment boosts target elements while conserving unit sum', () => {

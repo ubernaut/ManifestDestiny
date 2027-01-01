@@ -51,6 +51,11 @@ import {
 import { createPeerComputeUniverse } from './net/peerComputeUniverse.js';
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
 import {
+  buildChildProbeBeamPrimitives,
+  buildSpaceMiningBeamPrimitives,
+  buildThrusterPlumeOverlay
+} from './render/probeEffects.js';
+import {
   mat4LookAt,
   mat4Mul,
   mat4Perspective,
@@ -1859,6 +1864,7 @@ async function boot() {
     lastProjectedBodies = [];
     let probeMarker = null;
     let miningBeamOverlay = null;
+    let thrusterPlumeOverlay = null;
     let nebulaCoreGlow = null;
     const childMarkers = [];
     const peerMarkers = [];
@@ -2397,6 +2403,22 @@ async function boot() {
         const fleetYield = phase === GAME_PHASES.PROBE_PLAY
           ? childFleet.stepFleet(sysIdNow, bodies, inventory, depletions, dtS, { onBodyDepleted: onFleetDepleted })
           : 0;
+        const meterToChart = 1.0 / cam.chartScaleM;
+        if (phase === GAME_PHASES.PROBE_PLAY) {
+          thrusterPlumeOverlay = buildThrusterPlumeOverlay({
+            probePosChart: probeRenderPosChart,
+            thrustDir: probeState.thrustDir,
+            throttle: probeState.throttle,
+            nuclearPowerW: caps.nuclearPowerW,
+            meterToChart,
+            timeS
+          });
+          if (thrusterPlumeOverlay?.lineVerts) {
+            for (let i = 0; i < thrusterPlumeOverlay.lineVerts.length; i += 1) {
+              lineList.push(thrusterPlumeOverlay.lineVerts[i]);
+            }
+          }
+        }
         let miningOkNow = false;
         if (phase === GAME_PHASES.PROBE_PLAY && probeState.miningActive && targetBody) {
           const res = stepResourceHarvesting(probeState, targetBody, targetBody.elementalProfile, inventory, caps, dtS, {
@@ -2428,57 +2450,19 @@ async function boot() {
                 probeRenderPosChart[1] + bDir[1] * surfDist,
                 probeRenderPosChart[2] + bDir[2] * surfDist
               ];
-              // 5-strand helical oscillating cyan-gold plasma beam terminated on the front sunlit surface!
-              const segs = 12;
-              for (let sIdx = 0; sIdx < 5; sIdx += 1) {
-                const phaseOff = (sIdx / 5) * Math.PI * 2 + timeS * 5.0;
-                const amp = sIdx === 0 ? 0 : 0.14;
-                for (let k = 0; k < segs; k += 1) {
-                  const u0 = k / segs;
-                  const u1 = (k + 1) / segs;
-                  const o0 = Math.sin(u0 * 10 + phaseOff) * amp;
-                  const o1 = Math.sin(u1 * 10 + phaseOff) * amp;
-                  const beamRgb = targetBody.elementalProfile?.beamColorRgb || [0.25, 0.96, 1.0];
-                  const colR = sIdx % 2 === 0 ? beamRgb[0] : Math.min(1.0, beamRgb[0] * 0.45 + 0.55);
-                  const colG = sIdx % 2 === 0 ? beamRgb[1] : Math.min(1.0, beamRgb[1] * 0.45 + 0.55);
-                  const colB = sIdx % 2 === 0 ? beamRgb[2] : Math.min(1.0, beamRgb[2] * 0.45 + 0.55);
-                  lineList.push(
-                    startPt[0] + (surfacePt[0] - startPt[0]) * u0 + o0,
-                    startPt[1] + (surfacePt[1] - startPt[1]) * u0 + o0 * 0.6,
-                    startPt[2] + (surfacePt[2] - startPt[2]) * u0,
-                    colR, colG, colB, 0.95,
-                    startPt[0] + (surfacePt[0] - startPt[0]) * u1 + o1,
-                    startPt[1] + (surfacePt[1] - startPt[1]) * u1 + o1 * 0.6,
-                    startPt[2] + (surfacePt[2] - startPt[2]) * u1,
-                    colR, colG, colB, 0.90
-                  );
-                }
+              const beamRgb = targetBody.elementalProfile?.beamColorRgb || [0.25, 0.96, 1.0];
+              const beamPrims = buildSpaceMiningBeamPrimitives({ startPt, surfacePt, beamRgb, timeS });
+              for (let i = 0; i < beamPrims.lineVerts.length; i += 1) {
+                lineList.push(beamPrims.lineVerts[i]);
               }
-              const oreRgb = targetBody.elementalProfile?.beamColorRgb || [0.32, 0.95, 1.0];
-              for (let k = 0; k < 8; k += 1) {
-                const frac = ((timeS * 1.4) + k / 8) % 1.0;
-                spheres.push({
-                  pos: [
-                    surfacePt[0] + (startPt[0] - surfacePt[0]) * frac,
-                    surfacePt[1] + (startPt[1] - surfacePt[1]) * frac,
-                    surfacePt[2] + (startPt[2] - surfacePt[2]) * frac
-                  ],
-                  radius: 0.09 + (k % 2) * 0.04,
-                  color0: k % 2 === 0 ? oreRgb : [Math.min(1, oreRgb[0] * 0.4 + 0.6), Math.min(1, oreRgb[1] * 0.4 + 0.6), Math.min(1, oreRgb[2] * 0.4 + 0.6)],
-                  color1: oreRgb,
-                  kind: 0,
-                  emissive: 1.5,
-                  seed: k
-                });
-              }
-              miningBeamOverlay = { startChart: startPt, endChart: surfacePt, timeS };
+              for (const s of beamPrims.spheres) spheres.push(s);
+              miningBeamOverlay = { startChart: startPt, endChart: surfacePt, colorRgb: beamRgb, timeS };
             }
           }
         }
         audio.setMiningHum(miningOkNow || fleetYield > 0);
         audio.setThrustRumble(phase === GAME_PHASES.PROBE_PLAY && probeState.throttle > 0.05);
 
-        const meterToChart = 1.0 / cam.chartScaleM;
         for (const cp of childFleet.listProbes(sysIdNow)) {
           const cpProj = projectTrueScaleBodyToChart(cp.posM, 1.2, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
           childMarkers.push({ posChart: cpProj.posChart, label: 'Child Probe' });
@@ -2492,26 +2476,17 @@ async function boot() {
           if (cp.beamActive && cp.targetBodyId) {
             const tp = projectedById.get(cp.targetBodyId);
             if (tp) {
-              const bx = tp.posChart[0] - cpProj.posChart[0];
-              const by = tp.posChart[1] - cpProj.posChart[1];
-              const bz = tp.posChart[2] - cpProj.posChart[2];
-              const bDist = Math.hypot(bx, by, bz) || 1;
-              const surfDist = Math.max(0.5, bDist - tp.radiusChart * 1.03);
-              const invD = 1.0 / bDist;
-              const endPt = [
-                cpProj.posChart[0] + bx * invD * surfDist,
-                cpProj.posChart[1] + by * invD * surfDist,
-                cpProj.posChart[2] + bz * invD * surfDist
-              ];
               const tBody = systemSim.getBodyById(cp.targetBodyId);
               const tRgb = tBody?.elementalProfile?.beamColorRgb || [0.35, 0.92, 1.0];
-              const cR = 0.5 * (tRgb[0] + 1.0);
-              const cG = 0.5 * (tRgb[1] + 0.86);
-              const cB = 0.5 * (tRgb[2] + 0.36);
-              lineList.push(
-                cpProj.posChart[0], cpProj.posChart[1], cpProj.posChart[2], cR, cG, cB, 0.92,
-                endPt[0], endPt[1], endPt[2], tRgb[0], tRgb[1], tRgb[2], 0.78
-              );
+              const cb = buildChildProbeBeamPrimitives({
+                cpPosChart: cpProj.posChart,
+                targetPosChart: tp.posChart,
+                targetRadiusChart: tp.radiusChart,
+                beamRgb: tRgb
+              });
+              for (let i = 0; i < cb.lineVerts.length; i += 1) {
+                lineList.push(cb.lineVerts[i]);
+              }
             }
           }
         }
@@ -2651,11 +2626,12 @@ async function boot() {
         }
         const beamStart = sState.drillBeamWorld.start;
         const beamEnd = sState.drillBeamWorld.end;
+        const drillRgb = sState.activeOutcrop?.color || [0.25, 0.96, 1.0];
         drillLines = new Float32Array([
-          beamStart[0], beamStart[1], beamStart[2], 0.25, 0.96, 1.0, 0.95,
-          beamEnd[0], beamEnd[1], beamEnd[2], 1.0, 0.85, 0.30, 0.95
+          beamStart[0], beamStart[1], beamStart[2], drillRgb[0], drillRgb[1], drillRgb[2], 0.95,
+          beamEnd[0], beamEnd[1], beamEnd[2], Math.min(1, drillRgb[0] * 0.5 + 0.5), Math.min(1, drillRgb[1] * 0.5 + 0.5), Math.min(1, drillRgb[2] * 0.5 + 0.5), 0.95
         ]);
-        surfMiningOverlay = { startChart: beamStart, endChart: beamEnd, timeS };
+        surfMiningOverlay = { startChart: beamStart, endChart: beamEnd, colorRgb: drillRgb, timeS };
       } else {
         audio.setMiningHum(false);
       }
@@ -2967,6 +2943,7 @@ async function boot() {
       orbitApsides,
       nebulaCoreGlow,
       miningBeamOverlay,
+      thrusterPlumeOverlay,
       nebulaAlpha: currentWeights.nebula
     });
 

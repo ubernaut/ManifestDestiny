@@ -421,6 +421,13 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId(`nav-${transferPlanInfo.targetId}`).click();
   await page.waitForTimeout(100);
   await page.getByTestId('probe-approach').click();
+  await page.waitForTimeout(450);
+  const midTransfer = await page.evaluate(() => window.__manifestDestiny.getState().probe);
+  if (midTransfer.autopilotApproach) {
+    expect(midTransfer.throttle).toBeGreaterThan(0.2);
+    await expect(page.getByTestId('probe-approach')).toContainText('Cancel Transfer');
+    await page.screenshot({ path: `${shotDir}/08a-hohmann-transfer-burn.png` });
+  }
   await page.waitForFunction(() => window.__manifestDestiny.getState().probe.autopilotApproach === false, { timeout: 15_000 });
   const arrivedState = await page.evaluate(() => window.__manifestDestiny.getState());
   expect(arrivedState.probe.freeOrbit).toBe(true);
