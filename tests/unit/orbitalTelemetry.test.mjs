@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G0_SI, G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
+import { G0_SI, G_SI, L_SUN_W, computeAtmosphericEntryProfile, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -138,4 +138,36 @@ test('computeProbePropulsionBudget TWR scales inversely with local gravity and t
   const heavyMoon = computeProbePropulsionBudget({ dryMassKg: 10_000, cargoMassKg: 10_000, thrustN: 800_000, powerW: 20_000, localG: 2.22 });
   assert.ok(moon.twr > superEarth.twr * 7.5);
   assert.ok(Math.abs(heavyMoon.twr - moon.twr * 0.5) < 1e-6);
+});
+
+test('computeHohmannTransferTelemetry matches Earth-Mars transfer and symmetry', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, massKg: 1.98847e30, posM: [0, 0, 0] };
+  const mars = { id: 'mars', isStar: false, posM: [1.524 * auM, 0, 0] };
+  const earth = { id: 'earth', isStar: false, posM: [auM, 0, 0] };
+  const out = computeHohmannTransferTelemetry(earth.posM, mars, sun);
+  const back = computeHohmannTransferTelemetry(mars.posM, earth, sun);
+  assert.ok(out && back);
+  assert.ok(Math.abs(out.dvTotalMS - 5593) < 25, `expected ~5593 m/s, got ${out.dvTotalMS}`);
+  assert.ok(Math.abs(out.transferTimeDays - 258.9) < 2.0, `expected ~258.9 d, got ${out.transferTimeDays}`);
+  assert.ok(Math.abs(out.dvTotalMS - back.dvTotalMS) < 1e-6);
+  assert.ok(Math.abs(out.transferTimeDays - back.transferTimeDays) < 1e-6);
+  assert.equal(computeHohmannTransferTelemetry([1.01 * auM, 0, 0], earth, sun), null);
+  assert.equal(computeHohmannTransferTelemetry(earth.posM, sun, sun), null);
+});
+
+test('computeAtmosphericEntryProfile matches Earth sea level, greenhouse, and vacuum regimes', () => {
+  const earth = computeAtmosphericEntryProfile({ pressurePa: 101_325, gravityMS2: 9.81, tempK: 288, radiusM: 6.371e6, molarMassKgMol: 0.02897 });
+  assert.ok(Math.abs(earth.rhoSurfaceKgM3 - 1.225) < 0.01, `expected ~1.225 kg/m^3, got ${earth.rhoSurfaceKgM3}`);
+  assert.ok(Math.abs(earth.scaleHeightM - 8425) < 80, `expected ~8425 m, got ${earth.scaleHeightM}`);
+  assert.equal(earth.regime, 'Dense Aerocapture');
+  assert.ok(earth.peakHeatFluxWM2 > 0);
+
+  const venus = computeAtmosphericEntryProfile({ pressurePa: 6.19e6, gravityMS2: 19.2, tempK: 800, radiusM: 8.5e6, molarMassKgMol: 0.044 });
+  assert.equal(venus.regime, 'Super-Greenhouse Shield');
+  assert.ok(venus.rhoSurfaceKgM3 > 35);
+
+  const vac = computeAtmosphericEntryProfile({ pressurePa: 0, gravityMS2: 1.62, tempK: 150 });
+  assert.equal(vac.regime, 'Vacuum Retro-Burn');
+  assert.equal(vac.peakHeatFluxWM2, 0);
 });

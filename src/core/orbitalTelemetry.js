@@ -3,6 +3,7 @@
 // Pure DOM-free module suitable for HUD telemetry, Workshop physics, and Node unit tests.
 export const G_SI = 6.67430e-11;
 export const G0_SI = 9.80665;
+export const R_GAS_SI = 8.314462618;
 export const L_SUN_W = 3.828e26;
 export const SIGMA_SB_SI = 5.670374419e-8;
 
@@ -100,6 +101,90 @@ export function computeProbePropulsionBudget({
     ispS,
     deltaVMS,
     twr
+  });
+}
+
+/**
+ * Computes ideal coplanar two-burn Hohmann transfer Δv and time-of-flight
+ * between `probePosM` and `targetBody` orbiting `primaryStar`.
+ */
+export function computeHohmannTransferTelemetry(probePosM, targetBody, primaryStar) {
+  if (!primaryStar || !targetBody || targetBody.isStar) return null;
+  const starMass = Number(primaryStar.massKg) || 0;
+  if (starMass <= 0 || !Number.isFinite(starMass)) return null;
+
+  const sPos = Array.isArray(primaryStar.posM) ? primaryStar.posM : [0, 0, 0];
+  const pPos = Array.isArray(probePosM) ? probePosM : [0, 0, 0];
+  const tPos = Array.isArray(targetBody.posM) ? targetBody.posM : [0, 0, 0];
+
+  const r1 = Math.hypot(
+    (Number(pPos[0]) || 0) - (Number(sPos[0]) || 0),
+    (Number(pPos[1]) || 0) - (Number(sPos[1]) || 0),
+    (Number(pPos[2]) || 0) - (Number(sPos[2]) || 0)
+  );
+  const r2 = Math.hypot(
+    (Number(tPos[0]) || 0) - (Number(sPos[0]) || 0),
+    (Number(tPos[1]) || 0) - (Number(sPos[1]) || 0),
+    (Number(tPos[2]) || 0) - (Number(sPos[2]) || 0)
+  );
+  if (r1 < 1e7 || r2 < 1e7 || Math.abs(r2 - r1) / Math.max(r1, r2) < 0.02) return null;
+
+  const mu = G_SI * starMass;
+  const aTransferM = 0.5 * (r1 + r2);
+  const dv1MS = Math.abs(Math.sqrt(mu / r1) * (Math.sqrt((2 * r2) / (r1 + r2)) - 1));
+  const dv2MS = Math.abs(Math.sqrt(mu / r2) * (1 - Math.sqrt((2 * r1) / (r1 + r2))));
+  const dvTotalMS = dv1MS + dv2MS;
+  const transferTimeS = Math.PI * Math.sqrt((aTransferM * aTransferM * aTransferM) / mu);
+  const transferTimeDays = transferTimeS / 86400;
+
+  return Object.freeze({
+    r1M: r1,
+    r2M: r2,
+    aTransferM,
+    dv1MS,
+    dv2MS,
+    dvTotalMS,
+    transferTimeS,
+    transferTimeDays
+  });
+}
+
+/**
+ * Ideal-gas surface density, hydrostatic scale height, and Sutton-Graves convective
+ * stagnation peak heat flux for atmospheric entry.
+ */
+export function computeAtmosphericEntryProfile({
+  pressurePa = 0,
+  gravityMS2 = 9.81,
+  tempK = 288,
+  radiusM = 6.371e6,
+  molarMassKgMol = 0.02897,
+  noseRadiusM = 1.2
+} = {}) {
+  const p = Math.max(0, Number(pressurePa) || 0);
+  const g = Math.max(0.05, Number(gravityMS2) || 9.81);
+  const t = Math.max(40, Number(tempK) || 288);
+  const molar = Math.max(0.002, Number(molarMassKgMol) || 0.02897);
+  const rhoSurfaceKgM3 = (p * molar) / (R_GAS_SI * t);
+  const scaleHeightM = (R_GAS_SI * t) / (molar * g);
+  const entryVelMS = 0.72 * Math.sqrt(g * Math.max(1e4, Number(radiusM) || 6.371e6));
+  const rhoPeak = Math.min(rhoSurfaceKgM3, rhoSurfaceKgM3 * Math.exp(-2.8));
+  const peakHeatFluxWM2 = p < 200
+    ? 0
+    : 1.7415e-4 * Math.sqrt(rhoPeak / Math.max(0.2, Number(noseRadiusM) || 1.2)) * Math.pow(entryVelMS, 3);
+  const regime = p < 200
+    ? 'Vacuum Retro-Burn'
+    : (p < 20_000
+      ? 'Thin Aerobraking'
+      : (p < 500_000 ? 'Dense Aerocapture' : 'Super-Greenhouse Shield'));
+
+  return Object.freeze({
+    pressurePa: p,
+    rhoSurfaceKgM3,
+    scaleHeightM,
+    entryVelMS,
+    peakHeatFluxWM2,
+    regime
   });
 }
 

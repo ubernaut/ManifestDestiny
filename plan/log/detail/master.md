@@ -383,6 +383,17 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **75/75 passing**; `npm run build:pages` OK (`docs/` verified, `1.26s`, `7563.5 KiB`, `index` `289.50 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (seamless Venera-13 golden-ochre horizon!), **`15-planet-surface-landed.png`** (crisp vacuum stars + banded `Norma-367 b` storm spot + `TWR 30.2×`!), and **`09-workshop-built.png`**.
 - **Next (Milestone 29 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; ocean-world (`liquid sea`) surface landing screenshot audit (verify specular rolling water horizon with `SURFACE_SKY_WGSL`); minor `Workshop` panel top-scroll summary verification (`Power` + `Δv / I_sp`).
 
+### Milestone 29 — Hohmann Transfer Δv, Sutton-Graves Atmospheric Entry Profile & Ringed-Giant Surface Audit (Deploy #28)
+
+- **First-principles transfer & entry physics (`src/core/orbitalTelemetry.js`, `src/main.js`, `src/ui/hudController.js`):**
+  - Exported `R_GAS_SI`, pure `computeHohmannTransferTelemetry(probePosM, targetBody, primaryStar)` (`dv1MS`, `dv2MS`, `dvTotalMS`, `transferTimeDays`), and pure `computeAtmosphericEntryProfile` (ideal-gas `rhoSurfaceKgM3`, hydrostatic `scaleHeightM`, Sutton-Graves `peakHeatFluxWM2`, entry `regime`).
+  - Wired both into `buildHudContext`, `window.__manifestDestiny.getState()`, live in-place `#md-probe-live-target` (`Δv_H` + time-of-flight), surface `P = ... atm · ρ ... kg/m³ · H ... km` line, and Low-TWR warning on `↑ Launch to Orbit` when `TWR < 1.25×`.
+- **Tests (`tests/unit/orbitalTelemetry.test.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Verified exact Earth→Mars Hohmann transfer (`~5593 m/s`, `~258.9 d`, inward symmetry), Earth sea-level (`1.225 kg/m³`, `8425 m`), super-greenhouse, and vacuum regimes.
+  - Scrolled `#panel-right` to `scrollTop = 0` before `15c-field-workshop-on-surface.png`.
+- **Verification:** `npm test` **77/77 passing**; `npm run build:pages` OK (`docs/` verified, `1.26s`, `7566.7 KiB`, `index` `292.74 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-553 f-I`** Titan-like cryo moon under **ringed `Draco-553 f`** with `P = 1.401 atm · ρ 6.6 kg/m³ · H 9.7 km`!), **`15c-field-workshop-on-surface.png`** (**`Norma-367 (M3V)` corona grazing `Norma-367 b`**, top Workshop card visible!), and **`06-probe-4m-true-scale.png`**.
+- **Next (Milestone 30 candidates):** Fix tiny orphan `s)` wrap on `Cargo: 4.80 t / 347.48 t · Δv 1.9 km/s (I_sp 1835 s)` in `workshopUiController.js`; add **Atmospheric Entry Heating & Regime** display badge right inside `surfaceTransitionVeil` (`ATMOSPHERIC ENTRY · ... MW/m²`); investigate subtle distant-boulder Y curvature droop on `15d-atmospheric-surface-landing.png`; ocean-world & carbon-world surface audits.
+
 
 
 

@@ -70,6 +70,8 @@ import {
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
 import {
+  computeAtmosphericEntryProfile,
+  computeHohmannTransferTelemetry,
   computeLocalStellarFluxWM2,
   computeProbeOrbitalTelemetry,
   computeProbePropulsionBudget,
@@ -1072,7 +1074,21 @@ async function boot() {
       || null;
     const sysId = systemSim?.getSystemSummary()?.systemId || null;
     const tgtBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
+    const primaryStar = bodies.find((b) => b.isStar) || null;
     const orbitalTelemetry = tgtBody ? computeProbeOrbitalTelemetry(probeState, tgtBody) : null;
+    const hohmannTransfer = (tgtBody && primaryStar)
+      ? computeHohmannTransferTelemetry(probeState.posM, tgtBody, primaryStar)
+      : null;
+    const surfStateNow = surfaceSim ? surfaceSim.getSurfaceRenderState() : null;
+    const surfaceAtmoProfile = surfStateNow
+      ? computeAtmosphericEntryProfile({
+        pressurePa: surfStateNow.pressurePa,
+        gravityMS2: surfStateNow.gravityMS2,
+        tempK: surfStateNow.tempK,
+        radiusM: surfStateNow.bodySpec?.radiusM,
+        molarMassKgMol: String(surfStateNow.bodySpec?.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
+      })
+      : null;
     const targetRangeLabel = (state.phase === GAME_PHASES.PROBE_PLAY && tgtBody)
       ? (() => {
           const bp = bodyPositionM(tgtBody);
@@ -1139,6 +1155,8 @@ async function boot() {
       localSolarFluxWM2,
       probeThermal,
       propulsionBudget,
+      hohmannTransfer,
+      surfaceAtmoProfile,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
       orbitalTelemetry,
@@ -1495,6 +1513,24 @@ async function boot() {
           thrustN: c.thrustN,
           powerW: c.powerW,
           localG: localGForBudget
+        });
+      })(),
+      hohmannTransfer: (() => {
+        if (!systemSim) return null;
+        const allBodies = systemSim.getBodies();
+        const star = allBodies.find((b) => b.isStar) || null;
+        const tgt = systemSim.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        return (tgt && star) ? computeHohmannTransferTelemetry(probeState.posM, tgt, star) : null;
+      })(),
+      surfaceAtmoProfile: (() => {
+        if (!surfaceSim) return null;
+        const ss = surfaceSim.getSurfaceRenderState();
+        return computeAtmosphericEntryProfile({
+          pressurePa: ss.pressurePa,
+          gravityMS2: ss.gravityMS2,
+          tempK: ss.tempK,
+          radiusM: ss.bodySpec?.radiusM,
+          molarMassKgMol: String(ss.bodySpec?.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
         });
       })(),
       bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({

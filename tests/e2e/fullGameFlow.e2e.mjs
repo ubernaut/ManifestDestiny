@@ -317,6 +317,11 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     expect(surfAfter.inventory.totalMassKg).toBeLessThan(surfBefore.inventory.totalMassKg);
     expect(surfAfter.capabilities.solarPowerW).toBeGreaterThan(surfBefore.capabilities.solarPowerW);
     expect(surfAfter.capabilities.powerW).toBeGreaterThan(surfBefore.capabilities.powerW);
+    await page.evaluate(() => {
+      const p = document.getElementById('panel-right');
+      if (p) p.scrollTop = 0;
+    });
+    await page.waitForTimeout(100);
     await page.screenshot({ path: `${shotDir}/15c-field-workshop-on-surface.png` });
     await page.getByTestId('close-workshop').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 15_000 });

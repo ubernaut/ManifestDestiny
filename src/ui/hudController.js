@@ -641,7 +641,7 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -668,7 +668,12 @@ export function createHudController({
       el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
     );
     if (selBody && targetRangeLabel) {
-      stats.append(el('div', 'item-sub', `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}`));
+      const hStr = hohmannTransfer
+        ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${hohmannTransfer.transferTimeDays >= 400 ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(hohmannTransfer.transferTimeDays)} d`})`
+        : '';
+      const targetLine = el('div', 'item-sub', `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`);
+      targetLine.id = 'md-probe-live-target';
+      stats.append(targetLine);
     }
     if (orbitalTelemetry) {
       const orbitLine = el('div', 'item-sub', `v_circ ${(orbitalTelemetry.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(orbitalTelemetry.vEscMS / 1000).toFixed(2)} km/s · ${orbitalTelemetry.regime}`);
@@ -768,7 +773,7 @@ export function createHudController({
     rightPanel.append(wsBtn);
   }
 
-  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, rebuildLeft = true, rebuildRight = true }) {
+  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, surfaceAtmoProfile = null, rebuildLeft = true, rebuildRight = true }) {
     if (rebuildLeft) {
       leftPanel.replaceChildren();
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
@@ -786,11 +791,14 @@ export function createHudController({
         : '';
       const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
       surfGravLine.id = 'md-surf-live-grav';
+      const pressureLine = ((surfaceState?.pressurePa || 0) >= 200 && surfaceAtmoProfile)
+        ? `P = ${(surfaceAtmoProfile.pressurePa / 101325).toFixed(3)} atm · ρ ${surfaceAtmoProfile.rhoSurfaceKgM3.toFixed(1)} kg/m³ · H ${(surfaceAtmoProfile.scaleHeightM / 1000).toFixed(1)} km`
+        : 'P = 0.000 atm · Vacuum';
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         surfStatusLine,
         surfGravLine,
-        el('div', 'item-sub', `P = ${((surfaceState?.pressurePa || 0) / 101325).toFixed(3)} atm`),
+        el('div', 'item-sub', pressureLine),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
         el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`),
         el('div', 'item-sub', surfaceState?.activeOutcrop
@@ -851,7 +859,8 @@ export function createHudController({
       assayBtn.addEventListener('click', () => callbacks.onTakeCoreSample?.());
       row2.append(beaconBtn, assayBtn);
 
-      const launchBtn = el('button', 'btn', '↑ Launch to Orbit');
+      const lowTwr = propulsionBudget?.twr != null && propulsionBudget.twr < 1.25;
+      const launchBtn = el('button', `btn${lowTwr ? ' warn' : ''}`, lowTwr ? `↑ Launch (Low TWR ${propulsionBudget.twr.toFixed(2)}×)` : '↑ Launch to Orbit');
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
       leftPanel.append(row2, launchBtn, makeCommsCard(comms));
@@ -1047,6 +1056,7 @@ export function createHudController({
           comms: netSnap.comms || [],
           discoveredAssays: ctx.discoveredAssays || [],
           propulsionBudget: ctx.propulsionBudget || null,
+          surfaceAtmoProfile: ctx.surfaceAtmoProfile || null,
           rebuildLeft: leftChanged,
           rebuildRight: rightChanged || leftChanged
         });
@@ -1069,7 +1079,8 @@ export function createHudController({
           orbitalTelemetry: ctx.orbitalTelemetry || null,
           localSolarFluxWM2: ctx.localSolarFluxWM2 || 0,
           probeThermal: ctx.probeThermal || null,
-          propulsionBudget: ctx.propulsionBudget || null
+          propulsionBudget: ctx.propulsionBudget || null,
+          hohmannTransfer: ctx.hohmannTransfer || null
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
@@ -1115,6 +1126,17 @@ export function createHudController({
       if (tEl) {
         const flux = Number(ctx.localSolarFluxWM2) || 0;
         tEl.textContent = `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(ctx.probeThermal?.equilibriumTempK || 275)} K (${ctx.probeThermal?.status || 'Nominal'})`;
+      }
+      const tgEl = document.getElementById('md-probe-live-target');
+      if (tgEl && ctx.targetRangeLabel) {
+        const selBody = (ctx.bodies || []).find((b) => b.id === (ctx.probeState?.targetBodyId || ctx.selectedBodyId));
+        if (selBody) {
+          const ht = ctx.hohmannTransfer;
+          const hStr = ht
+            ? ` · Δv_H ${(ht.dvTotalMS / 1000).toFixed(1)} km/s (${ht.transferTimeDays >= 400 ? `${(ht.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(ht.transferTimeDays)} d`})`
+            : '';
+          tgEl.textContent = `Target: ${selBody.name || selBody.id} · ${ctx.targetRangeLabel}${hStr}`;
+        }
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {
