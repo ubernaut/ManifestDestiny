@@ -22,7 +22,22 @@ function formatOrbitAltKm(altM) {
   return `${Math.round(km).toLocaleString()} km`;
 }
 
-function formatOrbitalDisplay(ot) {
+export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = null) {
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    if (hohmannTransfer) {
+      const days = hohmannTransfer.transferTimeDays >= 400
+        ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr`
+        : `${Math.round(hohmannTransfer.transferTimeDays)} d`;
+      return {
+        text: `Hohmann · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${days})`,
+        title: 'Curved heliocentric transfer with automatic circular capture'
+      };
+    }
+    return {
+      text: 'Hohmann Cruise · Auto-Capture',
+      title: 'Curved heliocentric transfer with automatic circular capture'
+    };
+  }
   const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
     ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)}`
     : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
@@ -83,9 +98,12 @@ export function formatProbePowerLine(capabilities, probeState) {
   const powerW = Number(capabilities?.powerW) || 0;
   const solarW = Number(capabilities?.solarPowerW) || 0;
   const nucW = Number(capabilities?.nuclearPowerW) || 0;
-  const base = `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarW / 1000).toFixed(2)} kW${nucW > 0 ? ` · Nuc ${(nucW / 1000).toFixed(0)} kW` : ''})`;
+  const pStr = powerW >= 100_000 ? `${(powerW / 1000).toFixed(0)} kW` : `${(powerW / 1000).toFixed(1)} kW`;
+  const solStr = solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}` : `${(solarW / 1000).toFixed(1)}`;
+  const detail = nucW > 0 ? `Sol ${solStr} · Nuc ${(nucW / 1000).toFixed(0)}` : `Solar ${solStr}`;
+  const base = `Power: ${pStr} (${detail})`;
   if (probeState?.autopilotApproach && probeState?.transferPlan) {
-    return `${base} · Warp Cruise`;
+    return `${base} · Warp`;
   }
   const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
   return `${base} · ${speedKms.toFixed(1)} km/s`;
@@ -97,7 +115,7 @@ export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer
     const plan = probeState.transferPlan;
     const pct = Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100);
     const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
-    return `Transfer ${pct}% → ${shortName} · ${targetRangeLabel}`;
+    return `${pct}% → ${shortName} · ${targetRangeLabel}`;
   }
   const hStr = hohmannTransfer
     ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${hohmannTransfer.transferTimeDays >= 400 ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(hohmannTransfer.transferTimeDays)} d`})`
@@ -755,7 +773,7 @@ export function createHudController({
       stats.append(targetLine);
     }
     if (orbitalTelemetry) {
-      const disp = formatOrbitalDisplay(orbitalTelemetry);
+      const disp = formatOrbitalDisplay(orbitalTelemetry, probeState, hohmannTransfer);
       const orbitLine = el('div', 'item-sub', disp.text);
       orbitLine.id = 'md-probe-live-orbit';
       orbitLine.title = disp.title;
@@ -892,7 +910,7 @@ export function createHudController({
       const surfStatusLine = el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`);
       surfStatusLine.id = 'md-surf-live-status';
       const twrStr = (propulsionBudget?.twr != null && Number.isFinite(propulsionBudget.twr))
-        ? ` · TWR ${propulsionBudget.twr.toFixed(1)}×`
+        ? ` · TWR ${propulsionBudget.twr >= 100 ? Math.round(propulsionBudget.twr) : propulsionBudget.twr.toFixed(1)}×`
         : '';
       const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
       surfGravLine.id = 'md-surf-live-grav';
@@ -905,7 +923,7 @@ export function createHudController({
         surfGravLine,
         el('div', 'item-sub', pressureLine),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
-        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`),
+        el('div', 'item-sub', `Biome: ${surfaceState?.biomeLabel || surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`),
         el('div', 'item-sub', surfaceState?.activeOutcrop
           ? `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`
           : `Outcrops: ${surfaceState?.outcrops?.length || 0} nearby · Beacons: ${surfaceState?.deployedBeacons?.length || 0}`)
@@ -1211,7 +1229,7 @@ export function createHudController({
       if (gEl) {
         const ss = ctx.surfaceState;
         const twrStr = (ctx.propulsionBudget?.twr != null && Number.isFinite(ctx.propulsionBudget.twr))
-          ? ` · TWR ${ctx.propulsionBudget.twr.toFixed(1)}×`
+          ? ` · TWR ${ctx.propulsionBudget.twr >= 100 ? Math.round(ctx.propulsionBudget.twr) : ctx.propulsionBudget.twr.toFixed(1)}×`
           : '';
         gEl.textContent = `g = ${(ss.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(ss.tempK || 288)} K${twrStr}`;
       }
@@ -1244,7 +1262,7 @@ export function createHudController({
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {
-        const disp = formatOrbitalDisplay(ctx.orbitalTelemetry);
+        const disp = formatOrbitalDisplay(ctx.orbitalTelemetry, ctx.probeState, ctx.hohmannTransfer);
         oEl.textContent = disp.text;
         oEl.title = disp.title;
       }

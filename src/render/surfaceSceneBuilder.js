@@ -105,14 +105,27 @@ export function buildSurfaceSceneOverlays({
 
   if (sState?.drillActive || (sState?.autoLanding && altM < 10.0)) {
     const t = Number(timeS) || 0;
+    const isDrill = Boolean(sState?.drillActive);
+    const ocRgb = Array.isArray(sState?.activeOutcrop?.color) ? sState.activeOutcrop.color : [0.35, 0.92, 1.0];
+    const brightOc = [
+      Math.min(1, ocRgb[0] * 0.45 + 0.55),
+      Math.min(1, ocRgb[1] * 0.45 + 0.55),
+      Math.min(1, ocRgb[2] * 0.45 + 0.55)
+    ];
     for (let k = 0; k < 6; k += 1) {
       const ang = t * 3.8 + (k / 6) * Math.PI * 2;
       const rad = 0.6 + ((t * 2.2 + k * 0.37) % 1.8);
       surfBoxes.push({
-        pos: [pPos[0] + Math.cos(ang) * rad, groundHeightM + 0.25 + (k % 3) * 0.25, pPos[2] + Math.sin(ang) * rad],
-        scale: [0.14, 0.14, 0.14],
-        color: k % 2 === 0 ? [1.0, 0.86, 0.42] : [0.42, 0.92, 1.0],
-        emissive: 0.9
+        pos: [
+          pPos[0] + Math.cos(ang) * rad,
+          groundHeightM + (isDrill ? 0.18 + (k % 3) * 0.18 : 0.10 + (k % 3) * 0.12),
+          pPos[2] + Math.sin(ang) * rad
+        ],
+        scale: [0.055, 0.055, 0.055],
+        color: isDrill
+          ? (k % 2 === 0 ? ocRgb : brightOc)
+          : (k % 2 === 0 ? [0.72, 0.68, 0.60] : [0.56, 0.54, 0.50]),
+        emissive: isDrill ? 0.78 : 0.22
       });
     }
   }

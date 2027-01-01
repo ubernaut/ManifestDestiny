@@ -76,8 +76,17 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
           capturedAtmo = true;
         } else if (carbonBody && landTarget.id === carbonBody.id && !capturedCarbon) {
           await expect(page.locator('#panel-left')).toContainText(/Moissanite|SiC/);
-          await page.getByTestId('surface-touchdown').click();
-          await page.waitForTimeout(1100);
+          await expect(page.locator('#panel-left')).toContainText('Carbonaceous Regolith');
+          const statusNow = (await page.locator('#md-surf-live-status').textContent()) || '';
+          if (!statusNow.includes('LANDED') && !statusNow.includes('DESCENDING')) {
+            await page.getByTestId('surface-touchdown').click();
+          }
+          await page.waitForFunction(
+            () => (document.getElementById('md-surf-live-status')?.textContent || '').includes('LANDED'),
+            { timeout: 12_000 }
+          );
+          await expect(page.locator('#md-surf-live-grav')).toContainText(/g = 0\.\d+ m\/s²/);
+          await page.waitForTimeout(250);
           await page.screenshot({ path: `${shotDir}/15e-carbon-asteroid-surface.png` });
           capturedCarbon = true;
         }

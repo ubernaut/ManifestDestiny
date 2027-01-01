@@ -7,7 +7,32 @@ import {
   evaluatePlanetaryTerrainHeight
 } from '@ulg/src/runtime/astrophysics/planetarySurfaceVehiclesGpu.js';
 import { clamp, hashStringToSeed, mulberry32 } from '../core/deterministicRng.js';
+import { G_SI, M_EARTH_KG } from '../core/universeConstants.js';
 import { applySiteMineralEnrichment } from './planetaryGeologyEngine.js';
+
+export function computeSurfaceGravityMS2(bodySpec = {}, fallbackG = 9.81) {
+  const radiusM = Number(bodySpec?.radiusM) > 0
+    ? Number(bodySpec.radiusM)
+    : (Number(bodySpec?.radiusKm) > 0 ? Number(bodySpec.radiusKm) * 1000 : 0);
+  const massKg = Number(bodySpec?.massKg) > 0
+    ? Number(bodySpec.massKg)
+    : (Number(bodySpec?.massEarth) > 0 ? Number(bodySpec.massEarth) * M_EARTH_KG : 0);
+  if (radiusM > 100 && massKg > 1e10) {
+    return clamp((G_SI * massKg) / (radiusM * radiusM), 0.02, 80.0);
+  }
+  return clamp(Number(fallbackG) || 9.81, 0.02, 80.0);
+}
+
+export function resolveSurfaceBiomeLabel(localSample = null, landingSite = null, geology = null, bodySpec = {}) {
+  const sampleLabel = String(localSample?.shortLabel || '').trim();
+  if (sampleLabel && !/^(silicate\s+)?regolith$/i.test(sampleLabel)) return sampleLabel;
+  const leadId = geology?.minerals?.[0]?.id || '';
+  const cls = String(bodySpec?.planetClass || '').toLowerCase();
+  if (leadId === 'graphite' || leadId === 'moissanite' || /carbon|carbide/.test(cls)) return 'Carbonaceous Regolith';
+  if (leadId === 'kamacite' || /metallic|iron/.test(cls)) return 'Fe-Ni Regolith';
+  if (leadId === 'water-ice' || /icy|cryo|comet/.test(cls)) return 'Cryo-Ice Regolith';
+  return sampleLabel || landingSite?.biome || 'Silicate Regolith';
+}
 
 /**
  * Generates 3 deterministic, terrain-anchored mineral outcrop crystal veins around `[0, 0]`
@@ -134,7 +159,7 @@ export function buildCoreAssayRecord({
     mineralName: activeOutcrop ? activeOutcrop.name : lead.name,
     formula: activeOutcrop ? 'Vein Enrichment 2.5×' : (lead.formula || 'SiO2'),
     workshopMaterials: Object.freeze([...(lead.workshopMaterials || ['Si'])]),
-    biome: localSample?.shortLabel || landingSite?.biome || 'Regolith',
+    biome: resolveSurfaceBiomeLabel(localSample, landingSite, geology, bodySpec),
     outcropLabel: activeOutcrop?.shortLabel || null,
     coordsLabel: `${bodySpec?.name || 'World'} (${px}m, ${pz}m)`,
     tempK: Math.round(Number(tempK) || 288)
@@ -373,6 +398,7 @@ export function createPlanetSurfaceSim(device, {
   });
 
   const env = session.env;
+  const physGravityMS2 = computeSurfaceGravityMS2(bodySpec, env.gravityMS2);
   const atmoFlight = computeSurfaceAtmoFlightFactors(env.rhoAtmKgM3);
   let posX = 0;
   let posZ = 0;
@@ -404,7 +430,7 @@ export function createPlanetSurfaceSim(device, {
     let thrustUp = Number(controls.ascend) || 0;
     const boost = Boolean(controls.boost);
     const speedMax = boost ? 42.0 : 18.0;
-    const g = Math.max(0.05, Number(env.gravityMS2) || 9.81);
+    const g = physGravityMS2;
 
     if (ascentActive) {
       autoLanding = false;
@@ -668,7 +694,8 @@ export function createPlanetSurfaceSim(device, {
       deployedBeacons: [...deployedBeacons],
       landingSite,
       geology,
-      gravityMS2: Number(env.gravityMS2) || 9.81,
+      biomeLabel: resolveSurfaceBiomeLabel(localSample, landingSite, geology, bodySpec),
+      gravityMS2: physGravityMS2,
       pressurePa: Number(env.pressurePa) || 0,
       tempK: Number(env.tempK) || 288,
       bodySpec

@@ -1,29 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSurfaceSceneOverlays } from '../../src/render/surfaceSceneBuilder.js';
-import { formatProbePowerLine, formatProbeTargetLine } from '../../src/ui/hudController.js';
+import {
+  formatOrbitalDisplay,
+  formatProbePowerLine,
+  formatProbeTargetLine
+} from '../../src/ui/hudController.js';
 
-test('formatProbePowerLine switches to Warp Cruise during active transfer without superluminal speed', () => {
+test('formatProbePowerLine switches to compact Warp without superluminal speed', () => {
   const caps = { powerW: 15_070, solarPowerW: 70, nuclearPowerW: 0 };
   const idle = formatProbePowerLine(caps, { velMS: [30_800, 0, 0], autopilotApproach: false, transferPlan: null });
-  assert.equal(idle, 'Power: 15.07 kW (Solar 0.07 kW) · 30.8 km/s');
+  assert.equal(idle, 'Power: 15.1 kW (Solar 0.1) · 30.8 km/s');
+  assert.ok(idle.length <= 40);
 
   const cruising = formatProbePowerLine(caps, {
     velMS: [1.686e9, 0, 0],
     autopilotApproach: true,
     transferPlan: { elapsedS: 0.5, durationS: 3.5 }
   });
-  assert.equal(cruising, 'Power: 15.07 kW (Solar 0.07 kW) · Warp Cruise');
+  assert.equal(cruising, 'Power: 15.1 kW (Solar 0.1) · Warp');
+  assert.ok(cruising.length <= 40);
   assert.ok(!cruising.includes('km/s'));
 });
 
-test('formatProbeTargetLine emits crisp single-line transfer progress and idle Hohmann delta-v', () => {
+test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line transfer telemetry', () => {
   const body = { id: 'b-1', name: 'Belt Ore Cluster 1 (Metallic)' };
-  const transfer = formatProbeTargetLine(body, '0.12 AU', { dvTotalMS: 8000, transferTimeDays: 77 }, {
+  const transferState = {
     autopilotApproach: true,
     transferPlan: { elapsedS: 1.5, durationS: 3.0 }
-  });
-  assert.equal(transfer, 'Transfer 50% → Belt Ore Cluster 1 · 0.12 AU');
+  };
+  const transfer = formatProbeTargetLine(body, '0.12 AU', { dvTotalMS: 8000, transferTimeDays: 77 }, transferState);
+  assert.equal(transfer, '50% → Belt Ore Cluster 1 · 0.12 AU');
+  assert.ok(transfer.length <= 40);
+
+  const orbitDisp = formatOrbitalDisplay({ vCircMS: 0, vEscMS: 0, eccentricity: 2, periapsisAltM: -1, regime: 'Hyperbolic Escape' }, transferState, { dvTotalMS: 8000, transferTimeDays: 77 });
+  assert.equal(orbitDisp.text, 'Hohmann · Δv_H 8.0 km/s (77 d)');
 
   const idle = formatProbeTargetLine({ id: 'p-1', name: 'Mars' }, '0.52 AU', { dvTotalMS: 5593, transferTimeDays: 258.9 }, {
     autopilotApproach: false,
@@ -32,13 +43,14 @@ test('formatProbeTargetLine emits crisp single-line transfer progress and idle H
   assert.equal(idle, 'Target: Mars · 0.52 AU · Δv_H 5.6 km/s (259 d)');
 });
 
-test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, sparks, sky markers, and shadow', () => {
+test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, fine sparks, sky markers, and shadow', () => {
   const res = buildSurfaceSceneOverlays({
     sState: {
       probeWorldPos: [0, 5, 0],
       groundHeightM: 0,
       altitudeAglM: 5,
       drillActive: true,
+      activeOutcrop: { color: [0.35, 0.96, 0.82] },
       outcrops: [{ id: 'oc-1', shortLabel: 'SiC Vein', x: 10, y: 1, z: 0, distM: 10, color: [0.35, 0.96, 0.82] }],
       deployedBeacons: [{ id: 'b-local', name: 'Alpha', worldPos: [4, 0, 3] }],
       customWaypoint: { x: -5, y: 0, z: 5, label: 'WP-1' }
@@ -67,10 +79,21 @@ test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, s
 
   // 3 outcrop + 3 local beacon + 3 remote beacon + 2 waypoint + 6 drill sparks = 17 boxes
   assert.equal(res.surfBoxes.length, 17);
+  const spark = res.surfBoxes[11];
+  assert.deepEqual(spark.scale, [0.055, 0.055, 0.055]);
+  assert.deepEqual(spark.color, [0.35, 0.96, 0.82]);
   assert.equal(res.radarBeacons.length, 2);
   assert.equal(res.radarBeacons[0].remote, false);
   assert.equal(res.radarBeacons[1].remote, true);
   assert.equal(res.surfaceMarkers.filter((m) => m.kind === 'sky').length, 2);
   assert.ok(res.sunCorona && res.sunCorona.posChart[0] === 100);
   assert.ok(res.groundShadow.radiusPx >= 14 && res.groundShadow.radiusPx <= 72);
+
+  // Auto-landing dust motes stay muted instead of neon blocks
+  const dustRes = buildSurfaceSceneOverlays({
+    sState: { probeWorldPos: [0, 4, 0], groundHeightM: 0, altitudeAglM: 4, autoLanding: true, drillActive: false }
+  });
+  assert.equal(dustRes.surfBoxes.length, 6);
+  assert.ok(dustRes.surfBoxes[0].emissive <= 0.25);
+  assert.deepEqual(dustRes.surfBoxes[0].scale, [0.055, 0.055, 0.055]);
 });

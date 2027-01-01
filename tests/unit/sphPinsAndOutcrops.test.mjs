@@ -10,10 +10,12 @@ import {
   buildCoreAssayRecord,
   computeOutcropAutopilotStep,
   computeSurfaceAtmoFlightFactors,
+  computeSurfaceGravityMS2,
   computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
   generateSurfaceOutcrops,
-  raycastTerrainHeight
+  raycastTerrainHeight,
+  resolveSurfaceBiomeLabel
 } from '../../src/sim/planetSurfaceSim.js';
 import { buildSphereMesh } from '../../src/render/unified40OomRenderer.js';
 
@@ -204,4 +206,21 @@ test('computeSurfaceAtmoFlightFactors scales drag, sink speed, and buoyancy from
   assert.ok(venus.horizDragRate > earth.horizDragRate);
   assert.ok(venus.terminalSinkMS < 7);
   assert.ok(venus.buoyancyLiftFrac > 0.15);
+});
+
+test('computeSurfaceGravityMS2 and resolveSurfaceBiomeLabel reflect real micro-G bodies and mineralogy', () => {
+  const gEarth = computeSurfaceGravityMS2({ radiusKm: 6371, massEarth: 1.0 });
+  assert.ok(Math.abs(gEarth - 9.81) < 0.05, `Expected ~9.81 m/s^2 for Earth, got ${gEarth}`);
+
+  const gAst = computeSurfaceGravityMS2({ radiusKm: 57, massKg: 3.0e18 }, 2.2);
+  assert.ok(gAst > 0.05 && gAst < 0.08, `Expected ~0.062 m/s^2 for 57 km asteroid, got ${gAst}`);
+
+  assert.equal(computeSurfaceGravityMS2({}, 2.2), 2.2);
+  assert.equal(computeSurfaceGravityMS2({ radiusM: 1e4, massKg: 1e14 }), 0.02);
+
+  assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Silicate Regolith' }, null, { minerals: [{ id: 'moissanite' }] }, { planetClass: 'carbon-asteroid' }), 'Carbonaceous Regolith');
+  assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Regolith' }, null, { minerals: [{ id: 'kamacite' }] }, { planetClass: 'iron-asteroid' }), 'Fe-Ni Regolith');
+  assert.equal(resolveSurfaceBiomeLabel(null, null, { minerals: [{ id: 'water-ice' }] }, { planetClass: 'icy-moon' }), 'Cryo-Ice Regolith');
+  assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Ocean H₂O' }, null, { minerals: [{ id: 'moissanite' }] }, {}), 'Ocean H₂O');
+  assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Basalt Ridge' }, null, null, {}), 'Basalt Ridge');
 });
