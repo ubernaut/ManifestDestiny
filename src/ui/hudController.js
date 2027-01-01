@@ -5,7 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
-import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, detectOrbitalResonances, formatDurationS } from '../core/orbitalTelemetry.js';
+import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, computeJeansAtmosphericRetention, detectOrbitalResonances, formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 
@@ -31,12 +31,14 @@ export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = nu
         : `${Math.round(hohmannTransfer.transferTimeDays)} d`;
       return {
         text: `Hohmann · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${days})`,
-        title: 'Curved heliocentric transfer with automatic circular capture'
+        title: 'Curved heliocentric transfer with automatic circular capture',
+        color: '#7dd3fc'
       };
     }
     return {
       text: 'Hohmann Cruise · Auto-Capture',
-      title: 'Curved heliocentric transfer with automatic circular capture'
+      title: 'Curved heliocentric transfer with automatic circular capture',
+      color: '#7dd3fc'
     };
   }
   const shortRegime = ot.regime === 'Hyperbolic Escape' ? 'Escape' : 'Bound';
@@ -51,7 +53,10 @@ export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = nu
       title += ` · Shadow ${Math.round(orbitEclipse.eclipseFractionOfOrbit * 100)}% (${formatDurationS(orbitEclipse.eclipseDurationS)}, next in ${formatDurationS(orbitEclipse.timeToNextEclipseS)})`;
     }
   }
-  return { text, title };
+  const color = (probeState?.freeOrbit && ot.eccentricity < 0.05 && ot.regime === 'Bound Orbit')
+    ? '#4ade80'
+    : (ot.regime === 'Hyperbolic Escape' ? '#fbbf24' : '');
+  return { text, title, color };
 }
 
 function formatThermalTitle(probeThermal, solarRadiationAccel) {
@@ -550,9 +555,9 @@ export function createHudController({
   helpClose.addEventListener('click', () => setHelpVisible(false));
   helpHead.append(helpClose);
     const sections = [
-      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then basically freeze in place (or click Freeze/Resume) so you can effortlessly click ANY live star mote (double-click to dive).' },
-      { title: '3D SPH Geology & Planetary Landing', text: 'Inspect any rocky planet, moon, or asteroid for real 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land (or Land on Planet Surface) to descend onto the curved GPU terrain clipmap. Click nearby mineral outcrops for autopilot, deploy beacons synced to PeerCompute, L to touchdown/hover, H to core drill at 2.5× rate, and B for the Field Workshop.' },
-      { title: 'VNProbe Flight & Resource-Gated Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle harvesting/drill, F follow/overview, G back to galaxy, B toggle Workshop. Features curved Hohmann transfers with flip-and-burn alignment, geometric planetary umbra eclipses (with 3D shadow cones & orbit arcs), object-dependent harvesting across 10 body classes, 49 real ULG2 materials (SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), 9 blueprints (including SiC/C Thermal Radiators), Wings3D Smooth/Hollow ops, 3D click-to-select part nudging, 4 Ship Class Refits, and PeerCompute blueprint sharing.' }
+      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel or 2-finger pinch zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then freeze in place (Freeze/Resume toggle). Sort the star roster by Catalog, Mass, [Fe/H], or Multi-star, click ANY live star mote (double-click to dive), or click the emerald HZ: button to frame a system’s Kopparapu Habitable Zone.' },
+      { title: '3D SPH Geology & Planetary Landing', text: 'Inspect planets, moons, and asteroids for HZ/MMR badges, Hill/Roche/tidal-lock/Jeans-escape physics, radiative T_eq/ΔT_GH balance, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land to descend onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
+      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H harvest/drill, F follow/overview, G back to galaxy, B Workshop. Features curved Hohmann flip-and-burn transfers, geometric planetary umbra eclipses (3D shadow cones & indigo orbit arcs), 10-class harvesting, bulk-first Jettison Excess cargo trim, 49 ULG2 materials, 9 blueprints (incl. SiC/C Thermal Radiators), 4 Ship Class Refits, 3D part nudging, mobile Tabbed HUD Drawer (<=900px), and PeerCompute sync diagnostics.' }
     ];
   helpCard.append(helpHead);
   for (const sec of sections) {
@@ -807,6 +812,13 @@ export function createHudController({
         badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
         rightMeta.append(badge);
       }
+      const bMmrs = !b.isStar ? (resonances[b.id] || []) : [];
+      if (bMmrs.length > 0) {
+        const bestB = bMmrs.reduce((acc, m) => (m.detunePct < acc.detunePct ? m : acc), bMmrs[0]);
+        const mmrBadge = el('span', 'mmr-badge', bestB.ratioLabel);
+        mmrBadge.title = `Mean-Motion Resonance ${bestB.ratioLabel} with ${bestB.partnerName} (${bestB.detunePct.toFixed(1)}% detune)`;
+        rightMeta.append(mmrBadge);
+      }
       rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
       top.append(el('span', '', b.name || b.id), rightMeta);
       btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
@@ -856,6 +868,7 @@ export function createHudController({
       const dynLine = formatBodyDynamicsLine(dyn);
       const lockSuffix = dyn?.tidallyLocked ? ' · Locked' : '';
       const energy = !sel.isStar ? computeBodyEnergyBalance(sel, hz, bodies) : null;
+      const jeans = !sel.isStar ? computeJeansAtmosphericRetention(sel) : null;
       const bodyMmrs = !sel.isStar ? (resonances[sel.id] || []) : [];
       const bestMmr = bodyMmrs.length > 0
         ? bodyMmrs.reduce((acc, m) => (m.detunePct < acc.detunePct ? m : acc), bodyMmrs[0])
@@ -869,10 +882,13 @@ export function createHudController({
       }
       const tempEl = el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm${lockSuffix}`);
       tempEl.dataset.testid = 'inspector-temp';
+      const tempTitleParts = [];
       if (energy) {
         const ghSign = energy.greenhouseDeltaK >= 0 ? '+' : '';
-        tempEl.title = `Surface ${Math.round(energy.surfaceTempK)} K · T_eq ${Math.round(energy.tEqK)} K · ΔT_GH ${ghSign}${Math.round(energy.greenhouseDeltaK)} K · Bond Albedo A_B=${energy.bondAlbedo.toFixed(2)}`;
+        tempTitleParts.push(`Surface ${Math.round(energy.surfaceTempK)} K · T_eq ${Math.round(energy.tEqK)} K · ΔT_GH ${ghSign}${Math.round(energy.greenhouseDeltaK)} K · Bond Albedo A_B=${energy.bondAlbedo.toFixed(2)}`);
       }
+      if (jeans) tempTitleParts.push(jeans.summary);
+      if (tempTitleParts.length > 0) tempEl.title = tempTitleParts.join(' · ');
       card.append(
         el('div', 'item-sub', `Class: ${formatBodyClassLabel(sel)}`),
         orbitEl,
@@ -922,6 +938,7 @@ export function createHudController({
           : (inspectionState.status === 'computing' ? 'Running 3D SPH...' : 'Analytic Interior');
         const iCard = el('div', 'ws-card');
         iCard.dataset.testid = 'sph-status-card';
+        if (jeans) iCard.title = jeans.summary;
         iCard.append(
           el('div', 'item-sub', `${sphLabel} · g=${intr.surfaceGravityMS2.toFixed(1)} m/s² · v_esc=${intr.escapeVelKmS.toFixed(1)} km/s`),
           el('div', 'item-sub', `Core ${Math.round(intr.layers.coreFrac * 100)}% · Mantle ${Math.round(intr.layers.mantleFrac * 100)}% · Crust/Ice ${Math.round(intr.layers.crustOceanFrac * 100)}%`),
@@ -1077,8 +1094,9 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel, eclipse, orbitEclipse }) {
-    leftPanel.replaceChildren();
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel, eclipse, orbitEclipse, rebuildLeft = true, rebuildRight = true }) {
+    if (rebuildLeft) {
+      leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
     const selBody = (bodies || []).find((b) => b.id === (probeState?.targetBodyId || selectedBodyId));
@@ -1125,6 +1143,7 @@ export function createHudController({
       const orbitLine = el('div', 'item-sub', disp.text);
       orbitLine.id = 'md-probe-live-orbit';
       orbitLine.title = disp.title;
+      orbitLine.style.color = disp.color || '';
       orbitLine.dataset.testid = 'probe-orbital-telemetry';
       stats.append(orbitLine);
     }
@@ -1221,8 +1240,10 @@ export function createHudController({
     backBtn.dataset.testid = 'probe-back-galaxy';
     backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
     leftPanel.append(backBtn, makeCommsCard(comms));
+    }
 
-    rightPanel.replaceChildren();
+    if (rebuildRight) {
+      rightPanel.replaceChildren();
     rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
     const cargoRatio = formatCargoBayRatioLine(inventorySnap);
     const cargoRatioEl = el('div', 'item-sub', cargoRatio.text);
@@ -1260,6 +1281,7 @@ export function createHudController({
     wsBtn.dataset.testid = 'open-workshop';
     wsBtn.addEventListener('click', () => callbacks.onOpenWorkshop?.());
     rightPanel.append(wsBtn);
+    }
   }
 
   function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, surfaceAtmoProfile = null, rebuildLeft = true, rebuildRight = true }) {
@@ -1620,7 +1642,9 @@ export function createHudController({
           hohmannTransfer: ctx.hohmannTransfer || null,
           solarRadiationAccel: ctx.solarRadiationAccel || null,
           eclipse: ctx.eclipse || null,
-          orbitEclipse: ctx.orbitEclipse || null
+          orbitEclipse: ctx.orbitEclipse || null,
+          rebuildLeft: leftChanged,
+          rebuildRight: rightChanged || leftChanged
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
@@ -1680,6 +1704,7 @@ export function createHudController({
         const disp = formatOrbitalDisplay(ctx.orbitalTelemetry, ctx.probeState, ctx.hohmannTransfer, ctx.orbitEclipse);
         oEl.textContent = disp.text;
         oEl.title = disp.title;
+        oEl.style.color = disp.color || '';
       }
     }
   }

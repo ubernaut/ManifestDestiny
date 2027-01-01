@@ -350,6 +350,18 @@ html, body {
   border-color: rgba(110, 231, 183, 0.45);
 }
 
+.mmr-badge {
+  font-size: 9px;
+  font-family: var(--mono);
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 999px;
+  color: #c4b5fd;
+  background: rgba(109, 40, 217, 0.25);
+  border: 1px solid rgba(167, 139, 250, 0.55);
+}
+
 .hz-focus-btn {
   appearance: none;
   background: rgba(16, 92, 62, 0.16);

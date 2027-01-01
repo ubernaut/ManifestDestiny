@@ -68,6 +68,10 @@ test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line tran
 
   const orbitDisp = formatOrbitalDisplay({ vCircMS: 0, vEscMS: 0, eccentricity: 2, periapsisAltM: -1, regime: 'Hyperbolic Escape' }, transferState, { dvTotalMS: 8000, transferTimeDays: 77 });
   assert.equal(orbitDisp.text, 'Hohmann · Δv_H 8.0 km/s (77 d)');
+  assert.equal(orbitDisp.color, '#7dd3fc');
+  assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 0.001, periapsisAltM: 4e5, orbitalPeriodS: 5500, regime: 'Bound Orbit' }, { freeOrbit: true }).color, '#4ade80');
+  assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 1.2, periapsisAltM: 4e5, orbitalPeriodS: Infinity, regime: 'Hyperbolic Escape' }, { freeOrbit: false }).color, '#fbbf24');
+  assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 0.35, periapsisAltM: 4e5, orbitalPeriodS: 6000, regime: 'Bound Orbit' }, { freeOrbit: false }).color, '');
 
   const idle = formatProbeTargetLine({ id: 'p-1', name: 'Mars' }, '0.52 AU', { dvTotalMS: 5593, transferTimeDays: 258.9 }, {
     autopilotApproach: false,

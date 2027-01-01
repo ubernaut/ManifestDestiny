@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { formatBodyDynamicsLine, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
@@ -587,4 +587,28 @@ test('sortStarCatalog sorts without mutating input across default, mass, metal, 
   assert.deepEqual(sortStarCatalog(input, 'metal').map((x) => x.id), ['c', 'b', 'a']);
   assert.deepEqual(sortStarCatalog(input, 'multi').map((x) => x.id), ['b', 'c', 'a']);
   assert.deepEqual(input.map((x) => x.id), ['a', 'b', 'c'], 'input must not mutate');
+});
+
+test('computeJeansAtmosphericRetention matches Earth, Moon, Titan, Jupiter, and excludes stars', () => {
+  assert.equal(computeJeansAtmosphericRetention({ isStar: true, massKg: 1.989e30, radiusM: 6.96e8 }), null);
+
+  const earth = computeJeansAtmosphericRetention({ isStar: false, massKg: 5.9722e24, radiusM: 6.371e6, tempK: 288 });
+  assert.equal(earth.regimeLabel, 'Secondary N₂/H₂O/CO₂');
+  assert.equal(earth.retainedSpecies.includes('H2'), false);
+  assert.equal(earth.retainedSpecies.includes('N2'), true);
+  assert.equal(earth.retainedSpecies.includes('H2O'), true);
+  assert.equal(earth.retainedSpecies.includes('CO2'), true);
+
+  const moon = computeJeansAtmosphericRetention({ isStar: false, massKg: 7.342e22, radiusM: 1.737e6, tempK: 250 });
+  assert.equal(moon.regimeLabel, 'Airless (Jeans Escape)');
+  assert.equal(moon.retainedSpecies.length, 0);
+
+  const titan = computeJeansAtmosphericRetention({ isStar: false, massKg: 1.345e23, radiusM: 2.575e6, tempK: 94 });
+  assert.equal(titan.retainedSpecies.includes('N2'), true);
+  assert.equal(titan.retainedSpecies.includes('CO2'), true);
+
+  const jup = computeJeansAtmosphericRetention({ isStar: false, massKg: 1.898e27, radiusM: 6.9911e7, tempK: 165 });
+  assert.equal(jup.regimeLabel, 'Primordial H₂/He');
+  assert.equal(jup.retainedSpecies.includes('H2'), true);
+  assert.equal(jup.retainedSpecies.includes('He'), true);
 });

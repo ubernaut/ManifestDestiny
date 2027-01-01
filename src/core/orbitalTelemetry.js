@@ -991,3 +991,54 @@ export function detectOrbitalResonances(bodies = [], { toleranceFrac = 0.035 } =
 
   return result;
 }
+
+const JEANS_SPECIES = Object.freeze([
+  ['H2', 0.002016],
+  ['He', 0.004003],
+  ['CH4', 0.01604],
+  ['H2O', 0.018015],
+  ['N2', 0.028013],
+  ['CO2', 0.04401]
+]);
+
+/**
+ * Evaluates Maxwell-Boltzmann Jeans thermal escape retention across canonical atmospheric
+ * volatiles (`v_esc >= 6 * v_rms` at an estimated exobase temperature `1.6 * T_surf`).
+ */
+export function computeJeansAtmosphericRetention(body) {
+  if (!body || body.isStar) return null;
+  const mBodyKg = Number(body.massKg) || 0;
+  const rBodyM = Math.max(100, Number(body.radiusM) || (Number(body.radiusKm) || 0) * 1000);
+  if (!(mBodyKg > 0) || !(rBodyM > 0)) return null;
+
+  const vEscMS = Math.sqrt((2 * G_SI * mBodyKg) / rBodyM);
+  const tExoK = Math.max(40, Number(body.tempK) || 250) * 1.6;
+  const retainedSpecies = [];
+  for (const [label, molarMassKgMol] of JEANS_SPECIES) {
+    const vRmsMS = Math.sqrt((3 * R_GAS_SI * tExoK) / molarMassKgMol);
+    if (vEscMS >= 6 * vRmsMS) retainedSpecies.push(label);
+  }
+
+  let regimeLabel = 'Airless (Jeans Escape)';
+  if (retainedSpecies.includes('H2')) regimeLabel = 'Primordial H₂/He';
+  else if (retainedSpecies.includes('N2') && retainedSpecies.includes('H2O')) regimeLabel = 'Secondary N₂/H₂O/CO₂';
+  else if (retainedSpecies.includes('CO2') || retainedSpecies.includes('N2')) regimeLabel = 'Heavy N₂/CO₂';
+
+  let summary;
+  if (retainedSpecies.includes('H2')) {
+    summary = `Jeans: ${regimeLabel} (v_esc ${(vEscMS / 1000).toFixed(1)} km/s)`;
+  } else if (retainedSpecies.length > 0) {
+    const lost = JEANS_SPECIES.map(([k]) => k).find((k) => !retainedSpecies.includes(k));
+    summary = `Jeans: Retains ${retainedSpecies.join('/')}${lost ? ` (loses ${lost})` : ''}`;
+  } else {
+    summary = `Jeans: Airless (loses CO2+, v_esc ${(vEscMS / 1000).toFixed(1)} km/s)`;
+  }
+
+  return Object.freeze({
+    vEscMS,
+    tExoK,
+    retainedSpecies: Object.freeze(retainedSpecies),
+    regimeLabel,
+    summary
+  });
+}

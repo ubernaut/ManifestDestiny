@@ -78,8 +78,7 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   expect(eclState.localSolarFluxWM2).toBe(0);
   expect(eclState.capabilities.solarPowerW).toBe(0);
   await expect(page.getByTestId('probe-thermal-readout')).toContainText('(Umbra)');
-  const thermalColor = await page.getByTestId('probe-thermal-readout').evaluate((el) => getComputedStyle(el).color);
-  expect(thermalColor).toBe('rgb(147, 197, 253)');
+  await expect(page.getByTestId('probe-thermal-readout')).toHaveCSS('color', 'rgb(147, 197, 253)');
   await page.waitForTimeout(250);
   await page.screenshot({ path: 'test-results/screenshots/08d-planetary-umbra-eclipse.png' });
 

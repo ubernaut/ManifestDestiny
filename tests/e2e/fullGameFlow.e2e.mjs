@@ -143,6 +143,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const tempTitle = await page.getByTestId('inspector-temp').getAttribute('title');
   expect(tempTitle || '').toContain('T_eq ');
   expect(tempTitle || '').toContain('A_B=');
+  expect(tempTitle || '').toContain('Jeans:');
   await page.getByTestId('sys-speed-16').click();
   await page.screenshot({ path: `${shotDir}/04-system-preview-true-scale.png` });
 
