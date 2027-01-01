@@ -56,6 +56,7 @@ import {
   buildThrusterPlumeOverlay
 } from './render/probeEffects.js';
 import { buildSurfaceSceneOverlays } from './render/surfaceSceneBuilder.js';
+import { buildSystemBodyScenePrimitives } from './render/systemSceneBuilder.js';
 import {
   mat4LookAt,
   mat4Mul,
@@ -2108,174 +2109,49 @@ async function boot() {
         aux1: systemSim.getMassiveCount()
       });
 
-      const projectedById = new Map();
-      const starCenterChart = [
-        (starPosM[0] - cam.focusWorldM[0]) / cam.chartScaleM,
-        (starPosM[1] - cam.focusWorldM[1]) / cam.chartScaleM,
-        (starPosM[2] - cam.focusWorldM[2]) / cam.chartScaleM
-      ];
-
-      const bodyRecords = [];
-      for (let i = 0; i < bodies.length; i += 1) {
-        const b = bodies[i];
-        const bPosM = bodyPositionM(b);
-        const proj = projectTrueScaleBodyToChart(
-          bPosM,
-          b.radiusM,
-          cam.focusWorldM,
-          cam.eyeChart,
-          cam.chartScaleM,
-          { starPosM, shellStart: 120.0 }
-        );
-        const distFromEye = Math.hypot(
-          proj.posChart[0] - cam.eyeChart[0],
-          proj.posChart[1] - cam.eyeChart[1],
-          proj.posChart[2] - cam.eyeChart[2]
-        );
-        const projectedRadiusPx = estimateProjectedRadiusPx(proj.radiusChart, distFromEye, window.innerHeight, cam.fovYRad);
-        bodyRecords.push({
-          b,
-          i,
-          bPosM,
-          proj,
-          projectedRadiusPx,
-          isStar: Boolean(b.isStar),
-          extentRatio: b.ringed ? 2.6 : ((b.isMinorBody || b.isCluster) ? 1.38 : 1.15)
-        });
+      const inspNow = planetInspector.getState();
+      const sphereBaseIdx = spheres.length;
+      const sysScene = buildSystemBodyScenePrimitives({
+        bodies,
+        cam,
+        viewportHeight: window.innerHeight,
+        starPosM,
+        auToChart,
+        cool,
+        selId,
+        phase,
+        planetFocusMode,
+        activeSphMap,
+        inspectionState: inspNow,
+        sphXrayMode,
+        selectedLandingSiteId,
+        starVisualColorFn: starVisualColor,
+        formatBodyOrbitLabelFn: formatBodyOrbitLabel
+      });
+      const projectedById = sysScene.projectedById;
+      for (const pb of sysScene.projectedBodies) lastProjectedBodies.push(pb);
+      for (let i = 0; i < sysScene.orbitLineVerts.length; i += 1) lineList.push(sysScene.orbitLineVerts[i]);
+      for (const sp of sysScene.spheres) spheres.push(sp);
+      for (const rg of sysScene.rings) rings.push(rg);
+      for (const pin of sysScene.surfacePins) surfacePins.push(pin);
+      if (sysScene.sphBodyInstanceIdx >= 0) {
+        sphBodyInstanceIdx = sphereBaseIdx + sysScene.sphBodyInstanceIdx;
       }
-
-      // Guarantee strictly ordered, non-overlapping distant shells (fixes moon/gas-giant clipping at 4 m scale!)
-      assignNonOverlappingDistantShells(bodyRecords, cam.eyeChart, { shellStart: 120.0, maxShellDist: 780.0 });
-
-      for (let idx = 0; idx < bodyRecords.length; idx += 1) {
-        const { b, i, bPosM, proj, projectedRadiusPx } = bodyRecords[idx];
-        const entry = {
-          id: b.id,
-          name: b.name || b.id,
-          label: `${b.name || b.id} · ${formatBodyOrbitLabel(b)}`,
-          isStar: Boolean(b.isStar),
-          isMinorBody: Boolean(b.isMinorBody),
-          color: b.isStar ? starVisualColor(b.effectiveTempK) : (b.color0 || [0.76, 0.72, 0.68]),
-          posChart: proj.posChart,
-          radiusChart: proj.radiusChart,
-          projectedRadiusPx
-        };
-        lastProjectedBodies.push(entry);
-        projectedById.set(b.id, proj);
-
-        // True-scale orbital ellipse ring around host star when visible in chart
-        if (!b.isStar && !b.isMinorBody && b.aAu > 0) {
-          const orbitR = b.aAu * auToChart;
-          if (orbitR > 0.15 && orbitR < 260.0) {
-            const isSel = b.id === selId;
-            lineList.push(...buildTrueScaleOrbitRingVerts(
-              orbitR,
-              isSel ? [0.38, 0.90, 1.0, 0.62] : [0.32, 0.48, 0.78, 0.28],
-              128,
-              starCenterChart
-            ));
-          }
+      if (sysScene.sphXrayBodyRecord) {
+        if (inspNow.replaying) {
+          planetInspector.stepGenesisReplay({ onFinished: () => hudRef?.update(buildHudContext(true)) });
         }
-
-        const hasOcean = String(b.planetClass || '').includes('earth') || String(b.planetClass || '').includes('ocean') || Boolean(activeSphMap && activeSphMap.bodyId === b.id && activeSphMap.hasOcean);
-        const isSphBody = Boolean(activeSphMap && activeSphMap.bodyId === b.id);
-        const inspNow = planetInspector.getState();
-        // Live 3D 5-species SPH planetary genesis X-ray parcel cloud!
-        if (sphXrayMode && phase === GAME_PHASES.SYSTEM_PREVIEW && inspNow.bodyId === b.id) {
-          if (inspNow.replaying) {
-            planetInspector.stepGenesisReplay({ onFinished: () => hudRef?.update(buildHudContext(true)) });
-          }
-          const parcels = planetInspector.getActiveSphParcels();
-          if (parcels && parcels.buffer && parcels.count > 0) {
-            particleClouds.push({
-              buffer: parcels.buffer,
-              count: parcels.count,
-              mode: 5,
-              worldScale: proj.radiusChart * 1.06,
-              pointSize: clamp(proj.radiusChart * 0.048, 0.03, 0.24),
-              alphaGain: 0.92,
-              offsetHi: proj.posChart
-            });
-          }
-        }
-        // Only send sphere to GPU if physically resolvable (angular size > ~0.3 px) so tiny sub-pixel bodies
-        // render cleanly via crisp optical glints on the reticle overlay without raster aliasing!
-        if ((projectedRadiusPx >= 0.35 || b.isStar) && !(sphXrayMode && phase === GAME_PHASES.SYSTEM_PREVIEW && inspNow.bodyId === b.id)) {
-          if (isSphBody) {
-            sphBodyInstanceIdx = spheres.length;
-          }
-          const secLight = b.isStar
-            ? { lightDir2: [0, 0, 0], intensity: 0, color: [0, 0, 0] }
-            : computeSecondaryStarLight(bPosM, starBodies, starVisualColor);
-          spheres.push({
-            pos: proj.posChart,
-            radius: Math.max(0.002, proj.radiusChart),
-            color0: b.color0 || [0.7, 0.65, 0.6],
-            color1: b.color1 || [0.25, 0.24, 0.28],
-            kind: b.isStar ? 0 : ((b.isMinorBody || b.isCluster) ? 3 : ((String(b.planetClass || '').includes('gas') || String(b.planetClass || '').includes('giant')) ? 2 : 1)),
-            atm: b.atm ?? 0.22,
-            cooling: b.isStar ? 1.0 : cool,
-            emissive: b.isStar ? 1.4 : 0,
-            hasOcean,
-            isCryo: isCryoWorldEffective(isSphBody ? activeSphMap : {}, b),
-            lightDir: proj.lightDir,
-            lightDir2: secLight.lightDir2,
-            light2Intensity: secLight.intensity,
-            light2Color: secLight.color,
-            seed: (i + 1) * 3.17
+        const parcels = planetInspector.getActiveSphParcels();
+        if (parcels && parcels.buffer && parcels.count > 0) {
+          particleClouds.push({
+            buffer: parcels.buffer,
+            count: parcels.count,
+            mode: 5,
+            worldScale: sysScene.sphXrayBodyRecord.radiusChart * 1.06,
+            pointSize: clamp(sysScene.sphXrayBodyRecord.radiusChart * 0.048, 0.03, 0.24),
+            alphaGain: 0.92,
+            offsetHi: sysScene.sphXrayBodyRecord.posChart
           });
-        }
-        if (b.ringed && projectedRadiusPx >= 0.3) {
-          const outerM = Math.max(b.radiusM * 2.2, (Number(b.ringOuterKm) || 0) * 1000 || b.radiusM * 2.45);
-          const outerChart = (outerM / cam.chartScaleM) * proj.shellScale;
-          rings.push({
-            pos: proj.posChart,
-            outerRadius: outerChart,
-            innerRatio: 0.56,
-            color: b.ringColor || [0.80, 0.72, 0.58],
-            lightDir: proj.lightDir,
-            planetRadiusRatio: proj.radiusChart / Math.max(1e-6, outerChart)
-          });
-        }
-        // Orbital globe front-hemisphere Volcano & Landing-Site Pins when focused!
-        if (phase === GAME_PHASES.SYSTEM_PREVIEW && planetFocusMode && b.id === selId && projectedRadiusPx > 32) {
-          const geoNow = planetInspector.getState().geology;
-          if (geoNow && planetInspector.getState().bodyId === b.id) {
-            const tx = cam.eyeChart[0] - proj.posChart[0];
-            const ty = cam.eyeChart[1] - proj.posChart[1];
-            const tz = cam.eyeChart[2] - proj.posChart[2];
-            const tLen = Math.hypot(tx, ty, tz) || 1;
-            const toEye = [tx / tLen, ty / tLen, tz / tLen];
-            for (const v of (geoNow.volcanoes || []).slice(0, 4)) {
-              const n = latLonDegToUnitNormal(v.latDeg, v.lonDeg);
-              if (n[0] * toEye[0] + n[1] * toEye[1] + n[2] * toEye[2] > 0.12) {
-                surfacePins.push({
-                  kind: 'volcano',
-                  label: v.name,
-                  posChart: [
-                    proj.posChart[0] + n[0] * proj.radiusChart * 1.02,
-                    proj.posChart[1] + n[1] * proj.radiusChart * 1.02,
-                    proj.posChart[2] + n[2] * proj.radiusChart * 1.02
-                  ]
-                });
-              }
-            }
-            const siteNow = (geoNow.landingSites || []).find((s) => s.id === selectedLandingSiteId) || geoNow.landingSites?.[0];
-            if (siteNow) {
-              const n = latLonDegToUnitNormal(siteNow.latDeg, siteNow.lonDeg);
-              if (n[0] * toEye[0] + n[1] * toEye[1] + n[2] * toEye[2] > 0.08) {
-                surfacePins.push({
-                  kind: 'landing',
-                  label: siteNow.name,
-                  posChart: [
-                    proj.posChart[0] + n[0] * proj.radiusChart * 1.025,
-                    proj.posChart[1] + n[1] * proj.radiusChart * 1.025,
-                    proj.posChart[2] + n[2] * proj.radiusChart * 1.025
-                  ]
-                });
-              }
-            }
-          }
         }
       }
 
@@ -2369,7 +2245,7 @@ async function boot() {
               );
             }
           }
-          if (!targetBody.isStar) {
+          if (!targetBody.isStar || probeState.freeOrbit) {
             const kep = buildKeplerianOrbitPointsM(probeState, targetBody, { segments: 72 });
             if (kep && (probeState.freeOrbit || (kep.eccentricity < 0.92 && (kep.semiLatusRectumM / (1 + kep.eccentricity)) > (Number(targetBody.radiusM) || 0) * 1.02))) {
               const alpha = probeState.freeOrbit ? 0.85 : 0.68;

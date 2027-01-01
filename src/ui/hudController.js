@@ -801,8 +801,8 @@ export function createHudController({
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
     targetList.style.maxHeight = (fleetSummary?.count || 0) > 0 ? '82px' : '106px';
-    for (const b of bodies) {
-      if (b.isStar) continue;
+    const navBodies = [...bodies.filter((b) => !b.isStar), ...bodies.filter((b) => b.isStar)];
+    for (const b of navBodies) {
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
       btn.dataset.testid = `nav-${b.id}`;
       const top = el('div', 'item-top');
@@ -854,7 +854,10 @@ export function createHudController({
     }
 
     const tgtSolid = Boolean(selBody && !selBody.isStar && (Number(selBody.radiusM) || 0) < 1.6e7);
-    const landBtn = el('button', 'btn warn', tgtSolid ? 'Land on Planet Surface' : 'No Solid Crust (Gas Giant)');
+    const landLabel = selBody?.isStar
+      ? 'Stellar Photosphere (No Landing)'
+      : (tgtSolid ? 'Land on Planet Surface' : 'No Solid Crust (Gas Giant)');
+    const landBtn = el('button', 'btn warn', landLabel);
     landBtn.dataset.testid = 'land-on-planet';
     landBtn.disabled = !tgtSolid;
     landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(selBody?.id));

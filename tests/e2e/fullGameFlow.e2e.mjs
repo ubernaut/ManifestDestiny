@@ -573,6 +573,39 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     }
   }
 
+  // 11c. Host Star Corona Scoop — transfer to 2.4 R_star, verify intense flux, zero landing, and H/He solar plasma harvest
+  const starId = await page.evaluate(() => {
+    const st = window.__manifestDestiny.getState();
+    const s = (st.bodiesSummary || []).find((b) => b.isStar);
+    return s ? s.id : null;
+  });
+  if (starId) {
+    const miningNow = await page.evaluate(() => window.__manifestDestiny.getState().probe.miningActive);
+    if (miningNow) {
+      await page.getByTestId('probe-mine').click();
+      await page.waitForTimeout(80);
+    }
+    await page.getByTestId(`nav-${starId}`).click();
+    await page.waitForTimeout(100);
+    await expect(page.getByTestId('probe-harvest-mode')).toContainText('Corona Scoop');
+    await expect(page.getByTestId('land-on-planet')).toBeDisabled();
+    await expect(page.getByTestId('land-on-planet')).toContainText('Stellar Photosphere');
+    await page.getByTestId('probe-approach').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().probe.autopilotApproach === false, { timeout: 15_000 });
+    const stStar = await page.evaluate(() => window.__manifestDestiny.getState());
+    expect(stStar.localSolarFluxWM2).toBeGreaterThan(50_000);
+    expect(stStar.probe.freeOrbit).toBe(true);
+    const invBeforeStar = stStar.inventory;
+    await page.getByTestId('probe-mine').click();
+    await page.waitForTimeout(900);
+    const invAfterStar = await page.evaluate(() => window.__manifestDestiny.getState().inventory);
+    expect(invAfterStar.elementsKg.H || 0).toBeGreaterThan(invBeforeStar.elementsKg.H || 0);
+    expect(invAfterStar.elementsKg.He || 0).toBeGreaterThan(invBeforeStar.elementsKg.He || 0);
+    expect(invAfterStar.elementsKg.Fe || 0).toBe(invBeforeStar.elementsKg.Fe || 0);
+    expect(invAfterStar.isotopesKg['He-3'] || 0).toBeGreaterThanOrEqual(invBeforeStar.isotopesKg['He-3'] || 0);
+    await page.screenshot({ path: `${shotDir}/08c-star-corona-scoop.png` });
+  }
+
   // 12. Verify Persistent Local Save / Resume across full page.reload()
   const savedParts = finalState.workshopParts;
   const saveRes = await page.evaluate(() => window.__manifestDestiny.saveNow());
