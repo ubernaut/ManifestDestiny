@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeSecondaryStarLight } from '../../src/core/multiStarLighting.js';
-import { mat4LookAt, mat4Mul, mat4Perspective, pickWorkshopPartRay, rayFromCameraScreen } from '../../src/render/picking.js';
+import { computeCanvasRayFromClientPoint, mat4LookAt, mat4Mul, mat4Perspective, pickWorkshopPartRay, rayFromCameraScreen } from '../../src/render/picking.js';
 import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 import { AU_M } from '../../src/core/universeConstants.js';
@@ -57,4 +57,29 @@ test('workshopCoreBridge position nudge updates part pos with zero resource cost
   assert.equal(res.ok, true);
   assert.equal(inv.totalMassKg(), beforeMass);
   assert.ok(Math.abs(bridge.getAssembly().parts[0].pos[1] - nextPos[1]) < 1e-6);
+});
+
+test('computeCanvasRayFromClientPoint maps DPR-scaled offset client clicks accurately to NDC and ray direction', () => {
+  const rect = { left: 100, top: 40, width: 640, height: 360 };
+  const center = computeCanvasRayFromClientPoint(420, 220, rect, 1280, 720, {
+    eye: [0, 0, 10],
+    target: [0, 0, 0],
+    up: [0, 1, 0],
+    fovYRad: 0.84
+  });
+  assert.equal(center.dpr, 2);
+  assert.equal(center.sx, 640);
+  assert.equal(center.sy, 360);
+  assert.ok(Math.abs(center.ndcX) < 1e-9);
+  assert.ok(Math.abs(center.ndcY) < 1e-9);
+  assert.ok(Math.abs(center.ray.dir[0]) < 1e-9);
+  assert.ok(Math.abs(center.ray.dir[1]) < 1e-9);
+  assert.ok(Math.abs(center.ray.dir[2] + 1) < 1e-9);
+
+  const corner = computeCanvasRayFromClientPoint(100, 40, rect, 1280, 720, {
+    eye: [0, 0, 10],
+    target: [0, 0, 0]
+  });
+  assert.ok(Math.abs(corner.ndcX + 1) < 1e-9);
+  assert.ok(Math.abs(corner.ndcY - 1) < 1e-9);
 });

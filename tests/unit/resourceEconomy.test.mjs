@@ -215,6 +215,9 @@ test('formatMassKg renders trace masses in milligrams without losing 0 g or larg
   assert.equal(formatMassKg(0.000076), '76 mg');
   assert.equal(formatMassKg(0.0000001), '1 mg');
   assert.equal(formatMassKg(0), '0 g');
+  assert.equal(formatMassKg(-5), '0 g');
+  assert.equal(formatMassKg(Number.NaN), '0 g');
+  assert.equal(formatMassKg(Infinity), '0 g');
   assert.equal(formatMassKg(0.05), '50 g');
   assert.equal(formatMassKg(12.34), '12.3 kg');
   assert.equal(formatMassKg(2500), '2.50 t');
@@ -343,6 +346,26 @@ test('trimExcessCargo sheds bulk elements via water-filling while preserving rar
 
   const noop = inv.trimExcessCargo(1.0);
   assert.equal(noop.jettisonedKg, 0);
+});
+
+test('trimExcessCargo handles NaN targetFraction safely and scales isotopes proportionally when parent element is jettisoned', () => {
+  const inv = createElementalInventory(
+    { H: 100_000, Fe: 20_000 },
+    { initialIsotopesKg: { 'H-2': 16, 'U-235': 2 }, maxCapacityKg: 80_000 }
+  );
+  const res = inv.trimExcessCargo(Number.NaN);
+  assert.ok(Math.abs(res.jettisonedKg - 40_000) < 1e-3);
+  const snap = inv.snapshot();
+  assert.ok(Math.abs(snap.elementsKg.H - 60_000) < 1e-3);
+  assert.equal(snap.elementsKg.Fe, 20_000);
+  assert.ok(Math.abs(snap.isotopesKg['H-2'] - 9.6) < 1e-6);
+  assert.equal(snap.isotopesKg['U-235'], 2);
+
+  inv.trimExcessCargo(0);
+  const cleared = inv.snapshot();
+  assert.equal(cleared.totalMassKg, 0);
+  assert.equal(cleared.isotopesKg['H-2'], undefined);
+  assert.equal(cleared.isotopesKg['U-235'], 2);
 });
 
 test('all 10 body classes produce concise single-line harvestActionLabel (<= 14 chars)', () => {

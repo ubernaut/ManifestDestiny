@@ -74,6 +74,7 @@ export function createNebularGenesisSim(device, starSystem, {
   let stepInFlight = false;
   let complete = false;
   let completing = false;
+  let completePromise = null;
   let disposed = false;
   let synthesized = null;
   let frameCount = 0;
@@ -192,19 +193,27 @@ export function createNebularGenesisSim(device, starSystem, {
 
   async function completeNow() {
     if (disposed || complete) return getState();
+    if (completePromise) return completePromise;
     completing = true;
-    try {
-      await session.coalesceSystemBurst({ substeps: 160, chunkSize: 80, gravityCadence: 6, dt: 0.024 });
-      elapsedS = durationS;
-      finalizeSystem();
-    } catch (err) {
-      console.warn('[nebularGenesisSim] burst fallback:', err?.message || err);
-      elapsedS = durationS;
-      finalizeSystem();
-    } finally {
-      completing = false;
-    }
-    return getState();
+    disposeMhd();
+    completePromise = (async () => {
+      try {
+        await session.coalesceSystemBurst({ substeps: 160, chunkSize: 80, gravityCadence: 6, dt: 0.024 });
+        if (disposed) return getState();
+        elapsedS = durationS;
+        finalizeSystem();
+      } catch (err) {
+        if (disposed) return getState();
+        console.warn('[nebularGenesisSim] burst fallback:', err?.message || err);
+        elapsedS = durationS;
+        finalizeSystem();
+      } finally {
+        completing = false;
+        completePromise = null;
+      }
+      return getState();
+    })();
+    return completePromise;
   }
 
   function setTimeScale(mult) {

@@ -1916,10 +1916,15 @@ export function createUnified40OomRenderer(device, canvas) {
       try { depthTex.destroy(); } catch { /* ignore */ }
       depthTex = null;
     }
+    depthW = 0;
+    depthH = 0;
     if (workshopOverlayTex) {
       try { workshopOverlayTex.destroy(); } catch { /* ignore */ }
       workshopOverlayTex = null;
     }
+    workshopOverlayBg = null;
+    workshopOverlayW = 0;
+    workshopOverlayH = 0;
     for (const b of [frameBuf, cloudUniformBuf, overlayUniformBuf, surfSkyUniformBuf, surfFrameUniformBuf, dummyParticleBuf, dummySphGeoBuf, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
       try { b.destroy(); } catch { /* ignore */ }
     }

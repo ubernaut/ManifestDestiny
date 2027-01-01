@@ -213,6 +213,7 @@ export function createPlanetInspectionManager(device) {
       onReady?.(getState());
       return getState();
     } catch (err) {
+      if (disposed || seq !== requestSeq) return null;
       console.warn('[planetInspectionSim] SPH geology unavailable:', err?.message || err);
       clearSession();
       activeGeology = analyzeSphGeologySnapshot({ bodySpec, nebulaEnv });

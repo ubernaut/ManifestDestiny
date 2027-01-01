@@ -95,6 +95,31 @@ export function rayFromCameraScreen(eye, target, up, fovYRad, aspect, ndcX, ndcY
 }
 
 /**
+ * Converts DOM client coordinates into DPR-scaled canvas pixel coordinates,
+ * WebGPU NDC coordinates, aspect ratio, and a world-space camera pick ray.
+ */
+export function computeCanvasRayFromClientPoint(clientX, clientY, rect, canvasW, canvasH, {
+  eye,
+  target,
+  up = [0, 1, 0],
+  fovYRad = 0.84
+} = {}) {
+  const w = Math.max(1, Number(canvasW) || 1);
+  const h = Math.max(1, Number(canvasH) || 1);
+  const rectW = Math.max(1, Number(rect?.width) || w);
+  const rectLeft = Number(rect?.left) || 0;
+  const rectTop = Number(rect?.top) || 0;
+  const dpr = w / rectW;
+  const sx = ((Number(clientX) || 0) - rectLeft) * dpr;
+  const sy = ((Number(clientY) || 0) - rectTop) * dpr;
+  const ndcX = (sx / w) * 2 - 1;
+  const ndcY = 1 - (sy / h) * 2;
+  const aspect = w / h;
+  const ray = rayFromCameraScreen(eye, target, up, fovYRad, aspect, ndcX, ndcY);
+  return { sx, sy, dpr, ndcX, ndcY, aspect, ray };
+}
+
+/**
  * Picks the nearest candidate sphere intersected by `ray` (or closest screen-projected
  * center within `screenPickRadiusPx` when small stars/asteroids are clicked).
  */

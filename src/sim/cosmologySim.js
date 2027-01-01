@@ -49,6 +49,7 @@ export function createCosmologySim(device, {
   let reached16Gyr = false;
   let halosLoading = false;
   let halosReady = false;
+  let halosPromise = null;
   let stepInFlight = false;
   let disposed = false;
   let gpuStepsDone = 0;
@@ -146,6 +147,20 @@ export function createCosmologySim(device, {
     return galaxies;
   }
 
+  function ensureGalaxiesLoaded() {
+    if (halosReady) return Promise.resolve(galaxies);
+    if (halosPromise) return halosPromise;
+    halosLoading = true;
+    halosPromise = buildGalaxiesFromHalos()
+      .catch(() => galaxies)
+      .finally(() => {
+        halosLoading = false;
+        if (!disposed) halosReady = true;
+        halosPromise = null;
+      });
+    return halosPromise;
+  }
+
   function advanceGpuAsync(daOverride) {
     if (disposed || stepInFlight) return;
     stepInFlight = true;
@@ -215,24 +230,10 @@ export function createCosmologySim(device, {
         aDisplay = SCALE_FACTOR_AT_16_GYR;
         ageGyr = TARGET_UNIVERSE_AGE_GYR;
         lastEpoch = COSMIC_STATE_AT_16_GYR;
-        if (!halosLoading && !halosReady) {
-          halosLoading = true;
-          buildGalaxiesFromHalos()
-            .then(() => {
-              if (!disposed) {
-                halosReady = true;
-                reached16Gyr = true;
-              }
-            })
-            .catch(() => {
-              if (!disposed) {
-                halosReady = true;
-                reached16Gyr = true;
-              }
-            })
-            .finally(() => {
-              halosLoading = false;
-            });
+        if (!halosReady && !halosPromise) {
+          ensureGalaxiesLoaded().then(() => {
+            if (!disposed) reached16Gyr = true;
+          });
         }
       }
     } else if (gpuStepsDone < 18 && !stepInFlight) {
@@ -261,15 +262,9 @@ export function createCosmologySim(device, {
         }
       }
     }
-    if (!halosReady) {
-      halosLoading = true;
-      try {
-        await buildGalaxiesFromHalos();
-        halosReady = true;
-      } finally {
-        halosLoading = false;
-      }
-    }
+    if (disposed) return getState();
+    await ensureGalaxiesLoaded();
+    if (disposed) return getState();
     reached16Gyr = true;
     return getState();
   }

@@ -372,7 +372,8 @@ export function createElementalInventory(initialElementsKg = {}, {
    * bulk-first water-filling so rare trace elements and isotopes are preserved.
    */
   function trimExcessCargo(targetFraction = 1.0) {
-    const frac = Math.max(0, Math.min(1, Number(targetFraction) ?? 1.0));
+    const rawFrac = Number(targetFraction);
+    const frac = Number.isFinite(rawFrac) ? clamp(rawFrac, 0, 1) : 1.0;
     const targetMass = capacityKg * frac;
     const startMass = totalMassKg();
     let excessKg = startMass - targetMass;
@@ -413,9 +414,23 @@ export function createElementalInventory(initialElementsKg = {}, {
       excessKg -= maxShed;
       idx = endIdx;
     }
+    const prevElements = { ...elements };
     for (const [sym, kg] of sorted) {
       if (kg <= MASS_EPS_KG) delete elements[sym];
       else elements[sym] = kg;
+    }
+    for (const [isoKey, isoKg] of Object.entries(isotopes)) {
+      const parentSym = isoKey.split('-')[0];
+      if (!((jettisonedElementsKg[parentSym] || 0) > MASS_EPS_KG)) continue;
+      const origParent = prevElements[parentSym] || 0;
+      const nextParent = elements[parentSym] || 0;
+      if (origParent <= MASS_EPS_KG || nextParent <= MASS_EPS_KG) {
+        delete isotopes[isoKey];
+      } else {
+        const scaled = Math.min(nextParent, isoKg * (nextParent / origParent));
+        if (scaled <= MASS_EPS_KG) delete isotopes[isoKey];
+        else isotopes[isoKey] = scaled;
+      }
     }
     emit();
     const remainingMassKg = totalMassKg();
@@ -768,7 +783,8 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
 }
 
 export function formatMassKg(kg) {
-  const m = Number(kg) || 0;
+  const m = Number(kg);
+  if (!Number.isFinite(m) || m <= 0) return '0 g';
   if (m >= 1e9) return `${(m / 1e9).toFixed(2)} Mt`;
   if (m >= 1e6) return `${(m / 1e6).toFixed(2)} kt`;
   if (m >= 1e3) return `${(m / 1e3).toFixed(2)} t`;

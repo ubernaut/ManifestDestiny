@@ -69,10 +69,10 @@ import { buildSystemBodyScenePrimitives } from './render/systemSceneBuilder.js';
 import { buildCosmicAndGalaxySceneOverlays } from './render/cosmicSceneBuilder.js';
 import { buildNebularSceneOverlays } from './render/nebularSceneBuilder.js';
 import {
+  computeCanvasRayFromClientPoint,
   pickNearestCandidate,
   pickWorkshopPartRay,
-  projectWorldToNdc,
-  rayFromCameraScreen
+  projectWorldToNdc
 } from './render/picking.js';
 import {
   computeSpaceFlightInput,
@@ -1550,13 +1550,8 @@ async function boot() {
   async function handleCanvasClick(clientX, clientY) {
     if (!lastRenderFrame) return;
     const phase = sm.getState().phase;
+    const rect = canvas.getBoundingClientRect();
     if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = canvas.width / Math.max(1, rect.width);
-      const sx = (clientX - rect.left) * dpr;
-      const sy = (clientY - rect.top) * dpr;
-      const ndcX = (sx / canvas.width) * 2 - 1;
-      const ndcY = 1 - (sy / canvas.height) * 2;
       const camNow = continuousCam.getSnapshot();
       const aspect = canvas.width / Math.max(1, canvas.height);
       const { eye, target, vp } = computeWorkshopCameraMatrices(
@@ -1564,7 +1559,14 @@ async function boot() {
         aspect,
         computeWorkshopCameraTarget(window.innerWidth, true)
       );
-      const ray = rayFromCameraScreen(eye, target, [0, 1, 0], camNow.fovYRad, aspect, ndcX, ndcY);
+      const { sx, sy, dpr, ray } = computeCanvasRayFromClientPoint(
+        clientX,
+        clientY,
+        rect,
+        canvas.width,
+        canvas.height,
+        { eye, target, fovYRad: camNow.fovYRad }
+      );
       const hit = pickWorkshopPartRay(workshopBridge.getAssembly().parts, ray, vp, canvas.width, canvas.height, sx, sy, {
         screenPickRadiusPx: 28 * dpr
       });
@@ -1575,14 +1577,14 @@ async function boot() {
       return;
     }
     if (phase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = canvas.width / Math.max(1, rect.width);
-      const sx = (clientX - rect.left) * dpr;
-      const sy = (clientY - rect.top) * dpr;
-      const ndcX = (sx / canvas.width) * 2 - 1;
-      const ndcY = 1 - (sy / canvas.height) * 2;
-      const aspect = canvas.width / Math.max(1, canvas.height);
-      const ray = rayFromCameraScreen(lastRenderFrame.eye, lastRenderFrame.target, [0, 1, 0], WORKSHOP_OVERLAY_FOV_Y_RAD, aspect, ndcX, ndcY);
+      const { sx, sy, dpr, ray } = computeCanvasRayFromClientPoint(
+        clientX,
+        clientY,
+        rect,
+        canvas.width,
+        canvas.height,
+        { eye: lastRenderFrame.eye, target: lastRenderFrame.target, fovYRad: WORKSHOP_OVERLAY_FOV_Y_RAD }
+      );
       const sNow = surfaceSim.getSurfaceRenderState();
       const ocCands = (sNow.outcrops || []).map((oc) => ({ id: oc.id, pos: [oc.x, oc.y + 1.0, oc.z], radius: 1.6 }));
       const ocHit = pickNearestCandidate(ocCands, ray, lastRenderFrame.vp, canvas.width, canvas.height, sx, sy, { screenPickRadiusPx: 30 * dpr });
@@ -1610,20 +1612,13 @@ async function boot() {
       const camNow = continuousCam.getSnapshot();
       // At Cosmic Web scale (>= 10^22 m), click golden/emerald galaxy halos directly!
       if (camNow.log10SpanM >= 22.0 && lastProjectedHalos.length > 0) {
-        const rect = canvas.getBoundingClientRect();
-        const dpr = canvas.width / Math.max(1, rect.width);
-        const sx = (clientX - rect.left) * dpr;
-        const sy = (clientY - rect.top) * dpr;
-        const ndcX = (sx / canvas.width) * 2 - 1;
-        const ndcY = 1 - (sy / canvas.height) * 2;
-        const ray = rayFromCameraScreen(
-          lastRenderFrame.eye,
-          lastRenderFrame.target,
-          [0, 1, 0],
-          camNow.fovYRad,
-          canvas.width / Math.max(1, canvas.height),
-          ndcX,
-          ndcY
+        const { sx, sy, dpr, ray } = computeCanvasRayFromClientPoint(
+          clientX,
+          clientY,
+          rect,
+          canvas.width,
+          canvas.height,
+          { eye: lastRenderFrame.eye, target: lastRenderFrame.target, fovYRad: camNow.fovYRad }
         );
         const hCands = lastProjectedHalos.map((h) => ({ id: h.id, pos: h.posChart, radius: 0.45 }));
         const hHit = pickNearestCandidate(hCands, ray, lastRenderFrame.vp, canvas.width, canvas.height, sx, sy, { screenPickRadiusPx: 34 * dpr });
@@ -1640,21 +1635,14 @@ async function boot() {
     }
 
     if ((phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY) && systemSim) {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = canvas.width / Math.max(1, rect.width);
-      const sx = (clientX - rect.left) * dpr;
-      const sy = (clientY - rect.top) * dpr;
-      const ndcX = (sx / canvas.width) * 2 - 1;
-      const ndcY = 1 - (sy / canvas.height) * 2;
       const camNow = continuousCam.getSnapshot();
-      const ray = rayFromCameraScreen(
-        lastRenderFrame.eye,
-        lastRenderFrame.target,
-        [0, 1, 0],
-        camNow.fovYRad,
-        canvas.width / Math.max(1, canvas.height),
-        ndcX,
-        ndcY
+      const { sx, sy, dpr, ray } = computeCanvasRayFromClientPoint(
+        clientX,
+        clientY,
+        rect,
+        canvas.width,
+        canvas.height,
+        { eye: lastRenderFrame.eye, target: lastRenderFrame.target, fovYRad: camNow.fovYRad }
       );
       const cands = lastProjectedBodies.map((pb) => ({
         id: pb.id,
