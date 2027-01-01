@@ -4,6 +4,7 @@
 import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
+import { formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 
@@ -12,6 +13,21 @@ function el(tag, className = '', text = '') {
   if (className) node.className = className;
   if (text !== '') node.textContent = text;
   return node;
+}
+
+function formatOrbitAltKm(altM) {
+  if (!Number.isFinite(altM)) return '∞';
+  const km = altM / 1000;
+  if (Math.abs(km) >= 1e5) return `${(km / 1000).toFixed(1)} Mm`;
+  return `${Math.round(km).toLocaleString()} km`;
+}
+
+function formatOrbitalDisplay(ot) {
+  const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
+    ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
+    : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
+  const title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
+  return { text, title };
 }
 
 function makeMetric(label, valueId, initialText = '—') {
@@ -676,12 +692,10 @@ export function createHudController({
       stats.append(targetLine);
     }
     if (orbitalTelemetry) {
-      const ot = orbitalTelemetry;
-      const orbTxt = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
-        ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
-        : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
-      const orbitLine = el('div', 'item-sub', orbTxt);
+      const disp = formatOrbitalDisplay(orbitalTelemetry);
+      const orbitLine = el('div', 'item-sub', disp.text);
       orbitLine.id = 'md-probe-live-orbit';
+      orbitLine.title = disp.title;
       orbitLine.dataset.testid = 'probe-orbital-telemetry';
       stats.append(orbitLine);
     }
@@ -730,10 +744,16 @@ export function createHudController({
     actions.append(warpBtn, mineBtn);
     leftPanel.append(actions);
 
-    const camBtn = el('button', 'btn', followProbeCamera ? 'Camera: Follow Probe' : 'Camera: System Overview');
+    const camRow = el('div', 'btn-row');
+    const camBtn = el('button', 'btn', followProbeCamera ? 'Follow Probe' : 'System Overview');
     camBtn.dataset.testid = 'toggle-probe-camera';
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
-    leftPanel.append(camBtn);
+    const circBtn = el('button', `btn${probeState?.freeOrbit ? ' primary' : ''}`, probeState?.freeOrbit ? 'Orbit Locked (e≈0)' : 'Circularize Orbit');
+    circBtn.dataset.testid = 'probe-circularize';
+    circBtn.disabled = !selBody;
+    circBtn.addEventListener('click', () => callbacks.onCircularizeOrbit?.());
+    camRow.append(camBtn, circBtn);
+    leftPanel.append(camRow);
 
     if ((fleetSummary?.count || 0) > 0 && selBody && !selBody.isStar) {
       const fleetBtn = el('button', 'btn', `Assign Fleet (${fleetSummary.count}) → ${selBody.name || selBody.id}`);
@@ -1023,7 +1043,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.probeState?.freeOrbit ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -1151,10 +1171,9 @@ export function createHudController({
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {
-        const ot = ctx.orbitalTelemetry;
-        oEl.textContent = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
-          ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
-          : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
+        const disp = formatOrbitalDisplay(ctx.orbitalTelemetry);
+        oEl.textContent = disp.text;
+        oEl.title = disp.title;
       }
     }
   }

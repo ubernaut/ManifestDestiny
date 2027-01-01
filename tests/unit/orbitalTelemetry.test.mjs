@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G0_SI, G_SI, L_SUN_W, computeAtmosphericEntryProfile, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -218,4 +219,92 @@ test('inferAtmosphericMolarMassKgMol maps planet classes to realistic gas envelo
   assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'greenhouse' }), 0.04401);
   assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'icy-moon' }), 0.026);
   assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'earth-like' }), 0.02897);
+});
+
+test('formatDurationS formats orbital and interplanetary durations across SI ranges', () => {
+  assert.equal(formatDurationS(0), '0 s');
+  assert.equal(formatDurationS(42.4), '42 s');
+  assert.equal(formatDurationS(5545), '1.5 h');
+  assert.equal(formatDurationS(3600), '60.0 min');
+  assert.equal(formatDurationS(86400 * 14.2), '14.2 d');
+  assert.equal(formatDurationS(31_557_600 * 1.8), '1.80 yr');
+  assert.equal(formatDurationS(Infinity), '∞');
+  assert.equal(formatDurationS(-10), '∞');
+});
+
+test('computeCircularizeVelocityMS yields exact e=0 orbit and holds under co-moving tidal physics', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, massKg: 1.98847e30, radiusM: 6.96e8, posM: [0, 0, 0], velMS: [0, 0, 0] };
+  const earth = { id: 'earth', massKg: 5.972e24, radiusM: 6_371_000, posM: [auM, 0, 0], velMS: [0, 0, 29_780] };
+  assert.equal(computeCircularizeVelocityMS(null, earth), null);
+  assert.equal(computeCircularizeVelocityMS({ posM: [0, 0, 0] }, { massKg: 0 }), null);
+
+  // Co-moving stationary probe (h=0 fallback)
+  const stationary = createProbeState({ posM: [auM + 6_771_000, 0, 0], velMS: [0, 0, 29_780], targetBodyId: 'earth' });
+  const burnStat = computeCircularizeVelocityMS(stationary, earth);
+  assert.ok(burnStat);
+  stationary.velMS = [...burnStat.targetVelMS];
+  const telStat = computeProbeOrbitalTelemetry(stationary, earth);
+  assert.ok(telStat.eccentricity < 1e-10, `expected e=0 from stationary, got ${telStat.eccentricity}`);
+  assert.ok(Math.abs(telStat.periapsisAltM - 400_000) < 1.0);
+  assert.ok(Math.abs(telStat.apoapsisAltM - 400_000) < 1.0);
+  assert.ok(Math.abs(telStat.orbitalPeriodS - burnStat.orbitalPeriodS) < 1e-6);
+
+  // Elliptical probe preserving orbital plane
+  const ellip = createProbeState({ posM: [auM + 6_771_000, 0, 0], velMS: [0, 9_000, 29_780], targetBodyId: 'earth' });
+  const burnEll = computeCircularizeVelocityMS(ellip, earth);
+  ellip.velMS = [...burnEll.targetVelMS];
+  const telEll = computeProbeOrbitalTelemetry(ellip, earth);
+  assert.ok(telEll.eccentricity < 1e-10, `expected e=0 from elliptical, got ${telEll.eccentricity}`);
+  assert.ok(burnEll.burnDeltaVMS > 1_200);
+
+  // Step 10 frames of tidal co-moving free-orbit physics outside the 1.18*R collision shell
+  const orbitR = earth.radiusM * 1.5;
+  const freeOrb = createProbeState({ posM: [auM + orbitR, 0, 0], velMS: [0, 9_000, 29_780], targetBodyId: 'earth' });
+  const burnFree = computeCircularizeVelocityMS(freeOrb, earth);
+  freeOrb.velMS = [...burnFree.targetVelMS];
+  for (let i = 0; i < 10; i += 1) {
+    stepProbePhysics(freeOrb, [sun, earth], { totalMassKg: 10_000, maxAccelMS2: 10 }, {
+      inertialDamper: false,
+      coOrbitWithTarget: true
+    }, 0.1);
+  }
+  const telAfter = computeProbeOrbitalTelemetry(freeOrb, earth);
+  assert.ok(telAfter.eccentricity < 0.002, `expected bound circular orbit after 1s, got e=${telAfter.eccentricity}`);
+});
+
+test('buildProbeTelemetryBundle unifies orbital and surface telemetry calculations', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, luminositySolar: 1.0, massKg: 1.98847e30, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const earth = { id: 'earth', isStar: false, planetClass: 'earth-like', massKg: 5.972e24, radiusM: 6_371_000, posM: [auM, 0, 0], velMS: [0, 0, 29_780] };
+  const mars = { id: 'mars', isStar: false, planetClass: 'desert', massKg: 6.417e23, radiusM: 3_389_500, posM: [1.524 * auM, 0, 0], velMS: [0, 0, 24_070] };
+  const capFn = (flux) => ({ totalMassKg: 10_000, powerW: 15_000 + flux * 2, solarPowerW: flux * 2, nuclearPowerW: 0, thrustN: 200_000, radiatorAreaM2: 18 });
+
+  const orbBundle = buildProbeTelemetryBundle({
+    probeState: { posM: [auM + 6_771_000, 0, 0], velMS: [0, 7_672.5, 29_780], miningActive: false },
+    bodies: [sun, earth, mars],
+    targetBody: mars,
+    capabilitiesForFluxFn: capFn,
+    inventoryMassKg: 5_000,
+    isSurfacePhase: false
+  });
+  assert.ok(Math.abs(orbBundle.localSolarFluxWM2 - 1361.2) < 5);
+  assert.ok(orbBundle.orbitalTelemetry);
+  assert.ok(orbBundle.hohmannTransfer && Math.abs(orbBundle.hohmannTransfer.dvTotalMS - 5593) < 40);
+  assert.ok(orbBundle.probeThermal && orbBundle.propulsionBudget);
+  assert.equal(orbBundle.surfaceAtmoProfile, null);
+
+  const surfBundle = buildProbeTelemetryBundle({
+    probeState: { posM: [2 * auM, 0, 0], velMS: [0, 0, 0], miningActive: true },
+    bodies: [sun, earth, mars],
+    targetBody: earth,
+    capabilitiesForFluxFn: capFn,
+    inventoryMassKg: 5_000,
+    isSurfacePhase: true,
+    landedBody: earth,
+    surfaceState: { pressurePa: 101_325, gravityMS2: 9.81, tempK: 288, bodySpec: earth }
+  });
+  assert.ok(Math.abs(surfBundle.localSolarFluxWM2 - 1361.2) < 5, 'surface phase should use landedBody posM for flux');
+  assert.ok(surfBundle.surfaceAtmoProfile && surfBundle.surfaceAtmoProfile.regime === 'Dense Aerocapture');
+  assert.ok(Math.abs(surfBundle.propulsionBudget.twr - 200_000 / (15_000 * 9.81)) < 1e-6);
 });

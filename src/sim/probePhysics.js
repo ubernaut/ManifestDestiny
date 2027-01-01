@@ -57,6 +57,7 @@ export function createProbeState({
     throttle: 0,
     targetBodyId,
     autopilotApproach: false,
+    freeOrbit: false,
     miningActive: false,
     harvestedTotalKg: 0,
     lastHarvestRateKgS: 0,
@@ -79,27 +80,47 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
   // while keeping thruster acceleration directly proportional to `F_thrust / m_probe`.
   const driveScale = Math.max(1.0, Number(controls?.driveScale) || 1.0);
 
-  // Gravitational acceleration from all massive bodies (with Plummer softening to prevent singularity)
+  // Gravitational acceleration from all massive bodies (exact inverse-square outside body radius)
   let gx = 0;
   let gy = 0;
   let gz = 0;
+  const coOrbitWithTarget = Boolean(controls?.coOrbitWithTarget);
   let targetBody = null;
+  for (let i = 0; i < (bodies?.length || 0); i += 1) {
+    if (bodies[i]?.id === probe.targetBodyId) {
+      targetBody = bodies[i];
+      break;
+    }
+  }
+  const targetPos = (coOrbitWithTarget && targetBody) ? bodyPositionM(targetBody) : null;
 
   for (let i = 0; i < (bodies?.length || 0); i += 1) {
     const b = bodies[i];
-    if (b.id === probe.targetBodyId) targetBody = b;
     const bp = bodyPositionM(b);
     const dx = bp[0] - probe.posM[0];
     const dy = bp[1] - probe.posM[1];
     const dz = bp[2] - probe.posM[2];
     const r = bodyRadiusM(b);
-    const eps2 = Math.max(1e6, r * r * 1.15);
-    const dist2 = dx * dx + dy * dy + dz * dz + eps2;
+    const dist2 = Math.max(1e6, r * r, dx * dx + dy * dy + dz * dz);
     const invDist = 1.0 / Math.sqrt(dist2);
-    const factor = G_SI * bodyMassKg(b) * invDist * invDist * invDist;
+    const mu = G_SI * bodyMassKg(b);
+    const factor = mu * invDist * invDist * invDist;
     gx += dx * factor;
     gy += dy * factor;
     gz += dz * factor;
+
+    // Hill/tidal subtraction for non-target bodies so a co-moving probe stays bound while planet is held fixed
+    if (targetPos && b !== targetBody) {
+      const tdx = bp[0] - targetPos[0];
+      const tdy = bp[1] - targetPos[1];
+      const tdz = bp[2] - targetPos[2];
+      const tDist2 = Math.max(1e6, r * r, tdx * tdx + tdy * tdy + tdz * tdz);
+      const tInvDist = 1.0 / Math.sqrt(tDist2);
+      const tFactor = mu * tInvDist * tInvDist * tInvDist;
+      gx -= tdx * tFactor;
+      gy -= tdy * tFactor;
+      gz -= tdz * tFactor;
+    }
   }
 
   // Control thrust vector
@@ -171,9 +192,16 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
     }
   }
 
-  probe.posM[0] += probe.velMS[0] * dt;
-  probe.posM[1] += probe.velMS[1] * dt;
-  probe.posM[2] += probe.velMS[2] * dt;
+  if (coOrbitWithTarget && targetBody) {
+    const refVel = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
+    probe.posM[0] += (probe.velMS[0] - refVel[0]) * dt;
+    probe.posM[1] += (probe.velMS[1] - refVel[1]) * dt;
+    probe.posM[2] += (probe.velMS[2] - refVel[2]) * dt;
+  } else {
+    probe.posM[0] += probe.velMS[0] * dt;
+    probe.posM[1] += probe.velMS[1] * dt;
+    probe.posM[2] += probe.velMS[2] * dt;
+  }
 
   // Keep probe safely outside solid planetary cores
   for (let i = 0; i < (bodies?.length || 0); i += 1) {

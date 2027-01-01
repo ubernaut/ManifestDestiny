@@ -70,12 +70,11 @@ import {
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
 import {
+  buildProbeTelemetryBundle,
   computeAtmosphericEntryProfile,
-  computeHohmannTransferTelemetry,
+  computeCircularizeVelocityMS,
   computeLocalStellarFluxWM2,
-  computeProbeOrbitalTelemetry,
-  computeProbePropulsionBudget,
-  computeProbeThermalEquilibriumK,
+  formatDurationS,
   inferAtmosphericMolarMassKgMol
 } from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
@@ -342,6 +341,26 @@ async function boot() {
     const landed = useBody ? systemSim.getBodyById(sm.getState().selectedBodyId) : null;
     const refPos = landed ? bodyPositionM(landed) : probeState.posM;
     return computeLocalStellarFluxWM2(refPos, systemSim.getBodies());
+  }
+
+  function computeCurrentTelemetryBundle() {
+    const state = sm.getState();
+    const isSurfacePhase = (state.phase === GAME_PHASES.PLANET_SURFACE)
+      || (workshopReturnPhase === GAME_PHASES.PLANET_SURFACE && Boolean(surfaceSim));
+    const bodies = systemSim ? systemSim.getBodies() : [];
+    const targetBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
+    const landedBody = (isSurfacePhase && systemSim) ? systemSim.getBodyById(state.selectedBodyId) : null;
+    const surfaceState = surfaceSim ? surfaceSim.getSurfaceRenderState() : null;
+    return buildProbeTelemetryBundle({
+      probeState,
+      bodies,
+      targetBody,
+      capabilitiesForFluxFn: (flux) => workshopBridge.getCapabilities(flux),
+      inventoryMassKg: inventory.totalMassKg(),
+      isSurfacePhase,
+      surfaceState,
+      landedBody
+    });
   }
 
   const workshopUi = createWorkshopUiController({
@@ -742,6 +761,7 @@ async function boot() {
       pressurePa,
       onDone: () => {
         disposeSurfaceSim();
+        probeState.freeOrbit = false;
         audio.setMiningHum(false);
         audio.playWarpWhoosh();
         sm.transition(GAME_PHASES.PROBE_PLAY);
@@ -834,6 +854,7 @@ async function boot() {
         backOutToGalaxySmooth();
       },
       onSelectBody: (bodyId) => {
+        if (bodyId !== probeState.targetBodyId) probeState.freeOrbit = false;
         sm.updateSelection({ selectedBodyId: bodyId });
         probeState.targetBodyId = bodyId;
         triggerBodyInspection(bodyId);
@@ -974,8 +995,24 @@ async function boot() {
         launchToOrbitFromSurface();
       },
       onApproachTarget: () => {
+        probeState.freeOrbit = false;
         probeState.autopilotApproach = true;
         hudRef?.showToast('Autopilot engaged — matching target orbit', 'info');
+      },
+      onCircularizeOrbit: () => {
+        const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        const burn = computeCircularizeVelocityMS(probeState, target);
+        if (!burn) return;
+        probeState.autopilotApproach = false;
+        probeState.freeOrbit = true;
+        probeState.velMS = [...burn.targetVelMS];
+        audio.playWarpWhoosh();
+        hudRef?.showToast(
+          `Circularized around ${target.name || target.id} · v_c ${(burn.vCircMS / 1000).toFixed(2)} km/s · T ${formatDurationS(burn.orbitalPeriodS)}`,
+          'success',
+          3200
+        );
+        hudRef?.update(buildHudContext(true));
       },
       onToggleMining: () => {
         probeState.miningActive = !probeState.miningActive;
@@ -1098,21 +1135,7 @@ async function boot() {
       || null;
     const sysId = systemSim?.getSystemSummary()?.systemId || null;
     const tgtBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
-    const primaryStar = bodies.find((b) => b.isStar) || null;
-    const orbitalTelemetry = tgtBody ? computeProbeOrbitalTelemetry(probeState, tgtBody) : null;
-    const hohmannTransfer = (tgtBody && primaryStar)
-      ? computeHohmannTransferTelemetry(probeState.posM, tgtBody, primaryStar)
-      : null;
-    const surfStateNow = surfaceSim ? surfaceSim.getSurfaceRenderState() : null;
-    const surfaceAtmoProfile = surfStateNow
-      ? computeAtmosphericEntryProfile({
-        pressurePa: surfStateNow.pressurePa,
-        gravityMS2: surfStateNow.gravityMS2,
-        tempK: surfStateNow.tempK,
-        radiusM: surfStateNow.bodySpec?.radiusM,
-        molarMassKgMol: inferAtmosphericMolarMassKgMol(surfStateNow.bodySpec)
-      })
-      : null;
+    const tel = computeCurrentTelemetryBundle();
     const targetRangeLabel = (state.phase === GAME_PHASES.PROBE_PLAY && tgtBody)
       ? (() => {
           const bp = bodyPositionM(tgtBody);
@@ -1120,25 +1143,8 @@ async function boot() {
         })()
       : '';
     const netSnapNow = net.getSnapshot();
-    const localSolarFluxWM2 = getCurrentLocalSolarFluxWM2();
-    const capsNow = workshopBridge.getCapabilities(localSolarFluxWM2);
-    const probeThermal = computeProbeThermalEquilibriumK({
-      fluxWM2: localSolarFluxWM2,
-      wastePowerW: capsNow.powerW * (probeState.miningActive ? 0.35 : 0.14) + (capsNow.nuclearPowerW || 0) * 0.25,
-      surfaceAreaM2: capsNow.radiatorAreaM2 || 18
-    });
-    const localGForBudget = (state.phase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
-      ? (Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 0)
-      : (orbitalTelemetry?.localG || 0);
-    const propulsionBudget = computeProbePropulsionBudget({
-      dryMassKg: capsNow.totalMassKg,
-      cargoMassKg: inventory.totalMassKg(),
-      thrustN: capsNow.thrustN,
-      powerW: capsNow.powerW,
-      localG: localGForBudget
-    });
     const colony = computeColonyProgression({
-      probePowerW: capsNow.powerW,
+      probePowerW: tel.capabilities.powerW,
       childProbeCount: childFleet.listProbes().length,
       structureCount: Object.keys(netSnapNow.structures || {}).length,
       claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
@@ -1175,15 +1181,15 @@ async function boot() {
       followProbeCamera,
       inspectionState: planetInspector.getState(),
       probeState,
-      capabilities: capsNow,
-      localSolarFluxWM2,
-      probeThermal,
-      propulsionBudget,
-      hohmannTransfer,
-      surfaceAtmoProfile,
+      capabilities: tel.capabilities,
+      localSolarFluxWM2: tel.localSolarFluxWM2,
+      probeThermal: tel.probeThermal,
+      propulsionBudget: tel.propulsionBudget,
+      hohmannTransfer: tel.hohmannTransfer,
+      surfaceAtmoProfile: tel.surfaceAtmoProfile,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
-      orbitalTelemetry,
+      orbitalTelemetry: tel.orbitalTelemetry,
       mission: computeMissionState(),
       forceRebuild
     };
@@ -1468,6 +1474,7 @@ async function boot() {
       }));
       const hit = pickNearestCandidate(cands, ray, lastRenderFrame.vp, canvas.width, canvas.height, sx, sy, { screenPickRadiusPx: 32 * dpr });
       if (hit) {
+        if (hit.id !== probeState.targetBodyId) probeState.freeOrbit = false;
         sm.updateSelection({ selectedBodyId: hit.id });
         probeState.targetBodyId = hit.id;
         triggerBodyInspection(hit.id);
@@ -1495,90 +1502,51 @@ async function boot() {
   net.start().catch(() => {});
 
   window.__manifestDestiny = {
-    getState: () => ({
-      sm: sm.getState(),
-      cosmology: cosmologySim.getState(),
-      nebula: nebularSim?.getState() || null,
-      system: systemSim?.getSystemSummary() || null,
-      activeGalaxy: activeGalaxy?.id || null,
-      coolingProgress: systemSim?.getCoolingProgress() ?? 0,
-      inspection: planetInspector.getState(),
-      probe: { ...probeState, posM: [...probeState.posM], velMS: [...probeState.velMS] },
-      orbitalTelemetry: (() => {
-        const tgt = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
-        return tgt ? computeProbeOrbitalTelemetry(probeState, tgt) : null;
-      })(),
-      inventory: inventory.snapshot(),
-      workshopParts: workshopBridge.getAssembly().parts.length,
-      workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
-      workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
-      capabilities: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()),
-      localSolarFluxWM2: getCurrentLocalSolarFluxWM2(),
-      probeThermal: (() => {
-        const fl = getCurrentLocalSolarFluxWM2();
-        const c = workshopBridge.getCapabilities(fl);
-        return computeProbeThermalEquilibriumK({
-          fluxWM2: fl,
-          wastePowerW: c.powerW * (probeState.miningActive ? 0.35 : 0.14) + (c.nuclearPowerW || 0) * 0.25,
-          surfaceAreaM2: c.radiatorAreaM2 || 18
-        });
-      })(),
-      propulsionBudget: (() => {
-        const fl = getCurrentLocalSolarFluxWM2();
-        const c = workshopBridge.getCapabilities(fl);
-        const tgt = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
-        const ot = tgt ? computeProbeOrbitalTelemetry(probeState, tgt) : null;
-        const localGForBudget = (sm.getState().phase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
-          ? (Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 0)
-          : (ot?.localG || 0);
-        return computeProbePropulsionBudget({
-          dryMassKg: c.totalMassKg,
-          cargoMassKg: inventory.totalMassKg(),
-          thrustN: c.thrustN,
-          powerW: c.powerW,
-          localG: localGForBudget
-        });
-      })(),
-      hohmannTransfer: (() => {
-        if (!systemSim) return null;
-        const allBodies = systemSim.getBodies();
-        const star = allBodies.find((b) => b.isStar) || null;
-        const tgt = systemSim.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
-        return (tgt && star) ? computeHohmannTransferTelemetry(probeState.posM, tgt, star) : null;
-      })(),
-      surfaceAtmoProfile: (() => {
-        if (!surfaceSim) return null;
-        const ss = surfaceSim.getSurfaceRenderState();
-        return computeAtmosphericEntryProfile({
-          pressurePa: ss.pressurePa,
-          gravityMS2: ss.gravityMS2,
-          tempK: ss.tempK,
-          radiusM: ss.bodySpec?.radiusM,
-          molarMassKgMol: inferAtmosphericMolarMassKgMol(ss.bodySpec)
-        });
-      })(),
-      bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
-        id: b.id,
-        name: b.name || b.id,
-        planetClass: b.planetClass || b.kind || '',
-        isStar: Boolean(b.isStar),
-        radiusKm: Math.round(Number(b.radiusKm) || (Number(b.radiusM) || 0) / 1000),
-        surfacePressurePa: Math.round(Number(b.surfacePressurePa) || 0),
-        tempK: Math.round(Number(b.tempK) || 0)
-      })),
-      net: net.getSnapshot(),
-      colony: computeColonyProgression({
-        probePowerW: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()).powerW,
-        childProbeCount: childFleet.listProbes().length,
-        structureCount: Object.keys(net.getSnapshot().structures || {}).length,
-        claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
-        activePeerCount: net.getSnapshot().activePeerCount,
-        harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-        assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length)
-      }),
-      discoveredAssays: [...discoveredAssays],
-      mission: computeMissionState()
-    }),
+    getState: () => {
+      const tel = computeCurrentTelemetryBundle();
+      return {
+        sm: sm.getState(),
+        cosmology: cosmologySim.getState(),
+        nebula: nebularSim?.getState() || null,
+        system: systemSim?.getSystemSummary() || null,
+        activeGalaxy: activeGalaxy?.id || null,
+        coolingProgress: systemSim?.getCoolingProgress() ?? 0,
+        inspection: planetInspector.getState(),
+        probe: { ...probeState, posM: [...probeState.posM], velMS: [...probeState.velMS] },
+        orbitalTelemetry: tel.orbitalTelemetry,
+        inventory: inventory.snapshot(),
+        workshopParts: workshopBridge.getAssembly().parts.length,
+        workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
+        workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
+        capabilities: tel.capabilities,
+        localSolarFluxWM2: tel.localSolarFluxWM2,
+        probeThermal: tel.probeThermal,
+        propulsionBudget: tel.propulsionBudget,
+        hohmannTransfer: tel.hohmannTransfer,
+        surfaceAtmoProfile: tel.surfaceAtmoProfile,
+        bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
+          id: b.id,
+          name: b.name || b.id,
+          planetClass: b.planetClass || b.kind || '',
+          isStar: Boolean(b.isStar),
+          radiusKm: Math.round(Number(b.radiusKm) || (Number(b.radiusM) || 0) / 1000),
+          surfacePressurePa: Math.round(Number(b.surfacePressurePa) || 0),
+          tempK: Math.round(Number(b.tempK) || 0)
+        })),
+        net: net.getSnapshot(),
+        colony: computeColonyProgression({
+          probePowerW: tel.capabilities.powerW,
+          childProbeCount: childFleet.listProbes().length,
+          structureCount: Object.keys(net.getSnapshot().structures || {}).length,
+          claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
+          activePeerCount: net.getSnapshot().activePeerCount,
+          harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
+          assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length)
+        }),
+        discoveredAssays: [...discoveredAssays],
+        mission: computeMissionState()
+      };
+    },
     getCameraState: () => {
       const s = continuousCam.getSnapshot();
       return {
@@ -1680,6 +1648,7 @@ async function boot() {
       const rLen = Math.hypot(bp[0], bp[2]) || 1;
       probeState.posM = [bp[0] + (-bp[2] / rLen) * standOff, bp[1], bp[2] + (bp[0] / rLen) * standOff];
       probeState.velMS = [...(body.velMS || [0, 0, 0])];
+      probeState.freeOrbit = false;
       probeState.miningActive = true;
       probeState.targetBodyId = body.id;
       continuousCam.setTrackedFocusWorldM(probeState.posM, { immediate: true });
@@ -2244,14 +2213,21 @@ async function boot() {
             ty += gp.ascend;
             if (gp.tractor) probeState.miningActive = true;
           }
-          if (tx !== 0 || ty !== 0 || tz !== 0) probeState.autopilotApproach = false;
+          const braking = keys.has('ControlLeft') || Boolean(gp?.brake > 0.3);
+          if (tx !== 0 || ty !== 0 || tz !== 0) {
+            probeState.autopilotApproach = false;
+            probeState.freeOrbit = false;
+          } else if (braking) {
+            probeState.freeOrbit = false;
+          }
 
           const driveScale = clamp(cam.spanM * 1e-7, 4.0, 24_000);
           stepProbePhysics(probeState, bodies, caps, {
             thrustVec: [tx, ty, tz],
             boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
-            brake: keys.has('ControlLeft') || Boolean(gp?.brake > 0.3),
-            inertialDamper: true,
+            brake: braking,
+            inertialDamper: !probeState.freeOrbit,
+            coOrbitWithTarget: Boolean(probeState.freeOrbit),
             driveScale
           }, dtS);
         }

@@ -429,6 +429,22 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **80/80 passing**; `npm run build:pages` OK (`docs/` verified, `1.52s`, `7571.2 KiB`, `index` `297.38 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (ocean super-earth **`Draco-701 b`**: blue liquid sea, golden mist, sun halo, **`Biome: Basalt Ridge · Wind 13 m/s`**!), **`15-planet-surface-landed.png`** (no wind suffix in vacuum!), and **`06-probe-4m-true-scale.png`**.
 - **Next (Milestone 33 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; live **Child VNProbe Fleet** `Assign Fleet` E2E; **Orbit Period / Apoapsis-Periapsis** tooltip or compact `a/e/T` readout when bound; optional **Sub-Neptune / Gas-Giant Probe Buoyancy** or **Solar-Sail Radiation Pressure** physics.
 
+### Milestone 33 — Unified Telemetry Pipeline, Exact Circularize Burn & Tidal Co-Moving Free-Orbit Physics (Deploy #32)
+
+- **Unified pure telemetry & circularization math (`src/core/orbitalTelemetry.js`, `src/main.js`):**
+  - Exported `formatDurationS(seconds)`, `computeCircularizeVelocityMS(probeState, targetBody)` (exact right-handed prograde tangent `nHat × rHat` yielding `e = 0`), and `buildProbeTelemetryBundle(...)` unifying the previously duplicated ~45-line telemetry calculations in `buildHudContext` and `window.__manifestDestiny.getState()`.
+- **Tidal co-moving free-orbit dynamics (`src/sim/probePhysics.js`, `src/main.js`):**
+  - Added `freeOrbit: false` on `createProbeState`, replaced softened gravity with exact inverse-square gravity outside `bodyRadiusM`, and implemented optional `coOrbitWithTarget` Hill/tidal subtraction for non-target bodies so a circularized probe genuinely remains in an `e ≈ 0.00` orbit while `orbitTimeScale = 0`.
+  - Cleared `freeOrbit` cleanly on manual thrust/brake, `Approach Target`, target body switch, deployment, and post-surface launch.
+- **HUD button, tooltip & live E2E (`src/ui/hudController.js`, `tests/unit/orbitalTelemetry.test.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Paired `Follow Probe` + `Circularize Orbit` / `Orbit Locked (e≈0)` (`data-testid="probe-circularize"`) inside a single `.btn-row` (zero added vertical height; `Land on Planet Surface` verified `<= 680 px` at `720p` both before and after circularizing) and added live 60 fps `title` tooltip (`Pe / Ap / T / e`) on `#md-probe-live-orbit`.
+  - Added 3 unit tests (`formatDurationS`, `computeCircularizeVelocityMS` + 10-step tidal free-orbit check, `buildProbeTelemetryBundle`) and live `probe-circularize` E2E verification asserting `freeOrbit === true`, `eccentricity < 0.05`, `e=0.0`, and `Pe ... T ...` tooltip.
+- **Verification:** `npm test` **83/83 passing**; `npm run build:pages` OK (`docs/` verified, `970ms`, `7573.9 KiB`, `index-C9irDW0t.js` `300.15 kB` / `97.83 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`06-probe-4m-true-scale.png`** (**`Circularized around Norma-367 b-I · v_c 0.79 km/s · T 44.1 h`**, `e=0.00`, `Land on Planet Surface` cleanly above fold) and **`15d-atmospheric-surface-landing.png`** (**`Draco-553 e-I`** under ringed giant **`Draco-553 e`**, `DENSE AEROCAPTURE · 592 kW/m²`, `TWR 31.3×`, `Wind 11 m/s`).
+- **Visual audit notes for Milestone 34:**
+  - Investigate angular rocks appearing suspended above the mid-horizon in **`15d-atmospheric-surface-landing.png`** (`Draco-553 e-I`, `29.1 m` descent).
+  - Tighten `Orbit Locked` button & `v_c ... · v_e ... · e=0.00` text so neither wraps onto 2 lines in `06-probe-4m-true-scale.png`.
+  - Continue with live **3D Keplerian Conic Orbit Ring** around the focused planet, **Carbon (`SiC`/graphite) world** SPH audit, or **Solar Radiation Pressure** / **`surface-geology-lander`** check.
+
 
 
 

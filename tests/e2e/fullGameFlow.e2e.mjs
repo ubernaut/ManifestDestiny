@@ -299,6 +299,22 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForTimeout(120);
   }
 
+  // 7a-ii. Fire exact Circularize Orbit burn and verify live tidal co-moving free orbit holds e ≈ 0.00!
+  await page.getByTestId('probe-circularize').click();
+  await page.waitForTimeout(260);
+  const circState = await page.evaluate(() => window.__manifestDestiny.getState());
+  expect(circState.probe.freeOrbit).toBe(true);
+  expect(circState.orbitalTelemetry).not.toBeNull();
+  expect(circState.orbitalTelemetry.eccentricity).toBeLessThan(0.05);
+  await expect(page.locator('#md-probe-live-orbit')).toContainText('e=0.0');
+  const orbitTitle = await page.locator('#md-probe-live-orbit').getAttribute('title');
+  expect(orbitTitle).toContain('Pe ');
+  expect(orbitTitle).toContain('T ');
+  const landBoxAfter = await page.getByTestId('land-on-planet').boundingBox();
+  expect(landBoxAfter).not.toBeNull();
+  expect(landBoxAfter.y + landBoxAfter.height).toBeLessThanOrEqual(680);
+  await page.screenshot({ path: `${shotDir}/06-probe-4m-true-scale.png` });
+
   // 7b. Land VNProbe directly on the planetary surface (SPH geology patch + curved ULG2 GPU terrain!)
   const canLand = await page.getByTestId('land-on-planet').isEnabled();
   if (canLand) {

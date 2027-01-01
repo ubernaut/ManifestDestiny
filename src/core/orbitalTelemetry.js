@@ -284,3 +284,148 @@ export function computeProbeOrbitalTelemetry(probeState, targetBody) {
     orbitalPeriodS
   });
 }
+
+/**
+ * Formats an orbital or transfer duration in seconds into a compact human-readable label.
+ */
+export function formatDurationS(seconds) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s < 0) return '∞';
+  if (s === 0) return '0 s';
+  if (s < 90) return `${Math.round(s)} s`;
+  if (s < 5400) return `${(s / 60).toFixed(1)} min`;
+  if (s < 172_800) return `${(s / 3600).toFixed(1)} h`;
+  if (s < 31_557_600) return `${(s / 86_400).toFixed(1)} d`;
+  return `${(s / 31_557_600).toFixed(2)} yr`;
+}
+
+/**
+ * Computes the exact prograde circularization velocity [m/s] around `targetBody`
+ * at `probeState.posM`, preserving the instantaneous orbital plane when defined.
+ */
+export function computeCircularizeVelocityMS(probeState, targetBody) {
+  if (!probeState || !targetBody) return null;
+  const massKg = Number(targetBody.massKg) || 0;
+  const radiusM = Math.max(0, Number(targetBody.radiusM) || 0);
+  if (massKg <= 0 || !Number.isFinite(massKg)) return null;
+
+  const pPos = Array.isArray(probeState.posM) ? probeState.posM : [0, 0, 0];
+  const bPos = Array.isArray(targetBody.posM) ? targetBody.posM : [0, 0, 0];
+  const pVel = Array.isArray(probeState.velMS) ? probeState.velMS : [0, 0, 0];
+  const bVel = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
+
+  const rx = (Number(pPos[0]) || 0) - (Number(bPos[0]) || 0);
+  const ry = (Number(pPos[1]) || 0) - (Number(bPos[1]) || 0);
+  const rz = (Number(pPos[2]) || 0) - (Number(bPos[2]) || 0);
+  const distM = Math.hypot(rx, ry, rz);
+  const rEffM = Math.max(radiusM > 0 ? radiusM : 1.0, distM, 1.0);
+  const rHat = distM > 1e-6 ? [rx / distM, ry / distM, rz / distM] : [1, 0, 0];
+
+  const vx = (Number(pVel[0]) || 0) - (Number(bVel[0]) || 0);
+  const vy = (Number(pVel[1]) || 0) - (Number(bVel[1]) || 0);
+  const vz = (Number(pVel[2]) || 0) - (Number(bVel[2]) || 0);
+  const hx = ry * vz - rz * vy;
+  const hy = rz * vx - rx * vz;
+  const hz = rx * vy - ry * vx;
+  const hMag = Math.hypot(hx, hy, hz);
+
+  const nHat = hMag > 1e-6
+    ? [hx / hMag, hy / hMag, hz / hMag]
+    : (Math.abs(rHat[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0]);
+
+  const tx = nHat[1] * rHat[2] - nHat[2] * rHat[1];
+  const ty = nHat[2] * rHat[0] - nHat[0] * rHat[2];
+  const tz = nHat[0] * rHat[1] - nHat[1] * rHat[0];
+  const tMag = Math.hypot(tx, ty, tz) || 1;
+  const tHat = [tx / tMag, ty / tMag, tz / tMag];
+
+  const mu = G_SI * massKg;
+  const vCircMS = Math.sqrt(mu / rEffM);
+  const targetVelMS = [
+    (Number(bVel[0]) || 0) + tHat[0] * vCircMS,
+    (Number(bVel[1]) || 0) + tHat[1] * vCircMS,
+    (Number(bVel[2]) || 0) + tHat[2] * vCircMS
+  ];
+  const burnDeltaVMS = Math.hypot(
+    targetVelMS[0] - (Number(pVel[0]) || 0),
+    targetVelMS[1] - (Number(pVel[1]) || 0),
+    targetVelMS[2] - (Number(pVel[2]) || 0)
+  );
+  const orbitalPeriodS = 2 * Math.PI * Math.sqrt(Math.pow(rEffM, 3) / mu);
+
+  return Object.freeze({
+    targetId: targetBody.id || null,
+    targetVelMS,
+    burnDeltaVMS,
+    vCircMS,
+    orbitalPeriodS,
+    rEffM
+  });
+}
+
+/**
+ * Unified pure telemetry bundle shared by HUD rendering and debug/test inspection.
+ */
+export function buildProbeTelemetryBundle({
+  probeState = null,
+  bodies = [],
+  targetBody = null,
+  capabilitiesForFluxFn = null,
+  inventoryMassKg = 0,
+  isSurfacePhase = false,
+  surfaceState = null,
+  landedBody = null
+} = {}) {
+  const refPosM = (isSurfacePhase && Array.isArray(landedBody?.posM))
+    ? landedBody.posM
+    : (probeState?.posM || [0, 0, 0]);
+  const localSolarFluxWM2 = computeLocalStellarFluxWM2(refPosM, bodies);
+  const capabilities = typeof capabilitiesForFluxFn === 'function'
+    ? capabilitiesForFluxFn(localSolarFluxWM2)
+    : null;
+  const primaryStar = Array.isArray(bodies) ? (bodies.find((b) => b && b.isStar) || null) : null;
+  const orbitalTelemetry = (probeState && targetBody)
+    ? computeProbeOrbitalTelemetry(probeState, targetBody)
+    : null;
+  const hohmannTransfer = (probeState && targetBody && primaryStar)
+    ? computeHohmannTransferTelemetry(probeState.posM, targetBody, primaryStar)
+    : null;
+  const surfaceAtmoProfile = surfaceState
+    ? computeAtmosphericEntryProfile({
+      pressurePa: surfaceState.pressurePa,
+      gravityMS2: surfaceState.gravityMS2,
+      tempK: surfaceState.tempK,
+      radiusM: surfaceState.bodySpec?.radiusM || landedBody?.radiusM,
+      molarMassKgMol: inferAtmosphericMolarMassKgMol(surfaceState.bodySpec || landedBody)
+    })
+    : null;
+  const probeThermal = capabilities
+    ? computeProbeThermalEquilibriumK({
+      fluxWM2: localSolarFluxWM2,
+      wastePowerW: capabilities.powerW * (probeState?.miningActive ? 0.35 : 0.14) + (capabilities.nuclearPowerW || 0) * 0.25,
+      surfaceAreaM2: capabilities.radiatorAreaM2 || 18
+    })
+    : null;
+  const localGForBudget = (isSurfacePhase && surfaceState)
+    ? (Number(surfaceState.gravityMS2) || 0)
+    : (orbitalTelemetry?.localG || 0);
+  const propulsionBudget = capabilities
+    ? computeProbePropulsionBudget({
+      dryMassKg: capabilities.totalMassKg,
+      cargoMassKg: inventoryMassKg,
+      thrustN: capabilities.thrustN,
+      powerW: capabilities.powerW,
+      localG: localGForBudget
+    })
+    : null;
+
+  return Object.freeze({
+    localSolarFluxWM2,
+    capabilities,
+    orbitalTelemetry,
+    probeThermal,
+    propulsionBudget,
+    hohmannTransfer,
+    surfaceAtmoProfile
+  });
+}
