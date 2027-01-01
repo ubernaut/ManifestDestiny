@@ -689,11 +689,21 @@ async function boot() {
       landingSite: chosenSite,
       geology: insp.geology
     });
+    const pPa = Number(body.surfacePressurePa) || 0;
+    const entryProf = computeAtmosphericEntryProfile({
+      pressurePa: pPa,
+      gravityMS2: Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 9.81,
+      tempK: Number(body.tempK) || 288,
+      radiusM: Number(body.radiusM) || 6.371e6,
+      molarMassKgMol: String(body.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
+    });
     surfaceTransition = {
       mode: 'entry',
       elapsedS: 0,
-      durationS: 1.0,
-      pressurePa: Number(body.surfacePressurePa) || 0,
+      durationS: pPa >= 200 ? 1.8 : 1.0,
+      pressurePa: pPa,
+      peakHeatFluxWM2: entryProf.peakHeatFluxWM2,
+      regime: entryProf.regime,
       onDone: null
     };
     missionFlags.hasLandedOnPlanet = true;
@@ -846,6 +856,17 @@ async function boot() {
           continuousCam.flyTo({ log10SpanM: 1.15, durationS: 1.2 });
         } else {
           continuousCam.flyTo({ log10SpanM: 12.6, focusWorldM: [0, 0, 0], durationS: 1.2 });
+        }
+        hudRef?.update(buildHudContext(true));
+      },
+      onAssignFleetTarget: (bodyId) => {
+        const sysId = systemSim?.getSystemSummary()?.systemId || null;
+        if (!sysId || !bodyId) return;
+        const count = childFleet.assignFleetTarget(sysId, bodyId);
+        const body = systemSim.getBodyById(bodyId);
+        if (count > 0) {
+          audio.playMoteSelectPing();
+          hudRef?.showToast(`Assigned ${count} child probe${count === 1 ? '' : 's'} to ${body?.name || bodyId}`, 'success', 3200);
         }
         hudRef?.update(buildHudContext(true));
       },
@@ -2432,7 +2453,9 @@ async function boot() {
         } else {
           entryVeil = computeSurfaceTransitionVeil(u, {
             pressurePa: surfaceTransition.pressurePa,
-            mode: surfaceTransition.mode
+            mode: surfaceTransition.mode,
+            peakHeatFluxWM2: surfaceTransition.peakHeatFluxWM2 || 0,
+            regime: surfaceTransition.regime || ''
           });
         }
       }

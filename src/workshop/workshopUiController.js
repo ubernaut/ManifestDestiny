@@ -147,7 +147,7 @@ export function createWorkshopUiController({
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
       el('div', 'item-sub', `Power: ${(caps.powerW / 1000).toFixed(2)} kW (Solar ${(caps.solarPowerW / 1000).toFixed(2)} kW${caps.nuclearPowerW > 0 ? ` · Nuc ${(caps.nuclearPowerW / 1000).toFixed(0)} kW` : ''})`),
-      el('div', 'item-sub', `Cargo: ${formatMassKg(invSnap.totalMassKg)} / ${formatMassKg(invSnap.maxCapacityKg)} · Δv ${(propBudget.deltaVMS / 1000).toFixed(1)} km/s (I_sp ${Math.round(propBudget.ispS)} s)`)
+      el('div', 'item-sub', `Cargo ${formatMassKg(invSnap.totalMassKg)}/${formatMassKg(invSnap.maxCapacityKg)} · Δv ${(propBudget.deltaVMS / 1000).toFixed(1)} km/s · Isp ${Math.round(propBudget.ispS)}s`)
     );
     const shareRow = el('div', 'btn-row');
     const shareBtn = el('button', 'btn', 'Share Mesh');

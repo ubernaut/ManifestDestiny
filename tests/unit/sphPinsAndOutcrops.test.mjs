@@ -124,6 +124,22 @@ test('computeSurfaceTransitionVeil fades smoothly from 0 -> peak -> 0 for atmosp
   const vMid = computeSurfaceTransitionVeil(0.5, { pressurePa: 0, mode: 'launch' });
   assert.match(vMid.label, /POWERED ORBITAL ASCENT/);
   assert.ok(vMid.colorRgb[2] > vMid.colorRgb[0]); // cool cyan retro-burn
+
+  const hotEntry = computeSurfaceTransitionVeil(0.5, {
+    pressurePa: 6.19e6,
+    mode: 'entry',
+    peakHeatFluxWM2: 42.5e6,
+    regime: 'Super-Greenhouse Shield'
+  });
+  assert.equal(hotEntry.label, 'SUPER-GREENHOUSE SHIELD · 42.5 MW/m²');
+
+  const thinEntry = computeSurfaceTransitionVeil(0.5, {
+    pressurePa: 6_000,
+    mode: 'entry',
+    peakHeatFluxWM2: 320_000,
+    regime: 'Thin Aerobraking'
+  });
+  assert.equal(thinEntry.label, 'THIN AEROBRAKING · 320 kW/m²');
 });
 
 test('raycastTerrainHeight hits curved heightfields precisely and returns null for upward sky rays', () => {

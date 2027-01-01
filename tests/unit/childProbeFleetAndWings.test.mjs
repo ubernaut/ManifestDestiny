@@ -35,6 +35,29 @@ test('childProbeFleet autonomously approaches, mines exact elemental mass, and u
   assert.equal(sum.activeMiners, 1);
 });
 
+test('childProbeFleet assignFleetTarget redirects probes in one system and reports harvest rate', () => {
+  const fleet = createChildProbeFleet();
+  fleet.spawnChildProbe({ systemId: 'sys-a', posM: [0, 0, 0], targetBodyId: 'old-1', miningRateKgS: 180 });
+  fleet.spawnChildProbe({ systemId: 'sys-a', posM: [0, 0, 0], targetBodyId: 'old-2', miningRateKgS: 220 });
+  fleet.spawnChildProbe({ systemId: 'sys-b', posM: [0, 0, 0], targetBodyId: 'other-1', miningRateKgS: 150 });
+
+  const moved = fleet.assignFleetTarget('sys-a', 'moon-prime');
+  assert.equal(moved, 2);
+  const sumA = fleet.getFleetSummary('sys-a');
+  const sumB = fleet.getFleetSummary('sys-b');
+  assert.equal(sumA.assignedTargetId, 'moon-prime');
+  assert.equal(sumB.assignedTargetId, 'other-1');
+
+  const inv = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const targetBodies = [
+    { id: 'moon-prime', isStar: false, massKg: 1e22, radiusM: 1e6, posM: [0, 0, 0], elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'rocky', tempK: 250 }) }
+  ];
+  fleet.stepFleet('sys-a', targetBodies, inv, {}, 1.0);
+  const activeSum = fleet.getFleetSummary('sys-a');
+  assert.equal(activeSum.activeMiners, 2);
+  assert.ok(activeSum.totalHarvestRateKgS > 0);
+});
+
 test('workshopCoreBridge enforces scale resource gating, Wings3D hollow refund, and law inspection', () => {
   const inv = createElementalInventory({}, { maxCapacityKg: 100_000 });
   const bridge = createWorkshopCoreBridge({ device: null, inventory: inv });

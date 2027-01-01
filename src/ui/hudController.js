@@ -665,7 +665,7 @@ export function createHudController({
       thermalLine,
       el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
-      el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
+      el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining${(fleetSummary?.totalFleetHarvestedKg || 0) > 10 ? ` · ${formatMassKg(fleetSummary.totalFleetHarvestedKg)} mined` : ''})`)
     );
     if (selBody && targetRangeLabel) {
       const hStr = hohmannTransfer
@@ -730,6 +730,13 @@ export function createHudController({
     camBtn.dataset.testid = 'toggle-probe-camera';
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
     leftPanel.append(camBtn);
+
+    if ((fleetSummary?.count || 0) > 0 && selBody && !selBody.isStar) {
+      const fleetBtn = el('button', 'btn', `Assign Fleet (${fleetSummary.count}) → ${selBody.name || selBody.id}`);
+      fleetBtn.dataset.testid = 'assign-fleet-target';
+      fleetBtn.addEventListener('click', () => callbacks.onAssignFleetTarget?.(selBody.id));
+      leftPanel.append(fleetBtn);
+    }
 
     const tgtSolid = Boolean(selBody && !selBody.isStar && (Number(selBody.radiusM) || 0) < 1.6e7);
     const landBtn = el('button', 'btn warn', tgtSolid ? 'Land on Planet Surface' : 'No Solid Crust (Gas Giant)');

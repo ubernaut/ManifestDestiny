@@ -324,14 +324,22 @@ export function computeSurfaceSkyBodies(landedBody, allBodies = [], { skyDistM =
   });
 }
 
-export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 'entry' } = {}) {
+export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 'entry', peakHeatFluxWM2 = 0, regime = '' } = {}) {
   const u = clamp(Number(progress) || 0, 0, 1);
   const alpha = Math.sin(u * Math.PI) * 0.68;
   const isAtmo = (Number(pressurePa) || 0) >= 200;
   const colorRgb = isAtmo ? [1.0, 0.52, 0.16] : [0.24, 0.86, 1.0];
-  const label = isAtmo
-    ? (mode === 'launch' ? 'ORBITAL ASCENT BURN' : 'ATMOSPHERIC ENTRY · RETRO-BURN')
-    : (mode === 'launch' ? 'POWERED ORBITAL ASCENT' : 'POWERED RETRO-DESCENT');
+  let label;
+  if (isAtmo && mode !== 'launch' && (Number(peakHeatFluxWM2) || 0) > 0) {
+    const q = Number(peakHeatFluxWM2) || 0;
+    const fluxStr = q >= 1e6 ? `${(q / 1e6).toFixed(1)} MW/m²` : `${Math.round(q / 1000)} kW/m²`;
+    const regStr = regime ? String(regime).toUpperCase() : 'ATMOSPHERIC ENTRY';
+    label = `${regStr} · ${fluxStr}`;
+  } else {
+    label = isAtmo
+      ? (mode === 'launch' ? 'ORBITAL ASCENT BURN' : 'ATMOSPHERIC ENTRY · RETRO-BURN')
+      : (mode === 'launch' ? 'POWERED ORBITAL ASCENT' : 'POWERED RETRO-DESCENT');
+  }
   return Object.freeze({ alpha, colorRgb: Object.freeze(colorRgb), label });
 }
 

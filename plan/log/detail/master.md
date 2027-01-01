@@ -394,6 +394,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **77/77 passing**; `npm run build:pages` OK (`docs/` verified, `1.26s`, `7566.7 KiB`, `index` `292.74 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-553 f-I`** Titan-like cryo moon under **ringed `Draco-553 f`** with `P = 1.401 atm · ρ 6.6 kg/m³ · H 9.7 km`!), **`15c-field-workshop-on-surface.png`** (**`Norma-367 (M3V)` corona grazing `Norma-367 b`**, top Workshop card visible!), and **`06-probe-4m-true-scale.png`**.
 - **Next (Milestone 30 candidates):** Fix tiny orphan `s)` wrap on `Cargo: 4.80 t / 347.48 t · Δv 1.9 km/s (I_sp 1835 s)` in `workshopUiController.js`; add **Atmospheric Entry Heating & Regime** display badge right inside `surfaceTransitionVeil` (`ATMOSPHERIC ENTRY · ... MW/m²`); investigate subtle distant-boulder Y curvature droop on `15d-atmospheric-surface-landing.png`; ocean-world & carbon-world surface audits.
 
+### Milestone 30 — Sutton-Graves Entry Heating Banner, Child Fleet Target Assignment & Workshop Wrap Polish (Deploy #29)
+
+- **Entry heating & regime veil (`src/sim/planetSurfaceSim.js`, `src/main.js`, `tests/unit/sphPinsAndOutcrops.test.mjs`):**
+  - Extended `computeSurfaceTransitionVeil` to format Sutton-Graves `peakHeatFluxWM2` (`MW/m²` / `kW/m²`) and atmospheric `regime`; extended atmospheric entry veil duration (`1.0 → 1.8 s`).
+  - Visually verified **`SUPER-GREENHOUSE SHIELD · 288.6 MW/m²`** live on **`15d-atmospheric-surface-landing.png`** (`Draco-701 e (Sub-Neptune)`, **`CH4 Flora`** lavender terrain + amber horizon haze!).
+- **Child VNProbe fleet command (`src/sim/childProbeFleet.js`, `src/ui/hudController.js`, `src/main.js`, `tests/unit/childProbeFleetAndWings.test.mjs`):**
+  - Added `assignFleetTarget(systemId, targetBodyId)`, `totalHarvestRateKgS`, and `assignedTargetId`; wired conditional `Assign Fleet (N) → Target` button and mined total onto `Child Probes:` line without disturbing `720p` layout above fold.
+- **Workshop orphan-wrap fix (`src/workshop/workshopUiController.js`):**
+  - Tightened to crisp single-line `Cargo 4.80 t/347.48 t · Δv 1.9 km/s · Isp 1835s` (`15c-field-workshop-on-surface.png`).
+- **Verification:** `npm test` **78/78 passing**; `npm run build:pages` OK (`docs/` verified, `1.10s`, `7568.1 KiB`, `index` `294.24 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** and **`15c-field-workshop-on-surface.png`**.
+- **Next (Milestone 31 candidates):** Atmospheric molar-mass & regime accuracy polish spotted on **`15d-atmospheric-surface-landing.png`** (`Sub-Neptune` is H₂/He `~0.0023 kg/mol` instead of Earth `0.02897 kg/mol`, and `SUPER-GREENHOUSE` should require warm `tempK > 420 K` vs `HIGH-PRESSURE CRYOGENIC` at `157 K`!); wire **Hohmann Transfer Autopilot** or **Live Surface Wind/Dust Drift**; carbon (`SiC`/graphite) world SPH visual audit.
+
 
 
 

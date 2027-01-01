@@ -108,21 +108,43 @@ export function createChildProbeFleet() {
     return extractedTotal;
   }
 
+  function assignFleetTarget(systemId, targetBodyId) {
+    let count = 0;
+    for (const p of probes) {
+      if (p.systemId !== systemId) continue;
+      p.targetBodyId = targetBodyId || null;
+      count += 1;
+    }
+    return count;
+  }
+
   function listProbes(systemId = null) {
     return systemId ? probes.filter((p) => p.systemId === systemId) : [...probes];
   }
 
   function getFleetSummary(systemId = null) {
     const active = listProbes(systemId);
+    const totalHarvestRateKgS = active.reduce(
+      (s, p) => s + (p.beamActive ? (Number(p.lastHarvestRateKgS) || Number(p.miningRateKgS) || 0) : 0),
+      0
+    );
+    let assignedTargetId = null;
+    if (active.length > 0 && active[0].targetBodyId) {
+      const candidate = active[0].targetBodyId;
+      if (active.every((p) => p.targetBodyId === candidate)) assignedTargetId = candidate;
+    }
     return Object.freeze({
       count: active.length,
       activeMiners: active.filter((p) => p.beamActive).length,
-      totalFleetHarvestedKg: active.reduce((s, p) => s + p.harvestedTotalKg, 0)
+      totalFleetHarvestedKg: active.reduce((s, p) => s + p.harvestedTotalKg, 0),
+      totalHarvestRateKgS,
+      assignedTargetId
     });
   }
 
   return Object.freeze({
     spawnChildProbe,
+    assignFleetTarget,
     stepFleet,
     listProbes,
     getFleetSummary
