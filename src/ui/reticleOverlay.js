@@ -313,6 +313,12 @@ export function createReticleOverlay(canvasEl) {
     // 2. True-scale solar system optical pinpoint glints & non-overlapping labels
     const showSystemMarkers = bodies.length > 0 && nebulaAlpha < 0.75;
     if (showSystemMarkers) {
+      if (probeMarker && log10SpanM < 2.2) {
+        const probePt = toScreen(vp, probeMarker.posChart, widthCss, heightCss);
+        if (probePt) {
+          placedBoxes.push({ x: probePt.x - 105, y: probePt.y - 62, w: 210, h: 124 });
+        }
+      }
       const markerAlpha = 1.0 - smoothstep(0.25, 0.75, nebulaAlpha);
       ctx.save();
       ctx.globalAlpha = markerAlpha;

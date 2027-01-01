@@ -9,6 +9,7 @@ import {
 import {
   buildCoreAssayRecord,
   computeOutcropAutopilotStep,
+  computeSurfaceAtmoFlightFactors,
   computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
   generateSurfaceOutcrops,
@@ -190,4 +191,17 @@ test('computeSurfaceSkyBodies preserves angular scale and frames parent giant + 
   assert.ok(gSky.dirLocal[1] > 0.15, 'parent giant should sit clearly above horizon');
   assert.ok(Math.abs(Math.hypot(...gSky.lightDir) - 1) < 1e-5);
   assert.ok(eph.sunSkyBody !== null);
+});
+
+test('computeSurfaceAtmoFlightFactors scales drag, sink speed, and buoyancy from vacuum to dense atmospheres', () => {
+  const vac = computeSurfaceAtmoFlightFactors(0);
+  const earth = computeSurfaceAtmoFlightFactors(1.225);
+  const venus = computeSurfaceAtmoFlightFactors(45);
+  assert.equal(vac.buoyancyLiftFrac, 0);
+  assert.equal(vac.terminalSinkMS, 28);
+  assert.ok(earth.horizDragRate > vac.horizDragRate);
+  assert.ok(earth.terminalSinkMS < vac.terminalSinkMS);
+  assert.ok(venus.horizDragRate > earth.horizDragRate);
+  assert.ok(venus.terminalSinkMS < 7);
+  assert.ok(venus.buoyancyLiftFrac > 0.15);
 });

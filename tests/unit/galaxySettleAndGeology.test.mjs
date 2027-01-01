@@ -28,17 +28,17 @@ function makeSyntheticSphGrid(w, h, { ocean = true, volcano = true } = {}) {
   return data;
 }
 
-test('computeGalaxySettleFactor runs burst, slows monotonically, and settles at 0.012x', () => {
+test('computeGalaxySettleFactor runs burst, slows monotonically, and settles at 0.0002x', () => {
   assert.equal(computeGalaxySettleFactor(0), 1.0);
-  assert.equal(computeGalaxySettleFactor(2.6), 1.0);
+  assert.equal(computeGalaxySettleFactor(1.6), 1.0);
   let prev = 1.0;
-  for (let t = 2.8; t <= 5.0; t += 0.2) {
+  for (let t = 1.8; t <= 3.4; t += 0.2) {
     const f = computeGalaxySettleFactor(t);
     assert.ok(f <= prev + 1e-9, `expected monotonic slowdown at t=${t}: ${f} <= ${prev}`);
     prev = f;
   }
-  assert.ok(Math.abs(computeGalaxySettleFactor(5.0) - 0.012) < 1e-6);
-  assert.equal(computeGalaxySettleFactor(30.0), 0.012);
+  assert.ok(Math.abs(computeGalaxySettleFactor(3.4) - 0.0002) < 1e-6);
+  assert.equal(computeGalaxySettleFactor(30.0), 0.0002);
 });
 
 test('analyzeSphGeologySnapshot derives tectonics, volcanoes, minerals, and landing sites from SPH grid', () => {

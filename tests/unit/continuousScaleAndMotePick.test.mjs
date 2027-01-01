@@ -5,7 +5,8 @@ import {
   computeScaleBlendWeights,
   createContinuousCameraController,
   idealBodyFramingLog10Span,
-  projectTrueScaleBodyToChart
+  projectTrueScaleBodyToChart,
+  wrapPeriodicMpc
 } from '../../src/core/continuousCamera.js';
 import { AU_M } from '../../src/core/universeConstants.js';
 import { deriveStarSystemFromGalacticLocation } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
@@ -162,4 +163,42 @@ test('assignNonOverlappingDistantShells prevents moon/giant shell intersection w
   const giantAngTrue = giantProj.trueRadiusChart / giantProj.trueDistChart;
   assert.ok(Math.abs(moonProj.radiusChart / nearD - moonAngTrue) < 1e-9);
   assert.ok(Math.abs(giantProj.radiusChart / farD - giantAngTrue) < 1e-9);
+});
+
+test('wrapPeriodicMpc and centerBlend keep observer centered inside spherical Cosmic Web without flip', () => {
+  assert.equal(wrapPeriodicMpc(140, 240), -100);
+  assert.equal(wrapPeriodicMpc(-150, 240), 90);
+  assert.equal(wrapPeriodicMpc(25, 240), 25);
+
+  const cam = createContinuousCameraController({
+    initialLog10SpanM: 24.35,
+    initialYaw: 0.55,
+    initialPitch: 0.08,
+    initialCenterBlend: 1.0
+  });
+  const start = cam.getSnapshot();
+  assert.equal(start.centerBlend, 1.0);
+  assert.ok(Math.hypot(...start.eyeChart) < 1e-9);
+  assert.ok(Math.abs(Math.hypot(...start.targetChart) - 18.0) < 1e-6);
+
+  const startDir = [
+    start.targetChart[0] - start.eyeChart[0],
+    start.targetChart[1] - start.eyeChart[1],
+    start.targetChart[2] - start.eyeChart[2]
+  ];
+  cam.flyTo({ log10SpanM: 21.15, centerBlend: 0.0, durationS: 1.0 });
+  for (let i = 0; i < 10; i += 1) {
+    const mid = cam.step(0.05);
+    const vx = mid.targetChart[0] - mid.eyeChart[0];
+    const vy = mid.targetChart[1] - mid.eyeChart[1];
+    const vz = mid.targetChart[2] - mid.eyeChart[2];
+    const dot = vx * startDir[0] + vy * startDir[1] + vz * startDir[2];
+    assert.ok(dot > 0, 'view direction must never flip during centerBlend transition');
+    assert.ok(Math.abs(Math.hypot(vx, vy, vz) - 18.0) < 1e-5);
+  }
+  for (let i = 0; i < 12; i += 1) cam.step(0.05);
+  const end = cam.getSnapshot();
+  assert.equal(end.centerBlend, 0.0);
+  assert.ok(Math.hypot(...end.targetChart) < 1e-9);
+  assert.ok(Math.abs(Math.hypot(...end.eyeChart) - 18.0) < 1e-6);
 });

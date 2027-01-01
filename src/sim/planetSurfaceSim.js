@@ -343,6 +343,15 @@ export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 
   return Object.freeze({ alpha, colorRgb: Object.freeze(colorRgb), label });
 }
 
+export function computeSurfaceAtmoFlightFactors(rhoAtmKgM3 = 0) {
+  const rho = Math.max(0, Number(rhoAtmKgM3) || 0);
+  const logRho = Math.log10(1 + rho);
+  const horizDragRate = 2.6 + Math.min(4.2, logRho * 2.15);
+  const terminalSinkMS = Math.max(3.8, 28.0 / (1 + logRho * 2.8));
+  const buoyancyLiftFrac = Math.min(0.28, (rho / (rho + 120)) * 0.80);
+  return Object.freeze({ horizDragRate, terminalSinkMS, buoyancyLiftFrac });
+}
+
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
   sphSurfacePatch = null,
@@ -364,6 +373,7 @@ export function createPlanetSurfaceSim(device, {
   });
 
   const env = session.env;
+  const atmoFlight = computeSurfaceAtmoFlightFactors(env.rhoAtmKgM3);
   let posX = 0;
   let posZ = 0;
   let velX = 0;
@@ -466,7 +476,8 @@ export function createPlanetSurfaceSim(device, {
         landed = true;
       }
     } else if (!landed) {
-      velY -= g * 0.45 * dt;
+      const effG = g * (1 - atmoFlight.buoyancyLiftFrac);
+      velY = Math.max(-atmoFlight.terminalSinkMS, velY - effG * 0.45 * dt);
       altitudeAglM += velY * dt;
       if (altitudeAglM <= 0) {
         altitudeAglM = 0;
@@ -476,7 +487,7 @@ export function createPlanetSurfaceSim(device, {
     }
 
     // Horizontal hover/skim traversal across the SPH terrain clipmap
-    const drag = Math.exp(-3.4 * dt);
+    const drag = Math.exp(-atmoFlight.horizDragRate * dt);
     velX = velX * drag + moveX * speedMax * (1 - drag);
     velZ = velZ * drag + moveZ * speedMax * (1 - drag);
     posX += velX * dt;

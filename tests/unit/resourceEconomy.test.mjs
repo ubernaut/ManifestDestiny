@@ -14,6 +14,7 @@ import {
   createElementalInventory,
   derivePlanetaryElementalProfile
 } from '../../src/sim/resourceEconomy.js';
+import { createProbeState, stepResourceHarvesting } from '../../src/sim/probePhysics.js';
 
 test('computePrimitiveElementalBom matches rhoSolid * V and ignores densityKgM3 spoofing', () => {
   const feMat = resolveWorkshopMaterial('Fe');
@@ -145,4 +146,54 @@ test('derivePlanetaryElementalProfile consumes real synthesizeNebularPlanetarySy
   const sum = Object.values(profile.fractions).reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(sum - 1.0) < 1e-9);
   assert.ok(profile.condensates.silFrac >= 0 && profile.condensates.h2oFrac >= 0 && profile.condensates.gasEnvFrac >= 0);
+});
+
+test('derivePlanetaryElementalProfile & harvesting strongly depend on physical body type and gravity well', () => {
+  const star = derivePlanetaryElementalProfile({ isStar: true, radiusKm: 696_340, effectiveTempK: 5778 }, {});
+  assert.equal(star.extractionMethod, 'solar-plasma');
+  assert.ok((star.fractions.H + star.fractions.He) > 0.95);
+  assert.equal(star.fractions.Fe || 0, 0);
+  assert.equal(star.fractions.Ti || 0, 0);
+
+  const giant = derivePlanetaryElementalProfile({ planetClass: 'gas-giant', radiusKm: 69_911, coalescedComposition: { feFrac: 0.2, gasEnvelopeFrac: 0.8 } }, {});
+  assert.equal(giant.extractionMethod, 'gas-scoop');
+  assert.ok((giant.fractions.H + giant.fractions.He) > 0.90);
+  assert.equal(giant.fractions.Fe || 0, 0);
+  assert.equal(giant.fractions.Si || 0, 0);
+
+  const subNep = derivePlanetaryElementalProfile({ planetClass: 'sub-neptune', radiusKm: 18_500, coalescedComposition: { feFrac: 0.35, h2oIceFrac: 0.4, gasEnvelopeFrac: 0.25 } }, {});
+  assert.equal(subNep.extractionMethod, 'envelope-skim');
+  assert.equal(subNep.fractions.Fe || 0, 0);
+  assert.ok(subNep.fractions.H > 0.2 && subNep.fractions.O > 0.2);
+
+  const metalAst = derivePlanetaryElementalProfile({ planetClass: 'metallic-asteroid', isMinorBody: true, radiusKm: 60 }, {});
+  const superEarth = derivePlanetaryElementalProfile({ planetClass: 'super-earth', massEarth: 6.0, radiusKm: 9_500 }, {});
+  assert.equal(metalAst.extractionMethod, 'metallic-mining');
+  assert.ok(metalAst.fractions.Fe > 0.50 && metalAst.fractions.Ti > 0.04);
+  assert.ok(metalAst.orbitalRateMultiplier >= 2.0);
+  assert.ok(superEarth.orbitalRateMultiplier < 0.65);
+
+  const carbonAst = derivePlanetaryElementalProfile({ planetClass: 'carbon-asteroid', isMinorBody: true, radiusKm: 55 }, {});
+  assert.equal(carbonAst.extractionMethod, 'carbide-mining');
+  assert.ok(carbonAst.fractions.C > 0.45 && carbonAst.fractions.Si > 0.18);
+
+  const ocean = derivePlanetaryElementalProfile({ planetClass: 'ocean-world', radiusKm: 8_500, coalescedComposition: { feFrac: 0.45, h2oIceFrac: 0.55 } }, {});
+  assert.equal(ocean.extractionMethod, 'ocean-skim');
+  assert.ok((ocean.fractions.O + ocean.fractions.H) > 0.60);
+  assert.ok((ocean.fractions.Fe || 0) < 0.05);
+
+  // Verify live rate multiplier and He-3 fusion isotope extraction in stepResourceHarvesting
+  const invAst = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const invSe = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const invGas = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const probe = createProbeState({ posM: [0, 0, 0] });
+  const caps = { miningRateKgS: 500 };
+
+  const hAst = stepResourceHarvesting(probe, { id: 'a1', posM: [0, 0, 0], radiusM: 60_000, massKg: 2e18 }, metalAst, invAst, caps, 1.0);
+  const hSe = stepResourceHarvesting(probe, { id: 'se1', posM: [0, 0, 0], radiusM: 9.5e6, massKg: 3.6e25 }, superEarth, invSe, caps, 1.0);
+  const hGas = stepResourceHarvesting(probe, { id: 'g1', posM: [0, 0, 0], radiusM: 7e7, massKg: 1.9e27 }, giant, invGas, caps, 1.0);
+
+  assert.ok(hAst.extractedKg > hSe.extractedKg * 2.0, `Expected metallic asteroid (${hAst.extractedKg}) to harvest >2x faster than Super-Earth (${hSe.extractedKg})`);
+  assert.ok((invGas.snapshot().isotopesKg['He-3'] || 0) > 0, 'Gas giant ram-scoop must harvest He-3');
+  assert.equal(hGas.extractionMethod, 'gas-scoop');
 });

@@ -458,6 +458,35 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **85/85 passing**; `npm run build:pages` OK (`docs/` verified, `1.06s`, `7575.7 KiB`, `index-CHmrgTd1.js` `302.04 kB` / `98.58 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-701 b`**, **EVERY boulder grounded flush** on rolling 256×256 SPH hills, zero floating sky rocks!), **`15-planet-surface-landed.png`** (**`Norma-367 b-I`**, boulders flush along ridge beneath banded giant, drilling **`Ilmenite Vein · 0 m`**!), and **`06-probe-4m-true-scale.png`** (crisp emerald-cyan 3D Keplerian orbit ring, single-line `Follow Probe` + `Orbit Locked`, single-line `v_c 0.79 · v_e 1.12 km/s · e=0.00`, `Land on Planet Surface` above fold!).
 - **Next (Milestone 35 candidates):** Note `Orbit Locked` button color (`primary` class) & `Belt Ore Cluster` label overlap in `06`; **Carbon (`SiC`/graphite) world** SPH visual audit; **Solar Radiation Pressure / Photon Sail** acceleration on silicon wing area; **`surface-geology-lander`** refit terrain clearance check; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification.
 
+### Milestone 35 — Solar Radiation Pressure (Photon Sail), Surface Atmospheric Hover Aerodynamics & Flight HUD Polish
+
+- **First-principles Solar Radiation Pressure (`src/workshop/vnProbeBlueprints.js`, `src/core/orbitalTelemetry.js`, `src/sim/probePhysics.js`, `src/main.js`):**
+  - Exported `solarAreaM2` on probe capabilities, `C_LIGHT_SI = 299_792_458`, and pure `computeSolarRadiationPressureAccel(...)` summing exact Poynting photon pressure `((1 + R) * F) / c` across all host stars into `buildProbeTelemetryBundle`, `stepProbePhysics`, and `#md-probe-live-thermal`'s `SRP µN (µm/s²)` tooltip.
+- **Dense-atmosphere hover aerodynamics (`src/sim/planetSurfaceSim.js`):**
+  - Added pure `computeSurfaceAtmoFlightFactors(rhoAtmKgM3)` modulating horizontal hover drag, terminal sink speed, and buoyancy lift fraction from vacuum (`28 m/s`, `0` buoyancy) through Earth to dense `45 kg/m³` greenhouse worlds (`<7 m/s`, `>0.15` buoyancy).
+- **Visual HUD & reticle polish (`src/styles/app.css`, `src/ui/hudController.js`, `src/ui/reticleOverlay.js`):**
+  - Added `.btn.primary:hover:not(:disabled)` and emerald `.btn.success` styling for `Orbit Locked` matching the emerald-cyan 3D Keplerian orbit ring.
+  - Added a `probeMarker` hull exclusion box (`log10SpanM < 2.2`) so background belt-cluster labels shift cleanly clear of the 4 m VNProbe chassis (`06-probe-4m-true-scale.png`).
+
+### Milestone 36 — Centered Spherical Cosmic Web (Observer Inside Center) & Galaxy Auto-Freeze Settle
+
+- **User directive — Cosmic Web centering, sphere geometry & look-around rotation (`src/core/continuousCamera.js`, `src/render/unified40OomRenderer.js`, `src/main.js`):**
+  - Fixed the `+120 Mpc` off-center bug (`cosmoFocusMpc` previously defaulted to `[halfBox, halfBox, halfBox]` while ULG2 TreePM data is centered on `[0, 0, 0]`).
+  - Added `wrapPeriodicMpc` and `initialCenterBlend` / `centerBlend` on `createContinuousCameraController` so `BIG_BANG` opens with the observer at the exact center `[0, 0, 0]` looking outward in 360° with natural grab-and-look panorama drag, then smoothly blends `1.0 → 0.0` into orbital view on zoom-in with zero camera flip.
+  - Carved the periodic FFT cube into a smooth spherical Hubble/CMB horizon in `PARTICLE_WGSL` (`mode == 0u`, `rNorm <= 1.0`, `edgeFade` + `nearFade`).
+- **User directive — Galaxy slowdown to near-complete freeze (`src/sim/galaxySim.js`, `src/ui/hudController.js`):**
+  - Tuned `computeGalaxySettleFactor` (`burstDurationS: 1.6`, `settleDurationS: 1.8`, `minSpeedFactor: 0.0002` — 5,000× slower) and stopped GPU stepping once auto-locked so star motes sit rock-still in place for effortless clicking (explicit `Resume` enables optional gentle `0.06×` drift).
+
+### Milestone 37 — Object-Dependent Accessible Resource Harvesting & Crisp Cosmic Web Filaments (Deploy #34)
+
+- **User directive — Object-dependent resource harvesting (`src/sim/resourceEconomy.js`, `src/sim/probePhysics.js`, `src/main.js`, `src/ui/hudController.js`):**
+  - Replaced bulk-core condensate bleed in `derivePlanetaryElementalProfile` with physically accessible surface/envelope chemistry across 10 body classes: Star (`solar-plasma`, H/He/He-3/D, **zero `Fe/Si/Ti`**), Gas Giant (`gas-scoop`, H/He/He-3/D, **1.45×**), Sub-Neptune/Ice Giant (`envelope-skim`, H/O/He/C/N, **1.25×**), Metallic Asteroid / Iron World (`metallic-mining`, Fe 62%/Ni 14%/Ti 8%, **2.4×** zero-g), Carbon Asteroid / Carbon Planet (`carbide-mining`, C 52%/Si 22%, **2.1×** zero-g), Comet / Icy Moon (`cryo-sublimation`, **1.55–1.85×**), Ocean World (`ocean-skim`, O/H hydrosphere, **<5% Fe**), Volcanic / Magma (`magma-plume`, O/Si/Fe/S/Ti), Greenhouse (`atmo-crust-ablation`, **0.55×** dense-atmo penalty), and Silicate Rocky / Super-Earth (`silicate-regolith`, gravity-well-scaled **0.42–1.9×**).
+  - Wired `rateMultiplier`, `He-3` / boosted `H-2` isotope extraction, per-body tinted harvesting beams (`beamColorRgb`), percentage + multiplier chips on `Navigation Targets`, target-specific `#md-probe-live-mine` (`probe-harvest-mode`), and dynamic action button verb (`Scoop Atmosphere`, `Mine Metallic Ore`, `Harvest Magma Plume`, etc.).
+- **Cosmic Web filament sharpness (`src/render/unified40OomRenderer.js`, `src/main.js`):**
+  - Widened `nearFade` (`0.08..0.24`) and tightened `pointSize` / `alphaGain` (`0.56`) eliminating foreground lens bokeh washout.
+- **Verification:** `npm test` **89/89 passing**; `npm run build:pages` OK (`docs/` verified, `1.12s`, `7582.8 KiB`, `index-Caavs3sL.js` `309.26 kB` / `101.21 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`01-big-bang.png`** (centered 360° spherical Cosmic Web), **`13-cosmic-web-halos.png`** (`NGC-8251` centered, galaxy frozen), **`06-probe-4m-true-scale.png`** (emerald `Orbit Locked`, zero hull label overlap, `H 73% · He 23% · C 2% · 1.4×` vs `O 34% · Si 24% · Fe 14% · 1.3×`, `Harvest Magma Plume`), and **`08-probe-mining.png`** (live molten beam + sulfur/titanium/silica cargo!).
+- **Next (Milestone 38 candidates):** Shorten `Volcanic Magma Ablation: 1840 kg/s (1.3×)` to single line; **Carbon (`SiC`/graphite) world** SPH visual audit; **`surface-geology-lander`** refit terrain clearance check; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification; subtle orbital apsides (`Pe`/`Ap`) diamonds along the 3D Keplerian orbit ring.
+
 
 
 

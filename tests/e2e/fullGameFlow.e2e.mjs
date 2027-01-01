@@ -35,6 +35,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(bbState1.sm.phase).toBe('BIG_BANG');
   expect(bbState1.cosmology.ageGyr).toBeGreaterThan(0.05);
   expect(bbCam.log10SpanM).toBeGreaterThan(23.5);
+  expect(bbCam.centerBlend).toBeGreaterThan(0.95);
   await page.screenshot({ path: `${shotDir}/01-big-bang.png` });
 
   // 2. Skip to 16.0 Gyr -> verify continuous zoom progression into GALAXY_SELECT (24.6 -> 20.9)
@@ -48,8 +49,10 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await expect(page.getByTestId('galaxy-settle-status')).toContainText('frozen');
   await page.getByTestId('toggle-galaxy-freeze').click();
   const galState = await page.evaluate(() => window.__manifestDestiny.getState());
+  const galCam = await page.evaluate(() => window.__manifestDestiny.getCameraState());
   expect(galState.activeGalaxy).toMatch(/^gal-spiral-/);
   expect(galState.cosmology.ageGyr).toBeCloseTo(16.0, 2);
+  expect(galCam.centerBlend).toBeLessThan(0.05);
   await page.screenshot({ path: `${shotDir}/02-galaxy-select.png` });
 
   // 2b. Pull smoothly out to Cosmic Web scale via Scale Ladder -> verify 16 Gyr spiral halo reticles + direct click!
@@ -268,6 +271,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(probeCam.log10SpanM).toBeGreaterThan(0.6);
   expect(probeCam.log10SpanM).toBeLessThan(1.7);
   await expect(page.getByTestId('probe-thermal-readout')).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTestId('probe-harvest-mode')).toBeVisible({ timeout: 5_000 });
+  const initialHarvestText = await page.getByTestId('probe-harvest-mode').textContent();
+  expect(initialHarvestText).toContain('×');
   const landBox = await page.getByTestId('land-on-planet').boundingBox();
   expect(landBox).not.toBeNull();
   expect(landBox.y + landBox.height).toBeLessThanOrEqual(680);
@@ -283,17 +289,21 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     return { curId, navIds };
   });
   let foundHohmann = false;
+  let sawDifferentHarvestMode = false;
   for (const candId of hohmannCheck.navIds.slice(0, 6)) {
     await page.getByTestId(`nav-${candId}`).click();
     await page.waitForTimeout(80);
+    const modeNow = await page.getByTestId('probe-harvest-mode').textContent();
+    if (modeNow && modeNow !== initialHarvestText) sawDifferentHarvestMode = true;
     const ht = await page.evaluate(() => window.__manifestDestiny.getState().hohmannTransfer);
     if (ht && ht.dvTotalMS > 100 && ht.transferTimeDays > 1) {
       await expect(page.locator('#md-probe-live-target')).toContainText('Δv_H');
       foundHohmann = true;
-      break;
+      if (sawDifferentHarvestMode) break;
     }
   }
   expect(foundHohmann).toBe(true);
+  expect(sawDifferentHarvestMode).toBe(true);
   if (hohmannCheck.curId) {
     await page.getByTestId(`nav-${hohmannCheck.curId}`).click();
     await page.waitForTimeout(120);
@@ -306,6 +316,10 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(circState.probe.freeOrbit).toBe(true);
   expect(circState.orbitalTelemetry).not.toBeNull();
   expect(circState.orbitalTelemetry.eccentricity).toBeLessThan(0.05);
+  expect(circState.solarRadiationAccel.radPressurePa).toBeGreaterThan(0);
+  expect(circState.capabilities.solarAreaM2).toBeGreaterThan(0);
+  const thermTitle = await page.locator('#md-probe-live-thermal').getAttribute('title');
+  expect(thermTitle).toContain('SRP ');
   await expect(page.locator('#md-probe-live-orbit')).toContainText('e=0.0');
   const orbitTitle = await page.locator('#md-probe-live-orbit').getAttribute('title');
   expect(orbitTitle).toContain('Pe ');

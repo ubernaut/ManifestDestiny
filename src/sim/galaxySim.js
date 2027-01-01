@@ -13,12 +13,12 @@ const FEATURED_STAR_COUNT = 12;
 /**
  * Computes the spiral-galaxy simulation speed multiplier over wall-clock time.
  * Runs a brief lively burst so spiral arms form organically, then quintically
- * eases down (~83x slower) so star motes sit nearly still for effortless clicking!
+ * eases down (~5,000x slower) so star motes effectively freeze in place for effortless clicking!
  */
 export function computeGalaxySettleFactor(elapsedS, {
-  burstDurationS = 2.6,
-  settleDurationS = 2.4,
-  minSpeedFactor = 0.012
+  burstDurationS = 1.6,
+  settleDurationS = 1.8,
+  minSpeedFactor = 0.0002
 } = {}) {
   const t = Math.max(0, Number(elapsedS) || 0);
   if (t <= burstDurationS) return 1.0;
@@ -124,6 +124,7 @@ export function createGalaxySim(device, galaxy, {
   let elapsedS = 0;
   let lastSpeedFactor = 1.0;
   let frozen = false;
+  let manualResume = false;
   let stepInFlight = false;
   let readbackInFlight = false;
   let disposed = false;
@@ -155,7 +156,12 @@ export function createGalaxySim(device, galaxy, {
     if (disposed || frozen) return;
     const rawDt = Math.max(0, Math.min(0.1, Number(dtS) || 0.016));
     elapsedS += rawDt;
-    const speedFactor = computeGalaxySettleFactor(elapsedS);
+    const rawFactor = computeGalaxySettleFactor(elapsedS);
+    if (!manualResume && rawFactor <= 0.0005) {
+      lastSpeedFactor = 0;
+      return;
+    }
+    const speedFactor = manualResume ? 0.06 : rawFactor;
     lastSpeedFactor = speedFactor;
     const settled = speedFactor <= 0.02;
     const dt = clamp(rawDt * 0.25 * speedFactor, 0.00001, 0.012);
@@ -182,17 +188,26 @@ export function createGalaxySim(device, galaxy, {
   }
 
   function setFrozen(val) {
-    frozen = Boolean(val);
+    const next = Boolean(val);
+    if (next) {
+      frozen = true;
+      manualResume = false;
+    } else {
+      frozen = false;
+      if (computeGalaxySettleFactor(elapsedS) <= 0.0005) manualResume = true;
+    }
     return frozen;
   }
 
   function getSettleState() {
+    const autoLocked = !manualResume && computeGalaxySettleFactor(elapsedS) <= 0.0005;
     return Object.freeze({
       elapsedS,
-      speedFactor: frozen ? 0 : lastSpeedFactor,
-      settled: frozen || lastSpeedFactor <= 0.02,
-      frozen,
-      progress: clamp(elapsedS / 5.0, 0, 1)
+      speedFactor: (frozen || autoLocked) ? 0 : lastSpeedFactor,
+      settled: frozen || autoLocked || lastSpeedFactor <= 0.02,
+      frozen: frozen || autoLocked,
+      manualFrozen: frozen,
+      progress: clamp(elapsedS / 3.4, 0, 1)
     });
   }
 
@@ -264,7 +279,7 @@ export function createGalaxySim(device, galaxy, {
     getSampleVisibleMote,
     getSettleState,
     setFrozen,
-    isFrozen: () => frozen,
+    isFrozen: () => frozen || (!manualResume && computeGalaxySettleFactor(elapsedS) <= 0.0005),
     getGalaxy: () => galaxy,
     dispose
   });

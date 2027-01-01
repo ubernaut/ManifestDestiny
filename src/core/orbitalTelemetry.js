@@ -6,6 +6,7 @@ export const G0_SI = 9.80665;
 export const R_GAS_SI = 8.314462618;
 export const L_SUN_W = 3.828e26;
 export const SIGMA_SB_SI = 5.670374419e-8;
+export const C_LIGHT_SI = 299_792_458;
 
 /**
  * Computes total bolometric stellar irradiance [W/m^2] at `probePosM` by summing
@@ -38,6 +39,76 @@ export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
   }
 
   return Math.max(0, Math.min(1e8, total));
+}
+
+/**
+ * Computes Poynting photon momentum radiation pressure [Pa], force [N], and outward
+ * acceleration vector [m/s^2] summed across all stars (`b.isStar`) in `bodies`.
+ */
+export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
+  areaM2 = 4,
+  massKg = 10_000,
+  reflectivity = 0.65
+} = {}) {
+  const stars = Array.isArray(bodies) ? bodies.filter((b) => b && b.isStar) : [];
+  if (stars.length === 0) {
+    return Object.freeze({
+      accelMS2: Object.freeze([0, 0, 0]),
+      accelMagMS2: 0,
+      forceN: 0,
+      radPressurePa: 0
+    });
+  }
+
+  const area = Math.max(0, Number(areaM2) || 0);
+  const mass = Math.max(1, Number(massKg) || 10_000);
+  const refl = Math.max(0, Math.min(1, Number(reflectivity) ?? 0.65));
+  const px = Number(probePosM?.[0]) || 0;
+  const py = Number(probePosM?.[1]) || 0;
+  const pz = Number(probePosM?.[2]) || 0;
+
+  let ax = 0;
+  let ay = 0;
+  let az = 0;
+  let totalPRad = 0;
+
+  for (const s of stars) {
+    const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
+    let lumW = 0;
+    if (Number(s.luminositySolar) > 0 && Number.isFinite(Number(s.luminositySolar))) {
+      lumW = Number(s.luminositySolar) * L_SUN_W;
+    } else if (Number(s.effectiveTempK) > 0 && Number.isFinite(Number(s.effectiveTempK))) {
+      const t = Number(s.effectiveTempK);
+      lumW = 4 * Math.PI * rStar * rStar * SIGMA_SB_SI * Math.pow(t, 4);
+    } else {
+      lumW = L_SUN_W;
+    }
+    const sp = Array.isArray(s.posM) ? s.posM : [0, 0, 0];
+    const dx = px - (Number(sp[0]) || 0);
+    const dy = py - (Number(sp[1]) || 0);
+    const dz = pz - (Number(sp[2]) || 0);
+    const distM = Math.hypot(dx, dy, dz);
+    const rEff = Math.max(rStar, distM);
+    const ux = distM > 1e-6 ? dx / distM : 1;
+    const uy = distM > 1e-6 ? dy / distM : 0;
+    const uz = distM > 1e-6 ? dz / distM : 0;
+    const flux = Math.min(1e8, lumW / (4 * Math.PI * rEff * rEff));
+    const pRad = ((1 + refl) * flux) / C_LIGHT_SI;
+    const fStar = pRad * area;
+    ax += ux * (fStar / mass);
+    ay += uy * (fStar / mass);
+    az += uz * (fStar / mass);
+    totalPRad += pRad;
+  }
+
+  const accelMagMS2 = Math.hypot(ax, ay, az);
+  const forceN = accelMagMS2 * mass;
+  return Object.freeze({
+    accelMS2: Object.freeze([ax, ay, az]),
+    accelMagMS2,
+    forceN,
+    radPressurePa: totalPRad
+  });
 }
 
 /**
@@ -418,6 +489,15 @@ export function buildProbeTelemetryBundle({
       localG: localGForBudget
     })
     : null;
+  const sailAreaM2 = capabilities
+    ? (Number(capabilities.solarAreaM2) || 0) + (Number(capabilities.radiatorAreaM2) || 18) * 0.25
+    : 4;
+  const totalMassKg = (Number(capabilities?.totalMassKg) || 10_000) + Math.max(0, Number(inventoryMassKg) || 0);
+  const solarRadiationAccel = computeSolarRadiationPressureAccel(refPosM, bodies, {
+    areaM2: sailAreaM2,
+    massKg: totalMassKg,
+    reflectivity: 0.65
+  });
 
   return Object.freeze({
     localSolarFluxWM2,
@@ -426,6 +506,7 @@ export function buildProbeTelemetryBundle({
     probeThermal,
     propulsionBudget,
     hohmannTransfer,
-    surfaceAtmoProfile
+    surfaceAtmoProfile,
+    solarRadiationAccel
   });
 }

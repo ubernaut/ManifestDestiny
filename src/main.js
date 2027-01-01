@@ -21,7 +21,8 @@ import {
   createContinuousCameraController,
   estimateProjectedRadiusPx,
   idealBodyFramingLog10Span,
-  projectTrueScaleBodyToChart
+  projectTrueScaleBodyToChart,
+  wrapPeriodicMpc
 } from './core/continuousCamera.js';
 import { createElementalInventory } from './sim/resourceEconomy.js';
 import { createStarterVnProbeAssembly } from './workshop/vnProbeBlueprints.js';
@@ -75,6 +76,7 @@ import {
   computeAtmosphericEntryProfile,
   computeCircularizeVelocityMS,
   computeLocalStellarFluxWM2,
+  computeSolarRadiationPressureAccel,
   formatDurationS,
   inferAtmosphericMolarMassKgMol
 } from './core/orbitalTelemetry.js';
@@ -181,12 +183,13 @@ async function boot() {
 
   const sm = createGameStateMachine({ phase: GAME_PHASES.BIG_BANG });
   const continuousCam = createContinuousCameraController({
-    initialLog10SpanM: 24.6,
+    initialLog10SpanM: 24.35,
     initialYaw: 0.55,
-    initialPitch: 0.44,
+    initialPitch: 0.08,
+    initialCenterBlend: 1.0,
     initialFocusM: [0, 0, 0]
   });
-  const scaleBridge = createScaleBridge40Oom({ initialScaleM: Math.pow(10, 24.6) });
+  const scaleBridge = createScaleBridge40Oom({ initialScaleM: Math.pow(10, 24.35) });
   const inventory = createElementalInventory({}, { maxCapacityKg: 60_000 });
   const renderer = createUnified40OomRenderer(device, canvas);
   const reticles = createReticleOverlay(reticleCanvas);
@@ -209,7 +212,7 @@ async function boot() {
   let sphXrayMode = false;
   let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
   let activeGalaxy = null;
-  let cosmoFocusMpc = [cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5];
+  let cosmoFocusMpc = [0, 0, 0];
   let galaxyFocusPos = [0, 0, 0];
   let probeState = createProbeState();
   let lastRenderFrame = null;
@@ -475,11 +478,10 @@ async function boot() {
       || allGalaxies[0];
     if (!chosen) return;
 
-    const halfBox = cosmologySim.getBoxLengthMpc() * 0.5;
     cosmoFocusMpc = [
-      halfBox + (chosen.posMpc?.[0] || 0),
-      halfBox + (chosen.posMpc?.[1] || 0),
-      halfBox + (chosen.posMpc?.[2] || 0)
+      chosen.posMpc?.[0] || 0,
+      chosen.posMpc?.[1] || 0,
+      chosen.posMpc?.[2] || 0
     ];
 
     if (!activeGalaxy || activeGalaxy.id !== chosen.id || !galaxySim) {
@@ -515,10 +517,11 @@ async function boot() {
       });
     }
 
-    // Smooth continuous exponential zoom from Cosmic Web (24.6) -> Spiral Galaxy (21.15) — frames full disk!
+    // Smooth continuous exponential zoom from Cosmic Web sphere center -> Spiral Galaxy (21.15) — frames full disk!
     continuousCam.flyTo({
       log10SpanM: 21.15,
       pitch: 0.56,
+      centerBlend: 0.0,
       focusWorldM: [0, 0, 0],
       durationS: 1.5
     });
@@ -1025,6 +1028,9 @@ async function boot() {
             if (d > target.radiusM + 2.5e10) {
               probeState.autopilotApproach = true;
               hudRef?.showToast(`Approaching ${target.name} to enter mining range...`, 'info');
+            } else if (target.elementalProfile) {
+              const p = target.elementalProfile;
+              hudRef?.showToast(`${p.extractionLabel} · ${(p.orbitalRateMultiplier || 1).toFixed(1)}× rate on ${target.name}`, 'info', 2800);
             }
           }
         }
@@ -1088,10 +1094,10 @@ async function boot() {
           }
         } else if (stopId === 'web') {
           if (curPhase === GAME_PHASES.GALAXY_SELECT) {
-            continuousCam.flyTo({ log10SpanM: 24.6, pitch: 0.44, focusWorldM: [0, 0, 0], durationS: 1.4 });
+            continuousCam.flyTo({ log10SpanM: 24.35, pitch: 0.32, centerBlend: 0.0, focusWorldM: [0, 0, 0], durationS: 1.4 });
           } else if (curPhase !== GAME_PHASES.BIG_BANG) {
             enterGalaxySelect(activeGalaxy?.id);
-            continuousCam.flyTo({ log10SpanM: 24.6, pitch: 0.44, focusWorldM: [0, 0, 0], durationS: 1.6 });
+            continuousCam.flyTo({ log10SpanM: 24.35, pitch: 0.32, centerBlend: 0.0, focusWorldM: [0, 0, 0], durationS: 1.6 });
           }
         }
         hudRef?.update(buildHudContext(true));
@@ -1188,6 +1194,7 @@ async function boot() {
       propulsionBudget: tel.propulsionBudget,
       hohmannTransfer: tel.hohmannTransfer,
       surfaceAtmoProfile: tel.surfaceAtmoProfile,
+      solarRadiationAccel: tel.solarRadiationAccel,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
       orbitalTelemetry: tel.orbitalTelemetry,
@@ -1308,7 +1315,11 @@ async function boot() {
       lastX = e.clientX;
       lastY = e.clientY;
       if (Math.hypot(dx, dy) > 2) dragMoved = true;
-      continuousCam.orbit(-dx * 0.007, dy * 0.006);
+      if (continuousCam.getSnapshot().centerBlend > 0.5) {
+        continuousCam.orbit(dx * 0.007, -dy * 0.006);
+      } else {
+        continuousCam.orbit(-dx * 0.007, dy * 0.006);
+      }
       return;
     }
     const phase = sm.getState().phase;
@@ -1525,6 +1536,7 @@ async function boot() {
         propulsionBudget: tel.propulsionBudget,
         hohmannTransfer: tel.hohmannTransfer,
         surfaceAtmoProfile: tel.surfaceAtmoProfile,
+        solarRadiationAccel: tel.solarRadiationAccel,
         bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
           id: b.id,
           name: b.name || b.id,
@@ -1555,6 +1567,7 @@ async function boot() {
         spanM: s.spanM,
         chartScaleM: s.chartScaleM,
         focusWorldM: [...s.focusWorldM],
+        centerBlend: s.centerBlend,
         isFlying: s.isFlying,
         weights: currentWeights
       };
@@ -1657,7 +1670,7 @@ async function boot() {
       continuousCam.flyTo({ yaw: awayYaw, pitch: 0.14, durationS: 0.45 });
       const caps = workshopBridge.getCapabilities();
       const depletions = net.getDepletionsMap();
-      for (let i = 0; i < 60 && inventory.totalMassKg() < kgTarget; i += 1) {
+      for (let i = 0; i < 120 && inventory.totalMassKg() < kgTarget; i += 1) {
         stepResourceHarvesting(probeState, body, body.elementalProfile, inventory, caps, 1.0, {
           harvestRangeM: 2.5e10,
           depletionsKg: depletions
@@ -1689,7 +1702,7 @@ async function boot() {
     // Gentle orbital camera drift when idle (stops once spiral galaxy settles or hovering a mote!)
     const galSettled = Boolean(galaxySim?.getSettleState()?.settled);
     if (!dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
-      continuousCam.orbit(dtS * (phase === GAME_PHASES.GALAXY_SELECT ? 0.04 : 0.09), 0);
+      continuousCam.orbit(dtS * (phase === GAME_PHASES.BIG_BANG ? 0.035 : (phase === GAME_PHASES.GALAXY_SELECT ? 0.04 : 0.09)), 0);
     }
 
     // Advance residual nebula fade-out cleanly into live N-body system
@@ -1795,32 +1808,37 @@ async function boot() {
     lastProjectedHalos = [];
     if (currentWeights.cosmo > 0.01) {
       const cosmoWs = MPC_M / cam.chartScaleM;
+      const boxL = cosmologySim.getBoxLengthMpc();
+      const bbExpand = phase === GAME_PHASES.BIG_BANG
+        ? (0.45 + 0.55 * Math.pow(clamp(cState.progress, 0, 1), 0.6))
+        : 1.0;
       particleClouds.push({
         buffer: cosmologySim.getResidentBuffer(),
         count: cosmologySim.getParticleCount(),
         mode: 0,
-        worldScale: cosmoWs,
-        pointSize: clamp(0.18 * Math.pow(10, clamp(24.6 - cam.log10SpanM, -0.5, 0.5)), 0.06, 0.42),
-        alphaGain: 0.72 * currentWeights.cosmo,
+        worldScale: cosmoWs * bbExpand,
+        pointSize: clamp(0.105 * Math.pow(10, clamp(24.6 - cam.log10SpanM, -0.5, 0.5)), 0.04, 0.20),
+        alphaGain: 0.56 * currentWeights.cosmo,
         offsetHi: cosmoFocusMpc,
+        aux0: phase === GAME_PHASES.BIG_BANG ? 1.0 : 0.0,
+        boxScale: boxL,
         cmbNorm
       });
       if (currentWeights.cosmo > 0.08 && cosmologySim.getState().reached16Gyr) {
-        const halfBox = cosmologySim.getBoxLengthMpc() * 0.5;
         const popCounts = net.getSnapshot().countsByGalaxy || {};
         for (const g of cosmologySim.getGalaxies()) {
           if (!g.isSpiral && activeGalaxy?.id !== g.id) continue;
+          const dx = wrapPeriodicMpc((g.posMpc?.[0] || 0) - cosmoFocusMpc[0], boxL);
+          const dy = wrapPeriodicMpc((g.posMpc?.[1] || 0) - cosmoFocusMpc[1], boxL);
+          const dz = wrapPeriodicMpc((g.posMpc?.[2] || 0) - cosmoFocusMpc[2], boxL);
+          if (activeGalaxy?.id !== g.id && Math.hypot(dx, dy, dz) > boxL * 0.5) continue;
           lastProjectedHalos.push({
             id: g.id,
             name: g.name,
             isSpiral: g.isSpiral,
             playerCount: popCounts[g.id] || 0,
             isActive: activeGalaxy?.id === g.id,
-            posChart: [
-              (halfBox + (g.posMpc?.[0] || 0) - cosmoFocusMpc[0]) * cosmoWs,
-              (halfBox + (g.posMpc?.[1] || 0) - cosmoFocusMpc[1]) * cosmoWs,
-              (halfBox + (g.posMpc?.[2] || 0) - cosmoFocusMpc[2]) * cosmoWs
-            ]
+            posChart: [dx * cosmoWs, dy * cosmoWs, dz * cosmoWs]
           });
         }
       }
@@ -2223,12 +2241,18 @@ async function boot() {
           }
 
           const driveScale = clamp(cam.spanM * 1e-7, 4.0, 24_000);
+          const srpNow = computeSolarRadiationPressureAccel(probeState.posM, bodies, {
+            areaM2: (caps.solarAreaM2 || 0) + (caps.radiatorAreaM2 || 18) * 0.25,
+            massKg: caps.totalMassKg + inventory.totalMassKg(),
+            reflectivity: 0.65
+          });
           stepProbePhysics(probeState, bodies, caps, {
             thrustVec: [tx, ty, tz],
             boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
             brake: braking,
             inertialDamper: !probeState.freeOrbit,
             coOrbitWithTarget: Boolean(probeState.freeOrbit),
+            solarRadiationAccel: srpNow.accelMS2,
             driveScale
           }, dtS);
         }
@@ -2315,9 +2339,10 @@ async function boot() {
                   const u1 = (k + 1) / segs;
                   const o0 = Math.sin(u0 * 10 + phaseOff) * amp;
                   const o1 = Math.sin(u1 * 10 + phaseOff) * amp;
-                  const colR = sIdx % 2 === 0 ? 0.25 : 1.0;
-                  const colG = sIdx % 2 === 0 ? 0.96 : 0.86;
-                  const colB = sIdx % 2 === 0 ? 1.0 : 0.34;
+                  const beamRgb = targetBody.elementalProfile?.beamColorRgb || [0.25, 0.96, 1.0];
+                  const colR = sIdx % 2 === 0 ? beamRgb[0] : Math.min(1.0, beamRgb[0] * 0.45 + 0.55);
+                  const colG = sIdx % 2 === 0 ? beamRgb[1] : Math.min(1.0, beamRgb[1] * 0.45 + 0.55);
+                  const colB = sIdx % 2 === 0 ? beamRgb[2] : Math.min(1.0, beamRgb[2] * 0.45 + 0.55);
                   lineList.push(
                     startPt[0] + (surfacePt[0] - startPt[0]) * u0 + o0,
                     startPt[1] + (surfacePt[1] - startPt[1]) * u0 + o0 * 0.6,
@@ -2330,6 +2355,7 @@ async function boot() {
                   );
                 }
               }
+              const oreRgb = targetBody.elementalProfile?.beamColorRgb || [0.32, 0.95, 1.0];
               for (let k = 0; k < 8; k += 1) {
                 const frac = ((timeS * 1.4) + k / 8) % 1.0;
                 spheres.push({
@@ -2339,8 +2365,8 @@ async function boot() {
                     surfacePt[2] + (startPt[2] - surfacePt[2]) * frac
                   ],
                   radius: 0.09 + (k % 2) * 0.04,
-                  color0: k % 2 === 0 ? [1.0, 0.90, 0.42] : [0.32, 0.95, 1.0],
-                  color1: [0.35, 0.96, 1.0],
+                  color0: k % 2 === 0 ? oreRgb : [Math.min(1, oreRgb[0] * 0.4 + 0.6), Math.min(1, oreRgb[1] * 0.4 + 0.6), Math.min(1, oreRgb[2] * 0.4 + 0.6)],
+                  color1: oreRgb,
                   kind: 0,
                   emissive: 1.5,
                   seed: k

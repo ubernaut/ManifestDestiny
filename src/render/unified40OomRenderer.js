@@ -190,7 +190,15 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
   if (mode == 0u) {
     let o = iid * 16u;
     let rawPos = vec3<f32>(data[o], data[o + 1u], data[o + 2u]);
-    let rel = rawPos - uCloud.p1.xyz;
+    var rel = rawPos - uCloud.p1.xyz;
+    let boxL = max(1.0, boxScale);
+    if (boxScale > 1.5) {
+      rel = rel - floor(rel / boxL + 0.5) * boxL;
+    }
+    let rNorm = length(rel) / max(1.0, boxL * 0.5);
+    if (boxScale > 1.5 && rNorm > 1.0) { return hideVert(q); }
+    let edgeFade = select(1.0, 1.0 - smoothstep(0.74, 1.0, rNorm), boxScale > 1.5);
+    let nearFade = select(1.0, smoothstep(0.08, 0.24, rNorm), uCloud.p1.w > 0.5);
     let dens = clamp(data[o + 3u] * 0.85 + length(vec3<f32>(data[o + 4u], data[o + 5u], data[o + 6u])) * 0.15, 0.1, 2.5);
     let coolCol = mix(vec3<f32>(0.24, 0.45, 1.0), vec3<f32>(0.96, 0.78, 0.55), clamp(dens * 0.48, 0.0, 1.0));
     let hotCol = mix(vec3<f32>(1.0, 0.36, 0.12), vec3<f32>(1.0, 0.92, 0.70), cmb);
@@ -203,7 +211,7 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
       p = rel * worldScale;
       size = ptSizeBase * mix(0.75, 1.65, clamp(dens * 0.35 + cmb * 0.4, 0.0, 1.0));
     }
-    alpha = alphaGain * mix(0.35, 0.82, clamp(dens * 0.45, 0.0, 1.0));
+    alpha = alphaGain * edgeFade * nearFade * mix(0.35, 0.82, clamp(dens * 0.45, 0.0, 1.0));
   } else if (mode == 1u) {
     let o = iid * 8u;
     let pop = data[o + 7u];

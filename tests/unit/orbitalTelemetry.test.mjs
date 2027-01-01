@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -307,4 +307,18 @@ test('buildProbeTelemetryBundle unifies orbital and surface telemetry calculatio
   assert.ok(Math.abs(surfBundle.localSolarFluxWM2 - 1361.2) < 5, 'surface phase should use landedBody posM for flux');
   assert.ok(surfBundle.surfaceAtmoProfile && surfBundle.surfaceAtmoProfile.regime === 'Dense Aerocapture');
   assert.ok(Math.abs(surfBundle.propulsionBudget.twr - 200_000 / (15_000 * 9.81)) < 1e-6);
+  assert.ok(orbBundle.solarRadiationAccel && orbBundle.solarRadiationAccel.radPressurePa > 0);
+});
+
+test('computeSolarRadiationPressureAccel matches exact Poynting photon pressure at 1 AU and 2 AU', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, luminositySolar: 1.0, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const abs1 = computeSolarRadiationPressureAccel([auM, 0, 0], [sun], { areaM2: 10, massKg: 1_000, reflectivity: 0 });
+  const ref1 = computeSolarRadiationPressureAccel([auM, 0, 0], [sun], { areaM2: 10, massKg: 1_000, reflectivity: 1 });
+  const abs2 = computeSolarRadiationPressureAccel([2 * auM, 0, 0], [sun], { areaM2: 10, massKg: 1_000, reflectivity: 0 });
+  const expectedP0 = L_SUN_W / (4 * Math.PI * auM * auM * C_LIGHT_SI);
+  assert.ok(Math.abs(abs1.radPressurePa - expectedP0) < 0.05e-6, `expected ~4.54 uPa, got ${abs1.radPressurePa}`);
+  assert.ok(Math.abs(ref1.radPressurePa - abs1.radPressurePa * 2) < 1e-10, 'specular reflection must double momentum transfer');
+  assert.ok(abs1.accelMS2[0] > 0 && Math.abs(abs1.accelMS2[1]) < 1e-18 && Math.abs(abs1.accelMS2[2]) < 1e-18);
+  assert.ok(Math.abs(abs2.radPressurePa - abs1.radPressurePa * 0.25) < 1e-9, 'radiation pressure must follow inverse square');
 });

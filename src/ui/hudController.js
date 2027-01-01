@@ -30,6 +30,14 @@ function formatOrbitalDisplay(ot) {
   return { text, title };
 }
 
+function formatThermalTitle(probeThermal, solarRadiationAccel) {
+  const absW = Math.round(probeThermal?.absorbedSolarW || 0);
+  const wasteW = Math.round(probeThermal?.wasteHeatW || 0);
+  const fUn = ((solarRadiationAccel?.forceN || 0) * 1e6).toFixed(1);
+  const aUm = ((solarRadiationAccel?.accelMagMS2 || 0) * 1e6).toFixed(3);
+  return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
+}
+
 function makeMetric(label, valueId, initialText = '—') {
   const wrap = el('div', 'metric-item');
   const lbl = el('span', 'metric-label', label);
@@ -269,7 +277,7 @@ export function createHudController({
   helpClose.addEventListener('click', () => setHelpVisible(false));
   helpHead.append(helpClose);
     const sections = [
-      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then settle to 0.01× drift (or click Freeze) so you can effortlessly click ANY live star mote (double-click to dive).' },
+      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then basically freeze in place (or click Freeze/Resume) so you can effortlessly click ANY live star mote (double-click to dive).' },
       { title: '3D SPH Geology & Planetary Landing', text: 'Inspect any rocky planet, moon, or asteroid for real 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land (or Land on Planet Surface) to descend onto the curved GPU terrain clipmap. Click nearby mineral outcrops for autopilot, deploy beacons synced to PeerCompute, L to touchdown/hover, H to core drill at 2.5× rate, and B for the Field Workshop.' },
       { title: 'VNProbe Flight & Resource-Gated Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle mining laser, F follow/overview, G back to galaxy, B toggle Workshop. 49 real ULG2 materials (SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), Wings3D Smooth/Hollow ops, 3D click-to-select part nudging, 3 Ship Class Refits, and PeerCompute blueprint sharing.' }
     ];
@@ -326,7 +334,7 @@ export function createHudController({
     const settleBadge = el('div', 'item-sub', galaxySettle?.frozen
       ? 'Galaxy frozen — click any star mote'
       : (galaxySettle?.settled
-        ? 'Galaxy settled (0.01× drift)'
+        ? 'Galaxy drifting slowly (0.06×)'
         : `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)...`));
     settleBadge.dataset.testid = 'galaxy-settle-status';
     settleBadge.style.color = galaxySettle?.settled ? 'var(--good)' : 'var(--accent-2)';
@@ -657,7 +665,7 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -674,12 +682,24 @@ export function createHudController({
     powerLine.id = 'md-probe-live-power';
     const thermalLine = el('div', 'item-sub', `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(probeThermal?.equilibriumTempK || 275)} K (${probeThermal?.status || 'Nominal'})`);
     thermalLine.id = 'md-probe-live-thermal';
+    thermalLine.title = formatThermalTitle(probeThermal, solarRadiationAccel);
     thermalLine.dataset.testid = 'probe-thermal-readout';
+    const selProf = selBody?.elementalProfile || null;
+    const effMult = selProf?.orbitalRateMultiplier || 1;
+    const mineLine = el(
+      'div',
+      'item-sub',
+      selProf
+        ? `${selProf.extractionLabel}: ${Math.round((capabilities?.miningRateKgS || 0) * effMult)} kg/s (${effMult.toFixed(1)}×)`
+        : `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`
+    );
+    mineLine.id = 'md-probe-live-mine';
+    mineLine.dataset.testid = 'probe-harvest-mode';
     stats.append(
       massLine,
       powerLine,
       thermalLine,
-      el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
+      mineLine,
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
       el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining${(fleetSummary?.totalFleetHarvestedKg || 0) > 10 ? ` · ${formatMassKg(fleetSummary.totalFleetHarvestedKg)} mined` : ''})`)
     );
@@ -726,7 +746,12 @@ export function createHudController({
       btn.dataset.testid = `nav-${b.id}`;
       const top = el('div', 'item-top');
       top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
-      btn.append(top, el('span', 'item-sub', b.elementalProfile?.topElements?.slice(0, 3).map((e) => e.symbol).join(' · ') || 'ore'));
+      const bProf = b.elementalProfile;
+      const bElemStr = bProf?.topElements?.slice(0, 3)
+        .map((e) => `${e.symbol} ${Math.round(e.fraction * 100)}%`)
+        .join(' · ') || 'ore';
+      const bMultStr = bProf?.orbitalRateMultiplier ? ` · ${bProf.orbitalRateMultiplier.toFixed(1)}×` : '';
+      btn.append(top, el('span', 'item-sub', `${bElemStr}${bMultStr}`));
       btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
       targetList.append(btn);
     }
@@ -737,7 +762,10 @@ export function createHudController({
     warpBtn.id = 'btn-probe-approach';
     warpBtn.dataset.testid = 'probe-approach';
     warpBtn.addEventListener('click', () => callbacks.onApproachTarget?.());
-    const mineBtn = el('button', `btn ${probeState?.miningActive ? 'warn' : 'primary'}`, probeState?.miningActive ? 'Stop Mining' : 'Harvest Resources');
+    const mineLabel = probeState?.miningActive
+      ? 'Stop Harvesting'
+      : (selBody?.elementalProfile?.harvestActionLabel || 'Harvest Resources');
+    const mineBtn = el('button', `btn ${probeState?.miningActive ? 'warn' : 'primary'}`, mineLabel);
     mineBtn.id = 'btn-probe-mine';
     mineBtn.dataset.testid = 'probe-mine';
     mineBtn.addEventListener('click', () => callbacks.onToggleMining?.());
@@ -748,7 +776,7 @@ export function createHudController({
     const camBtn = el('button', 'btn', followProbeCamera ? 'Follow Probe' : 'System Overview');
     camBtn.dataset.testid = 'toggle-probe-camera';
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
-    const circBtn = el('button', `btn${probeState?.freeOrbit ? ' primary' : ''}`, probeState?.freeOrbit ? 'Orbit Locked' : 'Circularize');
+    const circBtn = el('button', `btn${probeState?.freeOrbit ? ' success' : ''}`, probeState?.freeOrbit ? 'Orbit Locked' : 'Circularize');
     circBtn.dataset.testid = 'probe-circularize';
     circBtn.disabled = !selBody;
     circBtn.addEventListener('click', () => callbacks.onCircularizeOrbit?.());
@@ -1111,7 +1139,8 @@ export function createHudController({
           localSolarFluxWM2: ctx.localSolarFluxWM2 || 0,
           probeThermal: ctx.probeThermal || null,
           propulsionBudget: ctx.propulsionBudget || null,
-          hohmannTransfer: ctx.hohmannTransfer || null
+          hohmannTransfer: ctx.hohmannTransfer || null,
+          solarRadiationAccel: ctx.solarRadiationAccel || null
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
@@ -1157,6 +1186,7 @@ export function createHudController({
       if (tEl) {
         const flux = Number(ctx.localSolarFluxWM2) || 0;
         tEl.textContent = `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(ctx.probeThermal?.equilibriumTempK || 275)} K (${ctx.probeThermal?.status || 'Nominal'})`;
+        tEl.title = formatThermalTitle(ctx.probeThermal, ctx.solarRadiationAccel);
       }
       const tgEl = document.getElementById('md-probe-live-target');
       if (tgEl && ctx.targetRangeLabel) {

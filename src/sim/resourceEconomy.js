@@ -442,36 +442,50 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
   const tempK = Number(bodySpec.tempK) || 260;
   const kind = String(bodySpec.planetClass || bodySpec.kind || '').toLowerCase();
   const feH = Number(starSystem.metallicityFeH ?? starSystem.feH ?? 0);
-  const cToO = Number(starSystem.cToO ?? 0.55);
+  const cToO = Number(bodySpec.cToO ?? starSystem.cToO ?? 0.55);
   const metalScale = clamp(Math.pow(10, feH), 0.15, 3.0);
+  const mS = clamp(metalScale, 0.6, 1.65);
 
-  // Pull condensate fractions if present (from `nebularSystemCoalescenceGpu.js` / `causalNebularSystemGenerator.js`)
+  const radiusM = Number(bodySpec.radiusM) > 0
+    ? Number(bodySpec.radiusM)
+    : (Number(bodySpec.radiusKm) > 0 ? Number(bodySpec.radiusKm) * 1000 : 0);
+  const radiusKm = radiusM > 0 ? radiusM / 1000 : 0;
+  const massKg = Number(bodySpec.massKg) > 0
+    ? Number(bodySpec.massKg)
+    : (Number(bodySpec.massSolar) > 0
+      ? Number(bodySpec.massSolar) * 1.98847e30
+      : (Number(bodySpec.massEarth) > 0 ? Number(bodySpec.massEarth) * 5.9722e24 : 0));
+  const gSurface = (massKg > 0 && radiusM > 0)
+    ? (6.67430e-11 * massKg) / (radiusM * radiusM)
+    : 0;
+  const isMinor = Boolean(bodySpec.isMinorBody || bodySpec.isCluster) || (radiusKm > 0 && radiusKm < 600);
+
+  // Pull condensate fractions if present (preserved for interior/SPH/metadata consistency)
   let feFrac = Number(comp.feFrac);
   let silFrac = Number(comp.silicateFrac ?? comp.silFrac);
   let carbonFrac = Number(comp.carbonFrac);
   let h2oFrac = Number(comp.h2oIceFrac ?? comp.h2oFrac);
   let superVolFrac = Number(comp.superVolFrac);
   let gasEnvFrac = Number(comp.gasEnvelopeFrac ?? comp.gasEnvFrac);
-
   const hasCoalesced = [feFrac, silFrac, carbonFrac, h2oFrac, superVolFrac, gasEnvFrac]
     .some((x) => Number.isFinite(x) && x > 0);
 
   if (!hasCoalesced) {
-    // Infer condensates thermodynamically from equilibrium T and planet class (frost line ~170 K)
-    if (kind.includes('gas') || kind.includes('jupiter')) {
+    if (bodySpec.isStar) {
+      feFrac = 0.002; silFrac = 0.003; carbonFrac = 0.005; h2oFrac = 0.01; superVolFrac = 0.01; gasEnvFrac = 0.97;
+    } else if (/gas-giant|hot-jupiter|jupiter/.test(kind) || radiusKm >= 28_000) {
       feFrac = 0.02; silFrac = 0.04; carbonFrac = 0.02; h2oFrac = 0.06; superVolFrac = 0.06; gasEnvFrac = 0.80;
-    } else if (kind.includes('ice-giant') || kind.includes('neptune')) {
+    } else if (/ice-giant|neptune|hycean/.test(kind) || radiusKm >= 16_000) {
       feFrac = 0.06; silFrac = 0.12; carbonFrac = 0.08; h2oFrac = 0.30; superVolFrac = 0.24; gasEnvFrac = 0.20;
-    } else if (kind.includes('iron') || tempK > 950) {
-      feFrac = 0.58; silFrac = 0.36; carbonFrac = 0.05; h2oFrac = 0.005; superVolFrac = 0.005; gasEnvFrac = 0.0;
-    } else if (kind.includes('carbon') || cToO > 0.82) {
+    } else if (/metallic|iron/.test(kind)) {
+      feFrac = 0.62; silFrac = 0.32; carbonFrac = 0.05; h2oFrac = 0.005; superVolFrac = 0.005; gasEnvFrac = 0.0;
+    } else if (/carbon/.test(kind) || cToO > 0.82) {
       feFrac = 0.24; silFrac = 0.32; carbonFrac = 0.36; h2oFrac = 0.05; superVolFrac = 0.03; gasEnvFrac = 0.0;
-    } else if (tempK < 170 || kind.includes('ice') || kind.includes('dwarf') || kind.includes('comet')) {
+    } else if (/comet|icy|cryo|ice|dwarf/.test(kind) || (tempK < 170 && !/volcanic|rocky|silicate|desert|terrestrial|super-earth/.test(kind))) {
       feFrac = 0.10; silFrac = 0.22; carbonFrac = 0.12; h2oFrac = 0.42; superVolFrac = 0.14; gasEnvFrac = 0.0;
-    } else if (kind.includes('ocean') || kind.includes('hycean')) {
+    } else if (/ocean/.test(kind)) {
       feFrac = 0.16; silFrac = 0.34; carbonFrac = 0.08; h2oFrac = 0.36; superVolFrac = 0.06; gasEnvFrac = 0.0;
     } else {
-      // Silicate terrestrial / asteroid rocky body
       feFrac = 0.30; silFrac = 0.58; carbonFrac = 0.04; h2oFrac = 0.06; superVolFrac = 0.02; gasEnvFrac = 0.0;
     }
   } else {
@@ -482,7 +496,6 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     superVolFrac = Math.max(0, Number.isFinite(superVolFrac) ? superVolFrac : 0);
     gasEnvFrac = Math.max(0, Number.isFinite(gasEnvFrac) ? gasEnvFrac : 0);
   }
-
   const cSum = feFrac + silFrac + carbonFrac + h2oFrac + superVolFrac + gasEnvFrac;
   const invC = cSum > 0 ? 1.0 / cSum : 1.0;
   feFrac *= invC;
@@ -492,70 +505,161 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
   superVolFrac *= invC;
   gasEnvFrac *= invC;
 
-  // Map condensate buckets to exact periodic-table elemental mass fractions
-  const raw = {};
-  const add = (sym, w) => { if (w > 0) raw[sym] = (raw[sym] || 0) + w; };
+  // Accessible surface/envelope chemistry & extraction method strictly by physical body layer
+  // (never bleeding deep planetary iron cores into stars, gas giants, sub-Neptunes, or oceans!)
+  let extractionMethod = 'silicate-regolith';
+  let extractionLabel = isMinor ? 'Zero-G Regolith Mining' : 'Orbital Crust Ablation';
+  let harvestActionLabel = 'Harvest Regolith';
+  let orbitalRateMultiplier = isMinor ? 1.9 : clamp(1.12 / Math.sqrt(Math.max(0.5, (gSurface || 6) / 3.2)), 0.42, 1.30);
+  let beamColorRgb = [0.30, 0.94, 1.0];
+  let isVolatileRich = false;
+  let raw = {};
 
-  // Iron-nickel & refractory siderophiles/chalcophiles scaled subtly by host star [Fe/H]
-  add('Fe', feFrac * 0.86);
-  add('Ni', feFrac * 0.08);
-  add('Cu', feFrac * 0.022 * Math.min(1.6, metalScale));
-  add('Ti', feFrac * 0.020 * Math.min(1.6, metalScale));
-  add('W', feFrac * 0.008 * Math.min(1.8, metalScale));
-  add('Au', feFrac * 0.002 * Math.min(2.0, metalScale));
-  add('U', feFrac * 0.004 * Math.min(2.0, metalScale));
-  add('S', feFrac * 0.004);
-
-  // Silicate mantle/crust (MgSiO3 / SiO2 / Al2O3 / CaO / traces of Li)
-  add('O', silFrac * 0.46);
-  add('Si', silFrac * 0.25);
-  add('Mg', silFrac * 0.14);
-  add('Al', silFrac * 0.085);
-  add('Ca', silFrac * 0.045);
-  add('Li', silFrac * 0.012 * Math.min(1.6, metalScale));
-  add('Nd', silFrac * 0.004 * Math.min(1.8, metalScale));
-  add('B', silFrac * 0.004);
-
-  // Refractory organics / carbides (C, SiC)
-  add('C', carbonFrac * (0.78 + 0.12 * clamp(cToO - 0.5, -0.2, 0.4)));
-  add('Si', carbonFrac * 0.10);
-  add('N', carbonFrac * 0.08);
-  add('H', carbonFrac * 0.04);
-
-  // Water ice (H2O exact mass ratio)
-  add('O', h2oFrac * (15.9994 / 18.01528));
-  add('H', h2oFrac * (2.01588 / 18.01528));
-
-  // Supervolatiles (CO2, NH3, CH4, CO)
-  add('O', superVolFrac * 0.34);
-  add('C', superVolFrac * 0.30);
-  add('N', superVolFrac * 0.22);
-  add('H', superVolFrac * 0.14);
-
-  // Primordial H/He envelope (Big Bang BBN 75% H / 25% He)
-  add('H', gasEnvFrac * 0.745);
-  add('He', gasEnvFrac * 0.245);
-  add('C', gasEnvFrac * 0.005);
-  add('N', gasEnvFrac * 0.005);
+  if (bodySpec.isStar) {
+    extractionMethod = 'solar-plasma';
+    extractionLabel = 'Solar Corona Scoop';
+    harvestActionLabel = 'Scoop Solar Plasma';
+    orbitalRateMultiplier = 0.85;
+    beamColorRgb = [1.0, 0.86, 0.34];
+    isVolatileRich = true;
+    raw = { H: 0.72, He: 0.258, O: 0.010, C: 0.007, N: 0.005 };
+  } else if (/gas-giant|hot-jupiter|jupiter/.test(kind) || radiusKm >= 28_000) {
+    extractionMethod = 'gas-scoop';
+    extractionLabel = 'Atmospheric Ram-Scoop';
+    harvestActionLabel = 'Scoop Atmosphere';
+    orbitalRateMultiplier = 1.45;
+    beamColorRgb = [1.0, 0.62, 0.26];
+    isVolatileRich = true;
+    raw = { H: 0.73, He: 0.23, C: 0.018, N: 0.012, O: 0.010 };
+  } else if (/ice-giant|neptune|hycean/.test(kind) || radiusKm >= 16_000) {
+    extractionMethod = 'envelope-skim';
+    extractionLabel = 'Supercritical Envelope Skim';
+    harvestActionLabel = 'Skim Envelope';
+    orbitalRateMultiplier = 1.25;
+    beamColorRgb = [0.36, 0.86, 1.0];
+    isVolatileRich = true;
+    raw = { H: 0.34, O: 0.34, He: 0.14, C: 0.11, N: 0.07 };
+  } else if (/metallic|iron/.test(kind)) {
+    extractionMethod = 'metallic-mining';
+    extractionLabel = isMinor ? 'Zero-G Metallic Core Mining' : 'Iron-Core Surface Ablation';
+    harvestActionLabel = 'Mine Metallic Ore';
+    orbitalRateMultiplier = isMinor ? 2.4 : clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 4.0)), 0.55, 1.25);
+    beamColorRgb = [1.0, 0.78, 0.24];
+    raw = {
+      Fe: 0.615,
+      Ni: 0.140,
+      Ti: 0.075 * mS,
+      Cu: 0.060 * mS,
+      Si: 0.042,
+      W: 0.030 * mS,
+      Au: 0.015 * mS,
+      U: 0.012 * mS,
+      S: 0.010,
+      H: 0.0005
+    };
+  } else if (/carbon/.test(kind) || cToO > 0.82) {
+    extractionMethod = 'carbide-mining';
+    extractionLabel = isMinor ? 'Zero-G Carbide Mining' : 'Carbide Crust Ablation';
+    harvestActionLabel = 'Mine Carbides';
+    orbitalRateMultiplier = isMinor ? 2.1 : clamp(1.10 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 3.8)), 0.50, 1.20);
+    beamColorRgb = [0.28, 0.96, 0.78];
+    raw = {
+      C: 0.515,
+      Si: 0.220,
+      Fe: 0.100,
+      Ti: 0.052 * mS,
+      N: 0.048,
+      Ni: 0.030,
+      Al: 0.022,
+      W: 0.012 * mS,
+      H: 0.001
+    };
+  } else if (/comet|icy|cryo|ice|dwarf/.test(kind) || (tempK < 170 && !/volcanic|rocky|silicate|desert|terrestrial|super-earth/.test(kind))) {
+    extractionMethod = 'cryo-sublimation';
+    extractionLabel = isMinor ? 'Comet Volatile Sublimation' : 'Cryo-Ice Sublimation';
+    harvestActionLabel = 'Sublimate Ice';
+    orbitalRateMultiplier = isMinor ? 1.85 : 1.55;
+    beamColorRgb = [0.50, 0.92, 1.0];
+    isVolatileRich = true;
+    raw = { O: 0.54, C: 0.16, H: 0.12, N: 0.10, Si: 0.04, Mg: 0.02, Fe: 0.015, S: 0.005 };
+  } else if (/ocean/.test(kind)) {
+    extractionMethod = 'ocean-skim';
+    extractionLabel = 'Hydrosphere & Brine Skim';
+    harvestActionLabel = 'Skim Hydrosphere';
+    orbitalRateMultiplier = clamp(1.05 / Math.sqrt(Math.max(0.5, (gSurface || 10) / 5.0)), 0.55, 1.15);
+    beamColorRgb = [0.22, 0.78, 1.0];
+    isVolatileRich = true;
+    raw = { O: 0.58, H: 0.10, Si: 0.12, C: 0.06, Mg: 0.05, Al: 0.04, Ca: 0.025, Fe: 0.02, Li: 0.005 * mS };
+  } else if (/volcanic|lava|magma/.test(kind) || tempK > 900) {
+    extractionMethod = 'magma-plume';
+    extractionLabel = 'Volcanic Magma Ablation';
+    harvestActionLabel = 'Harvest Magma Plume';
+    orbitalRateMultiplier = clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 4) / 3.5)), 0.50, 1.25);
+    beamColorRgb = [1.0, 0.44, 0.18];
+    raw = {
+      O: 0.34,
+      Si: 0.24,
+      Fe: 0.14,
+      Mg: 0.10,
+      S: 0.06,
+      Al: 0.05,
+      Ti: 0.035 * mS,
+      Ca: 0.02,
+      Cu: 0.01 * mS,
+      W: 0.005 * mS,
+      H: 0.0005
+    };
+  } else if (/greenhouse|venus/.test(kind)) {
+    extractionMethod = 'atmo-crust-ablation';
+    extractionLabel = 'CO₂ Cloud & Basalt Skim';
+    harvestActionLabel = 'Skim Greenhouse';
+    orbitalRateMultiplier = 0.55;
+    beamColorRgb = [0.98, 0.76, 0.34];
+    raw = { O: 0.44, C: 0.20, Si: 0.14, S: 0.06, Fe: 0.07, Al: 0.045, Mg: 0.025, Ca: 0.015, Ti: 0.005 * mS };
+  } else {
+    // Default rocky / silicate terrestrial / super-earth / desert / rocky moon
+    const feBias = hasCoalesced ? clamp(0.85 + feFrac * 0.5, 0.85, 1.15) : 1.0;
+    const silBias = hasCoalesced ? clamp(0.85 + silFrac * 0.4, 0.85, 1.15) : 1.0;
+    raw = {
+      O: 0.42 * silBias,
+      Si: 0.24 * silBias,
+      Al: 0.10 * silBias,
+      Mg: 0.08 * silBias,
+      Fe: 0.07 * feBias,
+      Ca: 0.05,
+      Ti: 0.016 * mS,
+      Li: 0.008 * mS,
+      Cu: 0.007 * mS,
+      Ni: 0.005 * feBias,
+      C: 0.005,
+      H: 0.005,
+      Nd: 0.002 * mS,
+      B: 0.002
+    };
+  }
 
   let total = 0;
   for (const w of Object.values(raw)) total += w;
   const fractions = {};
   for (const [sym, w] of Object.entries(raw)) {
-    fractions[sym] = total > 0 ? w / total : 0;
+    if (w > 0) fractions[sym] = total > 0 ? w / total : 0;
   }
 
-  // Dominant element summary
   const ranked = Object.entries(fractions)
     .sort((a, b) => b[1] - a[1])
     .map(([symbol, fraction]) => Object.freeze({ symbol, z: zForSymbol(symbol) || 0, fraction }));
 
   return Object.freeze({
+    extractionMethod,
+    extractionLabel,
+    harvestActionLabel,
+    orbitalRateMultiplier: Number(orbitalRateMultiplier.toFixed(3)),
+    beamColorRgb: Object.freeze(beamColorRgb),
     fractions: Object.freeze(fractions),
     ranked: Object.freeze(ranked),
     topElements: Object.freeze(ranked.slice(0, 6)),
     condensates: Object.freeze({ feFrac, silFrac, carbonFrac, h2oFrac, superVolFrac, gasEnvFrac }),
-    isVolatileRich: (h2oFrac + superVolFrac + gasEnvFrac) > 0.35
+    isVolatileRich
   });
 }
 

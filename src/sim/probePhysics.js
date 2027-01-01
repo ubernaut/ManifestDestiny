@@ -177,6 +177,12 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
     probe.throttle = 0;
   }
 
+  if (Array.isArray(controls?.solarRadiationAccel) && controls.solarRadiationAccel.length >= 3) {
+    ax += Number(controls.solarRadiationAccel[0]) || 0;
+    ay += Number(controls.solarRadiationAccel[1]) || 0;
+    az += Number(controls.solarRadiationAccel[2]) || 0;
+  }
+
   // Semi-implicit symplectic Euler integration
   probe.velMS[0] += ax * dt;
   probe.velMS[1] += ay * dt;
@@ -249,7 +255,8 @@ export function stepResourceHarvesting(
   {
     harvestRangeM = 2.5e10,
     depletionsKg = null,
-    nodeTotalKg = null
+    nodeTotalKg = null,
+    rateMultiplier = null
   } = {}
 ) {
   if (!probe || !targetBody || !elementalProfile || !inventory) {
@@ -285,8 +292,11 @@ export function stepResourceHarvesting(
     return { ok: false, reason: 'node-depleted', extractedKg: 0, yieldsKg: {} };
   }
 
-  const rateKgS = Math.max(1, Number(capabilities?.miningRateKgS) || 180);
-  const dm = clamp(rateKgS * dt, 0, Math.min(invSnap.remainingCapacityKg, nodeRemaining));
+  const effMult = (rateMultiplier !== null && rateMultiplier !== undefined && Number.isFinite(Number(rateMultiplier)))
+    ? Math.max(0.2, Number(rateMultiplier))
+    : Math.max(0.2, Number(elementalProfile?.orbitalRateMultiplier) || 1.0);
+  const effectiveRateKgS = Math.max(1, (Number(capabilities?.miningRateKgS) || 180) * effMult);
+  const dm = clamp(effectiveRateKgS * dt, 0, Math.min(invSnap.remainingCapacityKg, nodeRemaining));
 
   const yieldsKg = {};
   const fracs = elementalProfile.fractions || {};
@@ -298,13 +308,17 @@ export function stepResourceHarvesting(
     if (share > 0) yieldsKg[sym] = share;
   }
 
-  // Provide trace U-235 isotopic fraction proportional to extracted Uranium
+  // Trace isotopic yields depend on extraction method (He-3 / D from plasma & gas giants; U-235 from ores)
+  const method = elementalProfile?.extractionMethod || 'silicate-regolith';
   const yieldsIsoKg = {};
   if (yieldsKg.U > 0) {
     yieldsIsoKg['U-235'] = yieldsKg.U * 0.0072;
   }
+  if ((method === 'solar-plasma' || method === 'gas-scoop') && yieldsKg.He > 0) {
+    yieldsIsoKg['He-3'] = yieldsKg.He * 0.0003;
+  }
   if (yieldsKg.H > 0) {
-    yieldsIsoKg['H-2'] = yieldsKg.H * 0.00015;
+    yieldsIsoKg['H-2'] = yieldsKg.H * ((method === 'solar-plasma' || method === 'gas-scoop') ? 0.00025 : 0.00015);
   }
 
   const res = inventory.addResources(yieldsKg, yieldsIsoKg);
@@ -318,6 +332,9 @@ export function stepResourceHarvesting(
     ok: res.addedKg > 0,
     reason: res.addedKg > 0 ? 'harvested' : 'cargo-full',
     extractedKg: res.addedKg,
-    yieldsKg
+    yieldsKg,
+    extractionMethod: method,
+    extractionLabel: elementalProfile?.extractionLabel || 'Orbital Harvesting',
+    effectiveRateKgS
   };
 }

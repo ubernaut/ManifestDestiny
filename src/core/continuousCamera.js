@@ -31,6 +31,13 @@ export function bandWeight(x, in0, in1, out0, out1) {
   return smoothstep(in0, in1, x) * (1.0 - smoothstep(out0, out1, x));
 }
 
+export function wrapPeriodicMpc(deltaMpc, boxLengthMpc) {
+  const d = Number(deltaMpc) || 0;
+  const L = Number(boxLengthMpc) || 0;
+  if (!(L > 0)) return d;
+  return d - Math.floor(d / L + 0.5) * L;
+}
+
 /**
  * Scale-invariant comfortable whole-body framing across 0.25 km asteroids -> 100 R_sun stars.
  * Matches ULG2 `ulgUniversesDemo.js` (`WORLD_VIEW_SPAN = 16.0`, `CAM_DIST = 18.0`, `fovY = 0.84`).
@@ -226,6 +233,7 @@ export function createContinuousCameraController({
   initialLog10SpanM = 24.6,
   initialYaw = 0.55,
   initialPitch = 0.44,
+  initialCenterBlend = 0,
   initialFocusM = [0, 0, 0]
 } = {}) {
   let log10SpanM = clamp(Number(initialLog10SpanM) || 24.6, LOG10_SPAN_MIN, LOG10_SPAN_MAX);
@@ -234,6 +242,8 @@ export function createContinuousCameraController({
   let targetYaw = yaw;
   let pitch = clamp(Number(initialPitch) || 0.44, -1.42, 1.42);
   let targetPitch = pitch;
+  let centerBlend = clamp(Number(initialCenterBlend) || 0, 0, 1);
+  let targetCenterBlend = centerBlend;
   let focusWorldM = [
     Number(initialFocusM?.[0]) || 0,
     Number(initialFocusM?.[1]) || 0,
@@ -249,6 +259,7 @@ export function createContinuousCameraController({
       targetLog10SpanM = log10SpanM;
       targetYaw = yaw;
       targetPitch = pitch;
+      targetCenterBlend = centerBlend;
       targetFocusWorldM = [...focusWorldM];
     }
   }
@@ -257,6 +268,7 @@ export function createContinuousCameraController({
     log10SpanM: toSpan,
     yaw: toYaw,
     pitch: toPitch,
+    centerBlend: toCenterBlend,
     focusWorldM: toFocus,
     durationS = 1.6,
     onArrive = null
@@ -274,6 +286,8 @@ export function createContinuousCameraController({
     }
     const startPitch = pitch;
     const endPitch = toPitch !== undefined ? clamp(Number(toPitch), -1.42, 1.42) : startPitch;
+    const startCenterBlend = centerBlend;
+    const endCenterBlend = toCenterBlend !== undefined ? clamp(Number(toCenterBlend), 0, 1) : startCenterBlend;
     const startFocus = [...focusWorldM];
     const endFocus = Array.isArray(toFocus)
       ? [Number(toFocus[0]) || 0, Number(toFocus[1]) || 0, Number(toFocus[2]) || 0]
@@ -282,6 +296,7 @@ export function createContinuousCameraController({
     targetLog10SpanM = endSpan;
     targetYaw = endYaw;
     targetPitch = endPitch;
+    targetCenterBlend = endCenterBlend;
     targetFocusWorldM = [...endFocus];
 
     flight = {
@@ -293,6 +308,8 @@ export function createContinuousCameraController({
       endYaw,
       startPitch,
       endPitch,
+      startCenterBlend,
+      endCenterBlend,
       startFocus,
       endFocus,
       trackFocusDynamically: !Array.isArray(toFocus),
@@ -344,23 +361,24 @@ export function createContinuousCameraController({
     const sinP = Math.sin(pitch);
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
-    const eyeChart = [
-      cosP * sinY * CAM_DIST_CHART,
-      sinP * CAM_DIST_CHART,
-      cosP * cosY * CAM_DIST_CHART
-    ];
+    const dir = [cosP * sinY, sinP, cosP * cosY];
+    const eyeDist = CAM_DIST_CHART * (1.0 - centerBlend);
+    const tgtDist = CAM_DIST_CHART * centerBlend;
+    const eyeChart = [dir[0] * eyeDist, dir[1] * eyeDist, dir[2] * eyeDist];
+    const targetChart = [-dir[0] * tgtDist, -dir[1] * tgtDist, -dir[2] * tgtDist];
     return {
       log10SpanM,
       targetLog10SpanM,
       spanM,
       chartScaleM,
       eyeChart,
-      targetChart: [0, 0, 0],
+      targetChart,
       camDistChart: CAM_DIST_CHART,
       fovYRad: CAM_FOV_Y_RAD,
       workshopCamDistM: CAM_DIST_CHART * chartScaleM,
       yaw,
       pitch,
+      centerBlend,
       focusWorldM: [...focusWorldM],
       isFlying: Boolean(flight)
     };
@@ -375,6 +393,7 @@ export function createContinuousCameraController({
       log10SpanM = flight.startSpan + (flight.endSpan - flight.startSpan) * e;
       yaw = flight.startYaw + (flight.endYaw - flight.startYaw) * e;
       pitch = flight.startPitch + (flight.endPitch - flight.startPitch) * e;
+      centerBlend = flight.startCenterBlend + (flight.endCenterBlend - flight.startCenterBlend) * e;
       if (flight.trackFocusDynamically) {
         // Blend smoothly in f64 from flight.startFocus straight onto the LIVE targetFocusWorldM
         // so at u=1.0 focusWorldM equals targetFocusWorldM to exact IEEE-754 precision!
@@ -402,6 +421,7 @@ export function createContinuousCameraController({
       log10SpanM += (targetLog10SpanM - log10SpanM) * k;
       yaw += (targetYaw - yaw) * k;
       pitch += (targetPitch - pitch) * k;
+      centerBlend += (targetCenterBlend - centerBlend) * k;
       // Lock focusWorldM directly onto live target so moving planets & 4 m probes never lag out of frame!
       focusWorldM = [...targetFocusWorldM];
     }

@@ -446,6 +446,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
 
   let coilThrustN = 0;
   let solarPowerW = 0;
+  let solarAreaM2 = 0;
   let nuclearPowerW = 0;
   let miningPowerW = 0;
   let cargoVolM3 = 0;
@@ -476,6 +477,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     // Power: crystalline silicon / semiconductor panels scale with inverse-square solar flux
     if (p.material === 'Si' || p.material === 'GaAs') {
       solarPowerW += faceAreaM2 * Math.max(12.0, localSolarFluxWM2) * 0.24;
+      solarAreaM2 += faceAreaM2;
     }
     // Nuclear power: actinide/fissile isotopes (U-235, Pu-239, UO2, Th)
     if (p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.isotope === 'U-235' || p.isotope === 'Pu-239') {
@@ -517,6 +519,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     busPowerW,
     powerW,
     solarPowerW,
+    solarAreaM2,
     nuclearPowerW,
     thrustN,
     maxAccelMS2,
