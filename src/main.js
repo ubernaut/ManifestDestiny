@@ -32,8 +32,8 @@ import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
-import { latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
-import { createPlanetSurfaceSim } from './sim/planetSurfaceSim.js';
+import { isCryoWorldEffective, latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
+import { computeSurfaceTransitionVeil, createPlanetSurfaceSim } from './sim/planetSurfaceSim.js';
 import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
   bodyPositionM,
@@ -188,6 +188,7 @@ async function boot() {
   let residualNebulaFade = 0;
   let systemSim = null;
   let surfaceSim = null;
+  let surfaceTransition = null;
   let selectedLandingSiteId = null;
   let sphXrayMode = false;
   let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
@@ -369,6 +370,7 @@ async function boot() {
   }
 
   function disposeSurfaceSim() {
+    surfaceTransition = null;
     if (surfaceSim) {
       try { surfaceSim.dispose(); } catch { /* ignore */ }
       surfaceSim = null;
@@ -657,6 +659,13 @@ async function boot() {
       landingSite: chosenSite,
       geology: insp.geology
     });
+    surfaceTransition = {
+      mode: 'entry',
+      elapsedS: 0,
+      durationS: 1.0,
+      pressurePa: Number(body.surfacePressurePa) || 0,
+      onDone: null
+    };
     missionFlags.hasLandedOnPlanet = true;
     missionFlags.hasDeployedProbe = true;
     if (sm.getState().phase !== GAME_PHASES.PLANET_SURFACE) {
@@ -677,14 +686,27 @@ async function boot() {
   }
 
   function launchToOrbitFromSurface() {
-    if (!surfaceSim) return;
-    disposeSurfaceSim();
+    if (!surfaceSim || surfaceTransition?.mode === 'launch') return;
+    const pressurePa = Number(surfaceSim.getSurfaceRenderState()?.pressurePa) || 0;
+    surfaceSim.triggerAscentBurn?.();
     audio.setMiningHum(false);
     audio.playWarpWhoosh();
-    sm.transition(GAME_PHASES.PROBE_PLAY);
-    continuousCam.flyTo({ log10SpanM: 1.05, pitch: 0.16, durationS: 1.0 });
-    hudRef?.showToast('Launched to orbit above surface!', 'success', 2600);
-    hudRef?.update(buildHudContext(true));
+    continuousCam.flyTo({ log10SpanM: 0.85, pitch: 0.36, durationS: 0.65 });
+    surfaceTransition = {
+      mode: 'launch',
+      elapsedS: 0,
+      durationS: 0.65,
+      pressurePa,
+      onDone: () => {
+        disposeSurfaceSim();
+        audio.setMiningHum(false);
+        audio.playWarpWhoosh();
+        sm.transition(GAME_PHASES.PROBE_PLAY);
+        continuousCam.flyTo({ log10SpanM: 1.15, pitch: 0.16, durationS: 0.85 });
+        hudRef?.showToast('Launched to orbit above surface!', 'success', 2600);
+        hudRef?.update(buildHudContext(true));
+      }
+    };
   }
 
   function openWorkshopSmooth() {
@@ -1900,6 +1922,7 @@ async function boot() {
             cooling: b.isStar ? 1.0 : cool,
             emissive: b.isStar ? 1.4 : 0,
             hasOcean,
+            isCryo: isCryoWorldEffective(isSphBody ? activeSphMap : {}, b),
             lightDir: proj.lightDir,
             lightDir2: secLight.lightDir2,
             light2Intensity: secLight.intensity,
@@ -2179,6 +2202,25 @@ async function boot() {
     // 5. Transparent ULG2 Workshop PBR VNProbe overlay — ZERO hard cut between Flight & Workshop!
     const inSurfaceView = Boolean(surfaceSim && (phase === GAME_PHASES.PLANET_SURFACE || (workshopMode && workshopReturnPhase === GAME_PHASES.PLANET_SURFACE)));
     if (inSurfaceView) {
+      let entryVeil = null;
+      if (surfaceTransition) {
+        surfaceTransition.elapsedS += dtS;
+        const u = surfaceTransition.elapsedS / Math.max(0.05, surfaceTransition.durationS);
+        if (u >= 1.0) {
+          const cb = surfaceTransition.onDone;
+          surfaceTransition = null;
+          if (cb) {
+            cb();
+            requestAnimationFrame(frame);
+            return;
+          }
+        } else {
+          entryVeil = computeSurfaceTransitionVeil(u, {
+            pressurePa: surfaceTransition.pressurePa,
+            mode: surfaceTransition.mode
+          });
+        }
+      }
       let strafe = touchThrustVec[0];
       let throttle = -touchThrustVec[2];
       let ascend = touchThrustVec[1];
@@ -2375,6 +2417,7 @@ async function boot() {
           outcrops: sState.outcrops || [],
           beacons: radarBeacons
         },
+        entryVeil,
         miningBeamOverlay: surfMiningOverlay
       });
 

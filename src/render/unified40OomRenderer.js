@@ -516,12 +516,20 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
       albedo = mix(vec3<f32>(0.02, 0.12, 0.36), vec3<f32>(0.08, 0.38, 0.64), depthF);
       specAmt = 0.72;
     } else {
-      let highland = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(comp * 0.8 + (elev - seaLvl) * 1.4, 0.0, 1.0));
+      let refElev = select(0.35, seaLvl, inst.extra.w > 0.5);
+      let highland = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(comp * 0.72 + (elev - refElev) * 1.45, 0.0, 1.0));
       let lush = mix(highland, vec3<f32>(0.18, 0.48, 0.24), clamp(moist * 0.65 * inst.extra.w, 0.0, 0.72));
       let ridged = mix(lush, vec3<f32>(0.42, 0.37, 0.33), ridgeSlope * 0.55);
       albedo = ridged;
-      if (elev > seaLvl + 0.32 || abs(n.y) > 0.80) {
-        albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), clamp((elev - seaLvl - 0.28) * 3.0 + (abs(n.y) - 0.78) * 3.5, 0.0, 0.88));
+      let iceCapOcean = (inst.extra.w > 0.5) && (elev > seaLvl + 0.32 || abs(n.y) > 0.80);
+      let iceCapCryo = (inst.extra.y > 0.5) && (elev > 0.42 || abs(n.y) > 0.58);
+      if (iceCapOcean || iceCapCryo) {
+        let capAmt = select(
+          clamp((elev - 0.38) * 2.8 + (abs(n.y) - 0.55) * 3.2, 0.0, 0.88),
+          clamp((elev - seaLvl - 0.28) * 3.0 + (abs(n.y) - 0.78) * 3.5, 0.0, 0.88),
+          iceCapOcean
+        );
+        albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), capAmt);
       }
     }
     // Active SPH volcanic hotspots & tectonic rifts glow even on cooled planets!
@@ -561,7 +569,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     } else {
       albedo = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp((elev - 0.35) * 2.2, 0.0, 1.0));
     }
-    if (lat > 0.78 && cool > 0.55) {
+    if (lat > 0.78 && cool > 0.55 && (inst.extra.w > 0.5 || inst.extra.y > 0.5)) {
       albedo = mix(albedo, vec3<f32>(0.88, 0.93, 0.98), clamp((lat - 0.78) * 5.0, 0.0, 0.9));
     }
     if (cool < 0.99) {
@@ -1460,7 +1468,7 @@ export function createUnified40OomRenderer(device, canvas) {
         spData[o + 0] = s.pos[0]; spData[o + 1] = s.pos[1]; spData[o + 2] = s.pos[2]; spData[o + 3] = s.radius;
         spData[o + 4] = s.color0[0]; spData[o + 5] = s.color0[1]; spData[o + 6] = s.color0[2]; spData[o + 7] = s.kind ?? 1;
         spData[o + 8] = s.color1[0]; spData[o + 9] = s.color1[1]; spData[o + 10] = s.color1[2]; spData[o + 11] = s.atm ?? 0.15;
-        spData[o + 12] = s.cooling ?? 1.0; spData[o + 13] = 0.0; spData[o + 14] = s.emissive ?? 0.0; spData[o + 15] = s.hasOcean ? 1.0 : 0.0;
+        spData[o + 12] = s.cooling ?? 1.0; spData[o + 13] = s.isCryo ? 1.0 : 0.0; spData[o + 14] = s.emissive ?? 0.0; spData[o + 15] = s.hasOcean ? 1.0 : 0.0;
         spData[o + 16] = s.seed ?? (i + 1) * 1.37; spData[o + 17] = ld[0] || 0; spData[o + 18] = ld[1] || 0; spData[o + 19] = ld[2] || 0;
         spData[o + 20] = ld2[0] || 0; spData[o + 21] = ld2[1] || 0; spData[o + 22] = ld2[2] || 0; spData[o + 23] = s.light2Intensity ?? 0;
         spData[o + 24] = l2c[0] || 0; spData[o + 25] = l2c[1] || 0; spData[o + 26] = l2c[2] || 0; spData[o + 27] = 0;

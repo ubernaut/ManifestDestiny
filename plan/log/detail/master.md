@@ -216,5 +216,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **54/54 passing**; `npm run build:pages` OK (`docs/` verified, `7531.8 KiB`); `npm run test:e2e` **3/3 passing** (`cycleStability` 8.8s, `fullGameFlow` 47.9s, `multiplayerTwoTabs` 6.8s); visually audited `05-planet-closeup-true-scale.png`, `11-rocky-sph-true-scale.png`, `14-asteroid-jagged-closeup.png`, and `15-planet-surface-landed.png`.
 - **Next (Milestone 16 candidates):** Prevent `Ilmenite Vein` tag from overlapping `surfaceRadar` circle in `reticleOverlay.js`; gate high-latitude white frost/snow shading in `SPHERE_WGSL` so airless volcanic moons render dark basaltic maria with fiery sulfur fissures instead of white frosting; mobile `390×844` `PLANET_SURFACE` check.
 
+### Milestone 16 — Dry/Volcanic SPH Surface Shading, Continuous Entry/Ascent Veils & Radar Tag Exclusion (Deploy #15)
+
+- **Rich first-principles SPH surface shading (`src/render/unified40OomRenderer.js`, `src/main.js`):**
+  - Passed per-body `isCryo: isCryoWorldEffective(isSphBody ? activeSphMap : {}, b)` via `spData[o + 13]` (`inst.extra.y`).
+  - Anchored dry-world topographic normalization to `refElev = select(0.35, seaLvl, inst.extra.w > 0.5)` and gated white polar/highland snow caps strictly to ocean or true cryo worlds. Transformed `Norma-367 b-I` from washed-out frost-white into Io-like golden-sulfur volcanic crust with dark basaltic ridges, and `Belt Ore Cluster 1` into deep gunmetal-bronze iron/silicate rock.
+- **Continuous entry & orbital ascent transitions (`src/sim/planetSurfaceSim.js`, `src/main.js`, `src/ui/reticleOverlay.js`):**
+  - Exported pure `computeSurfaceTransitionVeil(progress, { pressurePa, mode })` (`sin(u*PI)*0.68` envelope; warm plasma for `P >= 200 Pa`, cool cyan retro-plume for vacuum) and added `triggerAscentBurn()` with `42 m` retro-burn start and smooth `0.65 s` orbital ascent transition before returning to `PROBE_PLAY`.
+- **Surface radar collision exclusion (`src/ui/reticleOverlay.js`):**
+  - Reserved the circular `120m` `surfaceRadar` bounding box in `placedBoxes` prior to placing `surfaceMarkers` tags and extended fallback vertical offset search (`[0, -18, 18, -36, 36, -54, 54]`).
+- **Verification:** `npm test` **55/55 passing**; `npm run build:pages` OK (`docs/` verified, `7534.5 KiB`); `npm run test:e2e` **3/3 passing** (`cycleStability` 9.3s, `fullGameFlow` 48.8s, `multiplayerTwoTabs` 6.7s); visually audited `11-rocky-sph-true-scale.png`, `14-asteroid-jagged-closeup.png`, and `15-planet-surface-landed.png`.
+- **Next (Milestone 17 candidates):** Bilinear filtering on `sphGeo` equirectangular map lookup in `SPHERE_WGSL` (eliminates faint texel stepping visible close-up on `Norma-367 b-I`!); mobile `390×844` `PLANET_SURFACE` layout & touch playability verification; multi-planet biome audit (Earth-like ocean world & icy cryo-plume moon).
+
+
 
 

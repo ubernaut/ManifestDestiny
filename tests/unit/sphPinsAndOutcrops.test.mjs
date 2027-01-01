@@ -8,6 +8,7 @@ import {
 } from '../../src/sim/planetaryGeologyEngine.js';
 import {
   computeOutcropAutopilotStep,
+  computeSurfaceTransitionVeil,
   generateSurfaceOutcrops
 } from '../../src/sim/planetSurfaceSim.js';
 import { buildSphereMesh } from '../../src/render/unified40OomRenderer.js';
@@ -105,4 +106,19 @@ test('buildSphereMesh uses strictly outward-facing CCW triangle winding', () => 
     checked += 1;
   }
   assert.ok(checked > 100);
+});
+
+test('computeSurfaceTransitionVeil fades smoothly from 0 -> peak -> 0 for atmospheric & vacuum modes', () => {
+  const e0 = computeSurfaceTransitionVeil(0, { pressurePa: 101325, mode: 'entry' });
+  const eMid = computeSurfaceTransitionVeil(0.5, { pressurePa: 101325, mode: 'entry' });
+  const e1 = computeSurfaceTransitionVeil(1, { pressurePa: 101325, mode: 'entry' });
+  assert.ok(Math.abs(e0.alpha) < 1e-6);
+  assert.ok(Math.abs(e1.alpha) < 1e-6);
+  assert.ok(Math.abs(eMid.alpha - 0.68) < 1e-6);
+  assert.match(eMid.label, /ATMOSPHERIC ENTRY/);
+  assert.ok(eMid.colorRgb[0] > eMid.colorRgb[2]); // warm plasma
+
+  const vMid = computeSurfaceTransitionVeil(0.5, { pressurePa: 0, mode: 'launch' });
+  assert.match(vMid.label, /POWERED ORBITAL ASCENT/);
+  assert.ok(vMid.colorRgb[2] > vMid.colorRgb[0]); // cool cyan retro-burn
 });

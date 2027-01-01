@@ -109,6 +109,7 @@ export function createReticleOverlay(canvasEl) {
     surfaceMarkers = [],
     groundShadow = null,
     surfaceRadar = null,
+    entryVeil = null,
     miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
@@ -143,6 +144,20 @@ export function createReticleOverlay(canvasEl) {
     }
 
     const placedBoxes = [];
+    // Reserve circular Surface Radar footprint before placing any floating tags so zero labels overlap it!
+    const hasRadar = Boolean(surfaceRadar && Array.isArray(surfaceRadar.probeXZ));
+    const radarIsWide = widthCss > 920;
+    const radarCx = radarIsWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 62;
+    const radarCy = radarIsWide ? heightCss - 112 : heightCss - 160;
+    const radarR = radarIsWide ? 46 : 38;
+    if (hasRadar) {
+      placedBoxes.push({
+        x: radarCx - radarR - 8,
+        y: radarCy - radarR - 8,
+        w: (radarR + 8) * 2,
+        h: (radarR + 8) * 2 + 18
+      });
+    }
 
     function drawTag(text, x, y, color = '#dbeeff', borderColor = null, force = false) {
       const padX = 4;
@@ -159,17 +174,19 @@ export function createReticleOverlay(canvasEl) {
       if (tx < minLeft) tx = minLeft;
       let box = { x: tx, y: ty, w, h };
       if (overlapsAny(box, placedBoxes)) {
-        if (!force) return false;
-        const offsets = [0, -18, 18, -36, 36];
+        const offsets = [0, -18, 18, -36, 36, -54, 54];
+        let placed = false;
         for (const off of offsets) {
           const candY = Math.max(44, Math.min(heightCss - 60 - h, ty + off));
           const cand = { x: tx, y: candY, w, h };
           if (!overlapsAny(cand, placedBoxes)) {
             box = cand;
             ty = candY;
+            placed = true;
             break;
           }
         }
+        if (!placed && !force) return false;
       }
       placedBoxes.push(box);
       ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
@@ -547,12 +564,11 @@ export function createReticleOverlay(canvasEl) {
     }
 
     // 5. Sleek circular Surface Radar compass (bottom-right open viewport margin on PLANET_SURFACE)
-    if (surfaceRadar && Array.isArray(surfaceRadar.probeXZ)) {
+    if (hasRadar) {
       const rangeM = 120;
-      const isWide = widthCss > 920;
-      const cx = isWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 62;
-      const cy = isWide ? heightCss - 112 : heightCss - 160;
-      const r = isWide ? 46 : 38;
+      const cx = radarCx;
+      const cy = radarCy;
+      const r = radarR;
       const [px0, pz0] = surfaceRadar.probeXZ;
       const yaw = Number(surfaceRadar.yawRad) || 0;
       const cY = Math.cos(yaw);
@@ -643,6 +659,47 @@ export function createReticleOverlay(canvasEl) {
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
       ctx.fillStyle = 'rgba(180, 210, 240, 0.72)';
       ctx.fillText('120m', cx, cy + r + 10);
+      ctx.restore();
+    }
+
+    // 6. Continuous atmospheric entry plasma / vacuum retro-burn transition veil
+    if (entryVeil && (entryVeil.alpha || 0) > 0.01) {
+      const a = Math.max(0, Math.min(0.85, Number(entryVeil.alpha) || 0));
+      const rgb = Array.isArray(entryVeil.colorRgb) ? entryVeil.colorRgb : [0.24, 0.86, 1.0];
+      const r8 = Math.round(rgb[0] * 255);
+      const g8 = Math.round(rgb[1] * 255);
+      const b8 = Math.round(rgb[2] * 255);
+      const maxR = Math.hypot(widthCss, heightCss) * 0.58;
+      ctx.save();
+      const grad = ctx.createRadialGradient(
+        widthCss * 0.5,
+        heightCss * 0.5,
+        maxR * 0.24,
+        widthCss * 0.5,
+        heightCss * 0.5,
+        maxR
+      );
+      grad.addColorStop(0, `rgba(${r8},${g8},${b8},0)`);
+      grad.addColorStop(0.68, `rgba(${r8},${g8},${b8},${(a * 0.35).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${r8},${g8},${b8},${(a * 0.92).toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, widthCss, heightCss);
+
+      if (entryVeil.label) {
+        ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        const pillText = String(entryVeil.label);
+        const pw = ctx.measureText(pillText).width + 24;
+        const px = widthCss * 0.5 - pw * 0.5;
+        const py = Math.max(66, heightCss * 0.14);
+        ctx.fillStyle = `rgba(6, 12, 24, ${(0.78 * Math.min(1, a * 2.1)).toFixed(3)})`;
+        ctx.fillRect(px, py, pw, 26);
+        ctx.strokeStyle = `rgba(${r8},${g8},${b8},${Math.min(1, a * 2.2).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(px, py, pw, 26);
+        ctx.fillStyle = `rgba(240, 249, 255, ${Math.min(1, a * 2.4).toFixed(3)})`;
+        ctx.fillText(pillText, widthCss * 0.5, py + 13);
+      }
       ctx.restore();
     }
   }

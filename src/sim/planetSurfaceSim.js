@@ -75,6 +75,17 @@ export function computeOutcropAutopilotStep(probeXZ = [0, 0], targetXZ = [0, 0],
   };
 }
 
+export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 'entry' } = {}) {
+  const u = clamp(Number(progress) || 0, 0, 1);
+  const alpha = Math.sin(u * Math.PI) * 0.68;
+  const isAtmo = (Number(pressurePa) || 0) >= 200;
+  const colorRgb = isAtmo ? [1.0, 0.52, 0.16] : [0.24, 0.86, 1.0];
+  const label = isAtmo
+    ? (mode === 'launch' ? 'ORBITAL ASCENT BURN' : 'ATMOSPHERIC ENTRY · RETRO-BURN')
+    : (mode === 'launch' ? 'POWERED ORBITAL ASCENT' : 'POWERED RETRO-DESCENT');
+  return Object.freeze({ alpha, colorRgb: Object.freeze(colorRgb), label });
+}
+
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
   sphSurfacePatch = null,
@@ -101,9 +112,10 @@ export function createPlanetSurfaceSim(device, {
   let velX = 0;
   let velY = 0;
   let velZ = 0;
-  let altitudeAglM = 28.0; // Starts in smooth powered retro-burn descent!
+  let altitudeAglM = 42.0; // Starts in smooth powered retro-burn descent!
   let autoLanding = true;
   let landed = false;
+  let ascentActive = false;
   let drillRequested = false;
   let autopilotOutcropId = null;
   let stepInFlight = false;
@@ -125,7 +137,17 @@ export function createPlanetSurfaceSim(device, {
     const speedMax = boost ? 42.0 : 18.0;
     const g = Math.max(0.05, Number(env.gravityMS2) || 9.81);
 
-    if (moveX !== 0 || moveZ !== 0 || thrustUp > 0.1) {
+    if (ascentActive) {
+      autoLanding = false;
+      autopilotOutcropId = null;
+      landed = false;
+      drillRequested = false;
+      velY = Math.min(85.0, velY + (g * 2.2 + 42.0) * dt);
+      altitudeAglM += velY * dt;
+      moveX = 0;
+      moveZ = 0;
+      thrustUp = 1;
+    } else if (moveX !== 0 || moveZ !== 0 || thrustUp > 0.1) {
       autoLanding = false;
       autopilotOutcropId = null;
     } else if (autopilotOutcropId) {
@@ -151,8 +173,8 @@ export function createPlanetSurfaceSim(device, {
       }
     }
 
-    if (autopilotOutcropId) {
-      // Hover cruise altitude already regulated above
+    if (ascentActive || autopilotOutcropId) {
+      // Ascent climb or hover cruise altitude already regulated above
     } else if (autoLanding) {
       // Soft powered retro-burn from 48 m -> 0 m touchdown
       const targetVy = altitudeAglM > 8.0 ? -Math.min(24.0, altitudeAglM * 0.85) : -Math.max(1.8, altitudeAglM * 1.1);
@@ -231,6 +253,16 @@ export function createPlanetSurfaceSim(device, {
     landed = false;
     if (altitudeAglM < 2.0) altitudeAglM = 2.0;
     return found;
+  }
+
+  function triggerAscentBurn() {
+    ascentActive = true;
+    autoLanding = false;
+    autopilotOutcropId = null;
+    landed = false;
+    drillRequested = false;
+    velY = Math.max(velY, 18.0);
+    return true;
   }
 
   function toggleTouchdown() {
@@ -338,6 +370,7 @@ export function createPlanetSurfaceSim(device, {
 
   return Object.freeze({
     step,
+    triggerAscentBurn,
     toggleTouchdown,
     setTargetOutcrop,
     setDrillActive,
