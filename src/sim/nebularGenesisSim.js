@@ -1,15 +1,17 @@
 // Realtime WebGPU first-principles nebular-theory star system formation built on
 // ULG2's `nebularSystemCoalescenceGpu.js` (5-species condensation, snow line, Lindblad
 // gaps, Type I/II migration, XUV dispersal) -> `synthesizeNebularPlanetarySystem`.
+// Uses continuous `linearAuBlend` (0 -> 1) so settling into true linear AU orbits has ZERO cut!
 import { createNebularSystemCoalescenceSessionWebGpu } from '@ulg/src/runtime/astrophysics/nebularSystemCoalescenceGpu.js';
 import { synthesizeNebularPlanetarySystem } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
 import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+import { smoothstep } from '../core/continuousCamera.js';
 
 const GENESIS_STAGES = Object.freeze([
   { id: 'collapse', label: 'Disk Collapse & Viscous Heating', endFrac: 0.25 },
   { id: 'condense', label: 'Condensation & 170 K Frost Line', endFrac: 0.55 },
   { id: 'accrete', label: 'Planetesimal Accretion & Gaps', endFrac: 0.85 },
-  { id: 'disperse', label: 'XUV Photoevaporation & Settling', endFrac: 1.0 }
+  { id: 'disperse', label: 'XUV Photoevaporation & AU Settling', endFrac: 1.0 }
 ]);
 
 const DEFAULT_DURATION_S = 8.5;
@@ -47,7 +49,7 @@ export function createNebularGenesisSim(device, starSystem, {
   let disposed = false;
   let synthesized = null;
   let frameCount = 0;
-  let renderSpheres = [];
+  let cachedCount = 0;
 
   function resolveStage(progress) {
     for (const s of GENESIS_STAGES) {
@@ -67,11 +69,43 @@ export function createNebularGenesisSim(device, starSystem, {
     return synthesized;
   }
 
+  function getProgress() {
+    return clamp(elapsedS / Math.max(1e-3, durationS), 0, 1);
+  }
+
+  function getLinearAuBlend() {
+    return smoothstep(0.68, 1.0, getProgress());
+  }
+
+  function getDustAlpha() {
+    return 1.0 - 0.85 * smoothstep(0.76, 1.0, getProgress());
+  }
+
+  function getRenderSpheres({
+    scale = 1.0,
+    linearAuBlend = getLinearAuBlend(),
+    scaleAuToWorld = 0.0,
+    starRadiusWorld = 0.0
+  } = {}) {
+    try {
+      const list = session.getCoalescedRenderSpheres(scale, {
+        progress: getProgress(),
+        linearAuBlend,
+        scaleAuToWorld,
+        starRadiusWorld
+      }) || [];
+      cachedCount = Math.max(0, list.length - 1);
+      return list;
+    } catch {
+      return [];
+    }
+  }
+
   function step(dtS) {
     if (disposed || complete || completing) return getState();
     const dt = Math.max(0, Math.min(0.1, Number(dtS) || 0));
     elapsedS = Math.min(durationS, elapsedS + dt * timeScale);
-    const progress = clamp(elapsedS / Math.max(1e-3, durationS), 0, 1);
+    const progress = getProgress();
     frameCount += 1;
 
     if (!stepInFlight) {
@@ -86,14 +120,6 @@ export function createNebularGenesisSim(device, starSystem, {
       })
         .then(() => {
           if (disposed) return;
-          try {
-            renderSpheres = session.getCoalescedRenderSpheres({
-              progress,
-              scale: 1.0
-            }) || [];
-          } catch {
-            renderSpheres = [];
-          }
           if (progress >= 1.0 && !complete) {
             finalizeSystem();
           }
@@ -105,7 +131,6 @@ export function createNebularGenesisSim(device, starSystem, {
           stepInFlight = false;
         });
     } else if (progress >= 1.0 && !complete) {
-      // If a step is already finishing when timer completes, synthesize once settled
       finalizeSystem();
     }
 
@@ -113,17 +138,11 @@ export function createNebularGenesisSim(device, starSystem, {
   }
 
   async function completeNow() {
-    if (disposed) return getState();
-    if (complete) return getState();
+    if (disposed || complete) return getState();
     completing = true;
     try {
       await session.coalesceSystemBurst({ substeps: 160, chunkSize: 80, gravityCadence: 6, dt: 0.024 });
       elapsedS = durationS;
-      try {
-        renderSpheres = session.getCoalescedRenderSpheres({ progress: 1.0, scale: 1.0 }) || [];
-      } catch {
-        renderSpheres = [];
-      }
       finalizeSystem();
     } catch (err) {
       console.warn('[nebularGenesisSim] burst fallback:', err?.message || err);
@@ -140,10 +159,12 @@ export function createNebularGenesisSim(device, starSystem, {
   }
 
   function getState() {
-    const progress = clamp(elapsedS / Math.max(1e-3, durationS), 0, 1);
+    const progress = getProgress();
     const stage = resolveStage(progress);
     return Object.freeze({
       progress,
+      linearAuBlend: getLinearAuBlend(),
+      dustAlpha: getDustAlpha(),
       timeScale,
       stageId: stage.id,
       stageLabel: stage.label,
@@ -154,7 +175,7 @@ export function createNebularGenesisSim(device, starSystem, {
       stepIndex: session.stepIndex,
       parcelCount: session.parcelCount,
       diskArchitecture: session.diskArchitecture,
-      planetCandidateCount: Math.max(0, renderSpheres.length - 1)
+      planetCandidateCount: cachedCount
     });
   }
 
@@ -169,9 +190,11 @@ export function createNebularGenesisSim(device, starSystem, {
     completeNow,
     setTimeScale,
     getState,
+    getLinearAuBlend,
+    getDustAlpha,
     getResidentParcelsBuffer: () => session.getResidentParcelsBuffer(),
     getParcelCount: () => session.parcelCount,
-    getRenderSpheres: () => renderSpheres,
+    getRenderSpheres,
     getSynthesizedSystem: () => synthesized,
     getStarSystem: () => starSystem,
     dispose

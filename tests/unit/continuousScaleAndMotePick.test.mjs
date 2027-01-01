@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeScaleBlendWeights,
+  createContinuousCameraController,
+  idealBodyFramingLog10Span,
+  projectTrueScaleBodyToChart
+} from '../../src/core/continuousCamera.js';
+import { AU_M } from '../../src/core/universeConstants.js';
+import { deriveStarSystemFromGalacticLocation } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
+import { COSMIC_STATE_AT_16_GYR } from '../../src/core/universeConstants.js';
+
+test('idealBodyFramingLog10Span frames stars, Earth, ringed giants, and asteroids proportionally', () => {
+  const sunSpan = idealBodyFramingLog10Span({ isStar: true, radiusKm: 696340 });
+  const earthSpan = idealBodyFramingLog10Span({ isStar: false, radiusKm: 6371 });
+  const saturnSpan = idealBodyFramingLog10Span({ isStar: false, radiusKm: 58232, ringed: true, ringOuterKm: 140000 });
+  const astSpan = idealBodyFramingLog10Span({ isStar: false, radiusKm: 45 });
+
+  assert.ok(sunSpan > saturnSpan && saturnSpan > earthSpan && earthSpan > astSpan);
+  // Earth: log10(6.371e6 * 5.4) = 7.5366
+  assert.ok(Math.abs(earthSpan - Math.log10(6371 * 1000 * 5.4)) < 1e-6);
+  // Sun: log10(6.9634e8 * 6.8) = 9.6753
+  assert.ok(Math.abs(sunSpan - Math.log10(696340 * 1000 * 6.8)) < 1e-6);
+  // Ringed Saturn: log10(1.4e8 * 3.1) = 8.6375
+  assert.ok(Math.abs(saturnSpan - Math.log10(140000 * 1000 * 3.1)) < 1e-6);
+});
+
+test('projectTrueScaleBodyToChart preserves exact angular diameter and C1 continuity across shellStart', () => {
+  const eye = [0, 0, 18];
+  const focus = [AU_M, 0, 0];
+  const chartScaleM = 1.0; // 1 meter probe view looking at Sun 1 AU away!
+  const sunPos = [0, 0, 0];
+  const sunRad = 696_340_000;
+
+  const pSun = projectTrueScaleBodyToChart(sunPos, sunRad, focus, eye, chartScaleM, {
+    starPosM: sunPos,
+    shellStart: 120.0
+  });
+  const dShell = Math.hypot(
+    pSun.posChart[0] - eye[0],
+    pSun.posChart[1] - eye[1],
+    pSun.posChart[2] - eye[2]
+  );
+  assert.ok(dShell > 120 && dShell < 240.01, `dShell should stay inside far plane, got ${dShell}`);
+  const ratioTrue = sunRad / pSun.trueDistChart;
+  const ratioShell = pSun.radiusChart / dShell;
+  assert.ok(Math.abs(ratioShell - ratioTrue) < 1e-9, 'angular size must match exactly');
+
+  // Verify C1 continuity right across shellStart = 120.0
+  const inside = projectTrueScaleBodyToChart([0, 0, 18 - 119.9], 5.0, [0, 0, 0], eye, 1.0, { shellStart: 120.0 });
+  const outside = projectTrueScaleBodyToChart([0, 0, 18 - 120.1], 5.0, [0, 0, 0], eye, 1.0, { shellStart: 120.0 });
+  assert.equal(inside.shellScale, 1.0);
+  const dIn = Math.hypot(inside.posChart[0] - eye[0], inside.posChart[1] - eye[1], inside.posChart[2] - eye[2]);
+  const dOut = Math.hypot(outside.posChart[0] - eye[0], outside.posChart[1] - eye[1], outside.posChart[2] - eye[2]);
+  assert.ok(Math.abs((dOut - dIn) - 0.2) < 0.002, `C1 slope across shellStart expected ~0.2, got ${dOut - dIn}`);
+
+  // Verify true f64 sunlight direction computed BEFORE shell scaling
+  const pEarth = projectTrueScaleBodyToChart([AU_M, 0, 0], 6.371e6, [AU_M, 0, 0], eye, 1e6, {
+    starPosM: [0, 0, 0],
+    shellStart: 120.0
+  });
+  assert.ok(Math.abs(pEarth.lightDir[0] + 1.0) < 1e-9);
+  assert.ok(Math.abs(pEarth.lightDir[1]) < 1e-9);
+  assert.ok(Math.abs(pEarth.lightDir[2]) < 1e-9);
+});
+
+test('computeScaleBlendWeights produces smooth non-NaN overlapping transitions across all 5 bands', () => {
+  for (let logS = 0.5; logS <= 26.0; logS += 0.5) {
+    const w = computeScaleBlendWeights(logS, {
+      nebulaActive: true,
+      nebulaFade: 1.0,
+      systemActive: true,
+      workshopActive: true
+    });
+    for (const [k, v] of Object.entries(w)) {
+      assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `${k} out of bounds at ${logS}: ${v}`);
+    }
+  }
+  const cosmoMid = computeScaleBlendWeights(24.5, {});
+  assert.equal(cosmoMid.cosmo, 1);
+  const crossCosmoGal = computeScaleBlendWeights(21.6, {});
+  assert.ok(crossCosmoGal.cosmo > 0.1 && crossCosmoGal.galaxy > 0.1, 'Cosmic Web and Galaxy must overlap');
+  const galSky = computeScaleBlendWeights(12.6, { systemActive: true });
+  assert.ok(galSky.galaxySkyBackdrop > 0.9 && galSky.system === 1);
+  const probeClose = computeScaleBlendWeights(0.95, { systemActive: true, workshopActive: true });
+  assert.ok(probeClose.workshopProbe === 1 && probeClose.system > 0.8);
+});
+
+test('createContinuousCameraController flies monotonically without abrupt snaps', () => {
+  const cam = createContinuousCameraController({ initialLog10SpanM: 24.6 });
+  cam.flyTo({ log10SpanM: 20.9, pitch: 0.56, durationS: 1.0 });
+  let prev = cam.getSnapshot().log10SpanM;
+  for (let i = 0; i < 20; i += 1) {
+    const s = cam.step(0.05);
+    assert.ok(s.log10SpanM <= prev + 1e-9, `expected monotonic zoom-in: ${s.log10SpanM} <= ${prev}`);
+    assert.ok(Math.abs(s.log10SpanM - prev) < 0.6, 'no single-frame snap allowed');
+    prev = s.log10SpanM;
+  }
+  assert.ok(Math.abs(cam.getSnapshot().log10SpanM - 20.9) < 0.05);
+
+  cam.flyTo({ log10SpanM: 12.6, durationS: 1.0 });
+  for (let i = 0; i < 22; i += 1) cam.step(0.05);
+  assert.ok(Math.abs(cam.getSnapshot().log10SpanM - 12.6) < 0.05);
+
+  cam.flyTo({ log10SpanM: 7.54, durationS: 1.0 });
+  for (let i = 0; i < 22; i += 1) cam.step(0.05);
+  assert.ok(Math.abs(cam.getSnapshot().log10SpanM - 7.54) < 0.05);
+
+  cam.flyTo({ log10SpanM: 0.92, durationS: 1.0 });
+  for (let i = 0; i < 22; i += 1) cam.step(0.05);
+  assert.ok(Math.abs(cam.getSnapshot().log10SpanM - 0.92) < 0.05);
+});
+
+test('deriveStarSystemFromGalacticLocation is strictly deterministic per arbitrary GPU mote index', () => {
+  const a = deriveStarSystemFromGalacticLocation({
+    cosmicEpoch: COSMIC_STATE_AT_16_GYR,
+    galaxyEnv: null,
+    starPosGal: [4.2, 0.1, -2.8],
+    popTag: 0.55,
+    starIndex: 4321,
+    seed: 20270101
+  });
+  const b = deriveStarSystemFromGalacticLocation({
+    cosmicEpoch: COSMIC_STATE_AT_16_GYR,
+    galaxyEnv: null,
+    starPosGal: [4.2, 0.1, -2.8],
+    popTag: 0.55,
+    starIndex: 4321,
+    seed: 20270101
+  });
+  const c = deriveStarSystemFromGalacticLocation({
+    cosmicEpoch: COSMIC_STATE_AT_16_GYR,
+    galaxyEnv: null,
+    starPosGal: [4.2, 0.1, -2.8],
+    popTag: 0.55,
+    starIndex: 4322,
+    seed: 20270101
+  });
+  assert.equal(a.systemName, b.systemName);
+  assert.equal(a.stars[0].spectralCode, b.stars[0].spectralCode);
+  assert.notEqual(a.systemName, c.systemName);
+});

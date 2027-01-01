@@ -1,0 +1,327 @@
+// Sharp, non-overlapping Canvas2D tactical reticle & optical pinpoint glint overlay.
+// Renders directly over the true-scale 1:1 WebGPU viewport so:
+//   - Galaxy star motes are selectable directly without fake 3D beacon spheres
+//   - True-scale sub-pixel stars & planets at AU distances remain effortlessly visible & clickable
+//   - Labels dissolve smoothly as the camera zooms in and real 3D spheres fill the frame
+import { projectWorldToNdc } from '../render/picking.js';
+import { smoothstep } from '../core/continuousCamera.js';
+
+function drawCornerBrackets(ctx, cx, cy, half, color, lineW = 1.4, arm = 6) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  const a = Math.min(arm, half * 0.7);
+  ctx.beginPath();
+  // TL
+  ctx.moveTo(cx - half, cy - half + a);
+  ctx.lineTo(cx - half, cy - half);
+  ctx.lineTo(cx - half + a, cy - half);
+  // TR
+  ctx.moveTo(cx + half - a, cy - half);
+  ctx.lineTo(cx + half, cy - half);
+  ctx.lineTo(cx + half, cy - half + a);
+  // BR
+  ctx.moveTo(cx + half, cy + half - a);
+  ctx.lineTo(cx + half, cy + half);
+  ctx.lineTo(cx + half - a, cy + half);
+  // BL
+  ctx.moveTo(cx - half + a, cy + half);
+  ctx.lineTo(cx - half, cy + half);
+  ctx.lineTo(cx - half, cy + half - a);
+  ctx.stroke();
+}
+
+function drawStarburst(ctx, cx, cy, r, rgb, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2);
+  grad.addColorStop(0, `rgba(255,255,255,1)`);
+  grad.addColorStop(0.28, `rgba(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)},0.92)`);
+  grad.addColorStop(1, `rgba(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)},0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle 4-point diffraction spikes
+  ctx.strokeStyle = `rgba(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)},0.72)`;
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 2.6, cy);
+  ctx.lineTo(cx + r * 2.6, cy);
+  ctx.moveTo(cx, cy - r * 2.6);
+  ctx.lineTo(cx, cy + r * 2.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function createReticleOverlay(canvasEl) {
+  const ctx = canvasEl ? canvasEl.getContext('2d') : null;
+
+  function resize(widthCss, heightCss, dpr) {
+    if (!canvasEl) return;
+    const w = Math.max(1, Math.floor(widthCss * dpr));
+    const h = Math.max(1, Math.floor(heightCss * dpr));
+    if (canvasEl.width !== w || canvasEl.height !== h) {
+      canvasEl.width = w;
+      canvasEl.height = h;
+    }
+  }
+
+  function toScreen(vp, posChart, widthCss, heightCss) {
+    const ndc = projectWorldToNdc(vp, posChart);
+    if (!ndc || ndc[2] < 0 || ndc[2] > 1) return null;
+    const sx = (ndc[0] * 0.5 + 0.5) * widthCss;
+    const sy = (-ndc[1] * 0.5 + 0.5) * heightCss;
+    if (sx < -60 || sx > widthCss + 60 || sy < -60 || sy > heightCss + 60) return null;
+    return { x: sx, y: sy, depth: ndc[2] };
+  }
+
+  function overlapsAny(box, placed) {
+    for (let i = 0; i < placed.length; i += 1) {
+      const b = placed[i];
+      if (box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function render({
+    vp,
+    widthCss,
+    heightCss,
+    dpr = 1,
+    log10SpanM = 20,
+    rightPanelWide = false,
+    galaxyAlpha = 0,
+    selectedMote = null,
+    hoverMote = null,
+    peerMotes = [],
+    bodies = [],
+    selectedBodyId = null,
+    probeMarker = null,
+    childMarkers = [],
+    peerMarkers = [],
+    nebulaAlpha = 0
+  } = {}) {
+    if (!ctx || !canvasEl || !vp) return;
+    resize(widthCss, heightCss, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, widthCss, heightCss);
+    ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+
+    const placedBoxes = [];
+
+    function drawTag(text, x, y, color = '#dbeeff', borderColor = null, force = false) {
+      const padX = 4;
+      const metrics = ctx.measureText(text);
+      const w = metrics.width + padX * 2;
+      const h = 15;
+      const maxRight = widthCss > 920 ? widthCss - (rightPanelWide ? 366 : 304) : widthCss - 10;
+      const minLeft = widthCss > 920 ? 304 : 10;
+      if (!force && (x < minLeft - 4 || x > maxRight + 4)) return false;
+      let tx = x;
+      let ty = y - h * 0.5;
+      if (tx + w > maxRight) tx = x - w - 16;
+      if (tx + w > maxRight) tx = maxRight - w;
+      if (tx < minLeft) tx = minLeft;
+      const box = { x: tx, y: ty, w, h };
+      if (!force && overlapsAny(box, placedBoxes)) return false;
+      placedBoxes.push(box);
+      ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+      ctx.fillRect(tx, ty, w, h);
+      if (borderColor) {
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx, ty, w, h);
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(text, tx + padX, ty + h * 0.5 + 0.5);
+      return true;
+    }
+
+    // 1. Galaxy live GPU star mote reticles (NO fake 3D spheres!)
+    if (galaxyAlpha > 0.08) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, galaxyAlpha);
+
+      for (const pm of peerMotes) {
+        const pt = toScreen(vp, pm.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        ctx.strokeStyle = 'rgba(74, 222, 128, 0.9)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        drawTag(`${pm.count} plyr`, pt.x + 13, pt.y - 10, '#86efac', 'rgba(74,222,128,0.5)');
+      }
+
+      if (hoverMote && (!selectedMote || hoverMote.index !== selectedMote.index)) {
+        const pt = toScreen(vp, hoverMote.posChart, widthCss, heightCss);
+        if (pt) {
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(180, 232, 255, 0.78)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          drawTag(`Mote #${hoverMote.index} · ${hoverMote.spectral || 'G'}`, pt.x + 13, pt.y, '#cfefff');
+        }
+      }
+
+      if (selectedMote) {
+        const pt = toScreen(vp, selectedMote.posChart, widthCss, heightCss);
+        if (pt) {
+          // Diamond + corner brackets
+          ctx.strokeStyle = 'rgba(78, 200, 255, 0.95)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - 10);
+          ctx.lineTo(pt.x + 10, pt.y);
+          ctx.lineTo(pt.x, pt.y + 10);
+          ctx.lineTo(pt.x - 10, pt.y);
+          ctx.closePath();
+          ctx.stroke();
+          drawCornerBrackets(ctx, pt.x, pt.y, 14, 'rgba(78, 200, 255, 0.9)', 1.3, 5);
+          drawTag(
+            `${selectedMote.label || `Mote #${selectedMote.index}`} · ${selectedMote.spectral || ''}`,
+            pt.x + 18,
+            pt.y,
+            '#e8f7ff',
+            'rgba(78, 200, 255, 0.55)',
+            true
+          );
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. True-scale solar system optical pinpoint glints & non-overlapping labels
+    const showSystemMarkers = bodies.length > 0 && nebulaAlpha < 0.75;
+    if (showSystemMarkers) {
+      const markerAlpha = 1.0 - smoothstep(0.25, 0.75, nebulaAlpha);
+      ctx.save();
+      ctx.globalAlpha = markerAlpha;
+
+      // Sort selected first so its tag never loses a collision check
+      const ordered = [...bodies].sort((a, b) => (a.id === selectedBodyId ? -1 : (b.id === selectedBodyId ? 1 : (a.isStar ? -1 : 1))));
+
+      for (const b of ordered) {
+        const pt = toScreen(vp, b.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const pxR = Number(b.projectedRadiusPx) || 0;
+        const isSel = b.id === selectedBodyId;
+        const rgb = Array.isArray(b.color) ? b.color : [0.78, 0.86, 1.0];
+
+        if (b.isStar) {
+          // Star diffraction glint dissolves smoothly once true-scale photosphere exceeds ~14 px
+          const glintFade = 1.0 - smoothstep(6.0, 16.0, pxR);
+          if (glintFade > 0.03) {
+            drawStarburst(ctx, pt.x, pt.y, 5.2, rgb, glintFade * markerAlpha);
+          }
+          if (isSel) {
+            drawCornerBrackets(ctx, pt.x, pt.y, Math.max(15, Math.min(220, pxR + 6)), 'rgba(78, 200, 255, 0.92)', 1.4, 7);
+          }
+          if (isSel || pxR < 26) {
+            drawTag(b.label || b.name || b.id, pt.x + Math.max(13, pxR * 0.85 + 8), pt.y - 2, '#ffefc8', isSel ? 'rgba(78,200,255,0.55)' : null, isSel);
+          }
+        } else {
+          // Planet / moon / asteroid belt pinpoint glint fades out smoothly as real 3D globe fills view
+          const dotFade = 1.0 - smoothstep(4.5, 11.0, pxR);
+          if (dotFade > 0.03) {
+            ctx.save();
+            ctx.globalAlpha = dotFade * markerAlpha;
+            const dotR = b.isMinorBody ? 2.4 : 3.2;
+            ctx.fillStyle = `rgb(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)})`;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, dotR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = isSel ? 'rgba(78, 200, 255, 0.95)' : 'rgba(200, 224, 255, 0.55)';
+            ctx.lineWidth = isSel ? 1.3 : 0.9;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, dotR + (isSel ? 5 : 3.2), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (isSel && pxR < heightCss * 0.28) {
+            const half = Math.max(13, Math.min(260, pxR + 6));
+            if (half < widthCss * 0.42) {
+              drawCornerBrackets(ctx, pt.x, pt.y, half, 'rgba(78, 200, 255, 0.9)', 1.4, 7);
+            }
+          }
+
+          // Label fades out smoothly when zoomed close enough that the globe itself fills >22% height
+          const labelFade = isSel ? 1.0 : (1.0 - smoothstep(18.0, 52.0, pxR));
+          if (labelFade > 0.08 && pxR < heightCss * 0.34) {
+            ctx.save();
+            ctx.globalAlpha = labelFade * markerAlpha;
+            const off = Math.max(12, Math.min(110, pxR * 0.9 + 8));
+            drawTag(
+              b.label || b.name || b.id,
+              pt.x + off,
+              pt.y,
+              isSel ? '#e8f7ff' : '#c8ddf6',
+              isSel ? 'rgba(78, 200, 255, 0.55)' : null,
+              isSel
+            );
+            ctx.restore();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3. True-scale 4-meter VNProbe, Child Probes & Remote Peers (tactical markers when sub-pixel!)
+    const craftFade = smoothstep(1.95, 2.75, log10SpanM);
+    if (craftFade > 0.04) {
+      ctx.save();
+      ctx.globalAlpha = craftFade;
+
+      if (probeMarker) {
+        const pt = toScreen(vp, probeMarker.posChart, widthCss, heightCss);
+        if (pt) {
+          ctx.strokeStyle = 'rgba(78, 200, 255, 0.95)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - 7);
+          ctx.lineTo(pt.x + 7, pt.y + 6);
+          ctx.lineTo(pt.x - 7, pt.y + 6);
+          ctx.closePath();
+          ctx.stroke();
+          drawTag(probeMarker.label || 'VNProbe · 4 m', pt.x + 11, pt.y, '#9be8ff', 'rgba(78, 200, 255, 0.5)', true);
+        }
+      }
+
+      for (const cm of childMarkers) {
+        const pt = toScreen(vp, cm.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        drawTag(cm.label || 'Child Probe', pt.x + 9, pt.y, '#fde68a');
+      }
+
+      for (const pm of peerMarkers) {
+        const pt = toScreen(vp, pm.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(pt.x - 5, pt.y - 5, 10, 10);
+        drawTag(pm.label || 'Peer', pt.x + 10, pt.y, '#86efac', 'rgba(74,222,128,0.45)');
+      }
+      ctx.restore();
+    }
+  }
+
+  return Object.freeze({
+    render,
+    clear: () => {
+      if (ctx && canvasEl) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+    }
+  });
+}

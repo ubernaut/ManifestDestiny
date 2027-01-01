@@ -167,7 +167,7 @@ export function createHudController({
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
-    leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Pick any galaxy or star system to collapse its nebula in realtime.'));
+    leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Click any luminous star mote directly in the galaxy (double-click to dive) or pick from the catalog.'));
 
     const galList = el('div', 'list-scroll');
     galList.style.maxHeight = '145px';
@@ -210,6 +210,8 @@ export function createHudController({
       const feH = Number(pStar.feH ?? selStar.metallicityFeH ?? 0);
       const lum = Number(pStar.luminositySolar) || 0;
       const stats = el('div', 'ws-card');
+      const moteLine = Number.isInteger(selStar.bodyIndex) ? `GPU Mote: #${selStar.bodyIndex} (live orbit)` : null;
+      if (moteLine) stats.append(el('div', 'item-sub', moteLine));
       stats.append(
         el('div', 'item-sub', `Spectral: ${formatStarSpectralCode(selStar)} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
         el('div', 'item-sub', `Class: ${pStar.generationLabel || 'Main Sequence'}`),
@@ -463,13 +465,13 @@ export function createHudController({
       nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} coalescing cores`;
       hint.textContent = 'Drag: Orbit · Wheel: Zoom · Realtime GPU protoplanetary disk coalescence';
     } else if (phase === GAME_PHASES.GALAXY_SELECT) {
-      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click any star beacon or list item';
+      hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom · Click any star mote · Double-click: Dive & Simulate';
     } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
-      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click planets to inspect 3D SPH geology & spectrum';
+      hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom (1:1 SI) · Click planet to zoom in · Zoom out for Galaxy';
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
-      hint.textContent = 'WASD/Arrows: Thrust · Shift: Boost · Space/C: Up/Down · Drag: Orbit · H: Harvest';
+      hint.textContent = 'WASD: Thrust · Shift: Boost · Wheel: Zoom 4m↔AU · B: Workshop · H: Harvest';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      hint.textContent = 'Drag: Orbit Probe · Wheel: Zoom · Resource-Gated ULG2 Workshop Builder';
+      hint.textContent = 'Drag: Orbit 4 m VNProbe · Wheel: Zoom · Resource-Gated ULG2 Workshop PBR Overlay';
     }
 
     const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;

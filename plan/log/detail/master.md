@@ -61,12 +61,28 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK`, total JS `7083.0 KiB`, zero leaked paths).
 - `npm run test:e2e`: **2/2 passing** (full loop 24.4 s + two-tab PeerCompute structure + depletion sync 6.6 s, 0 errors).
 
-### Next (Milestone 5 candidates spotted during screenshot audit)
+### Milestone 5 (Live GH Pages Deploy #4)
 
-- Soften planet selection rim shader (replace hard grazing `pow(1-ndv, 4.6)` ring with a crisp orbital selection reticle line + subtle atmospheric Fresnel) and force-test `planetaryGenesisSphGpu` on a guaranteed terrestrial/rocky planet in E2E (`11-planet-closeup-sph.png`).
-- Notice in `11-planet-closeup-sph.png` a faint sharp shading edge on the terminator from `pow(ndv, ...)` or sphere normal interpolation — verify sphere vertex winding/smooth normals and polish lighting into true ACES filmic tone-mapping + atmospheric scattering glow.
-- Add **Persistent Local Save/Resume** (`localStorage`/`IndexedDB` for cargo inventory, VNProbe Workshop assembly, and child probe fleet across browser refreshes!) + **Reset/New Probe** option.
-- Add **Workshop Part Material Swap** dropdown inside Selected Part Inspector and **40-OOM Direct Scale Ladder** jump pills (`Lab 1m` / `Planet 10Mm` / `System 1AU` / `Galaxy 10kpc` / `Web 100Mpc`) so the player can seamlessly inspect/scale across ULG2's 40 OOMs!
-- Add **Touch / Mobile Virtual Controls** check at `390×844` mobile viewport screenshot (`12-mobile-layout.png`)!
+- **Direct GPU Star Mote Clicking:** Removed all 48 fake yellow beacon spheres from `GALAXY_SELECT`, upgraded `src/sim/galaxySim.js` to 8,192 live GPU stars with canonical `:mote-<idx>` IDs and arbitrary mote caching, and wired ULG2 `createGpuEntityPickerWebGpu` directly onto the live resident galaxy buffer (hover dashed reticle, live zero-compute DMA orbit tracking via `readSingleEntity`, single-click select, double-click dive into nebular genesis).
+- **Continuous Zero-Hard-Cut 40-OOM Engine:** Created `src/core/continuousCamera.js` with quintic ease-in-out exponential flights and simultaneous multi-layer crossfades across Cosmic Web (`10^25 m`) ↔ Spiral Galaxy (`10^21 m`) ↔ Nebular Genesis (`linearAuBlend 0 -> 1` + residual dust crossfade) ↔ True-Scale Solar System (`10^12 m`) ↔ Planetary Globe (`idealBodyFramingLog10Span`) ↔ 4 m VNProbe & Workshop Fabricator (`~8–11 m`). Upgraded `src/render/unified40OomRenderer.js` to a `MAX_CLOUDS = 6` dynamic-offset multi-cloud pipeline (including live spiral-galaxy celestial skybox from the clicked mote's coordinates) and transparent straight-alpha ULG2 Workshop PBR compositing (`xrEyeView.transparentBg: true`, `preserve: false`) right over live 3D space.
+- **Accurate 1:1 Physical Scale:** Deleted `auToSceneRadius` and `auPosToScene` completely. Projected every cosmic Mpc, galactic kpc (`1.65 kpc`), AU planet/moon/belt, and 4 m VNProbe in exact f64 meters using C1 angular-preserving distant shells (`dShell = s + s * (1 - s / dChart)`) with exact f64 unit sunlight directions computed pre-shell. Replaced hard cyan selection rim with soft sunlit Rayleigh atmospheric scatter and created `src/ui/reticleOverlay.js` (`#md-reticle-canvas`) for diffraction starlight glints, non-overlapping orbital tags, and fading tactical markers.
+- **Bugs caught & fixed during Milestone 5 verification:**
+  1. `activePickPromise` race where Playwright/human `pointermove` hover pick locked `gpuPicker.pickInFlight` and silently dropped the immediate click — fixed by awaiting any in-flight pick on explicit click/double-click while throttling hover picks.
+  2. `exp(-k * t)` tracking lag across 10 OOMs left planets/probes displaced from focus — fixed with direct `targetFocusWorldM` lock at `u = 1.0`.
+  3. `solarSystemSim` orbital timelapse (`0.0003 yr/frame`) moved planets ~300,000 km/frame away from a parked 4 m VNProbe — added scale-aware `timeScale` (`0.0` co-orbiting lock in `PROBE_PLAY`/`WORKSHOP_BUILD`, `0.08` in planet focus, `1.0` in system overview).
+  4. Clamped reticle labels away from side panels (`304px` / `366px` for wide Workshop dock), hid stray corner brackets when a planet exceeds `28%` viewport radius, and moved `sphBodyInstanceIdx` assignment inside the resolvable-sphere guard.
+
+### Verification (Milestone 5)
+
+- `npm test`: **25/25 passing** (including `tests/unit/continuousScaleAndMotePick.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7111.8 KiB`, zero leaked paths).
+- `npm run test:e2e`: **2/2 passing** (`fullGameFlow.e2e.mjs` picked live GPU mote `#4755` `Centauri-417 M2V` via real `page.mouse.click` + continuous zoom + true 1:1 scale + transparent Workshop PBR overlay; `multiplayerTwoTabs.e2e.mjs` verified isolated live PeerCompute galaxy auto-select + structure + depletion sync; 0 console/page errors; all screenshots `01`..`10` audited visually).
+
+### Next (Milestone 6 candidates)
+
+- Render prominent 3D bow-emitter mining beam cone/sparks inside the transparent probe view (`08-probe-mining.png` currently shows a thin distant dash near the right limb because `lineList` starts at `[0,0,0]` behind the Workshop PBR hull).
+- Persistent local save/resume (`localStorage` / `IndexedDB` for cargo inventory, VNProbe Workshop assembly, and child probe fleet across browser refreshes) + Reset button.
+- Deep `planetaryStructureGpu` hydrostatic interior cutaway view and `nebularMhdCollapseGpu` bipolar protostellar jets during early nebular collapse.
+- Mobile/touch layout audit (`390×844`), 40-OOM direct scale ladder jump pills, Workshop part material-swap dropdown, and live `https://ubernaut.github.io/ManifestDestiny/` smoke verification.
 
 

@@ -137,13 +137,18 @@ export function createSolarSystemSim(device, synthesizedSystem, {
     }
   }
 
-  function step(dtS) {
+  function step(dtS, { timeScale = 1.0 } = {}) {
     if (disposed) return;
     const dt = Math.max(0, Math.min(0.1, Number(dtS) || 0));
     coolingElapsedS = Math.min(coolingDurationS, coolingElapsedS + dt);
 
+    // Match orbital sim rate to view scale: gentle timelapse in system overview,
+    // near-realtime co-orbiting motion when parked beside a 4 m VNProbe!
+    const ts = Math.max(0, Math.min(1, Number(timeScale)));
+    if (ts <= 0.001) return;
+
     // Advance belt cluster beacons gently in Keplerian orbit matching the GPU belt
-    const dYr = dt * 0.0022;
+    const dYr = dt * 0.0022 * ts;
     for (let i = engine.massiveCount; i < bodies.length; i += 1) {
       const b = bodies[i];
       const r = Math.hypot(b.posAu[0], b.posAu[2]);
@@ -162,7 +167,7 @@ export function createSolarSystemSim(device, synthesizedSystem, {
 
     if (!stepInFlight) {
       stepInFlight = true;
-      engine.step({ dtSubYr: 0.00005, substeps: 6, readMassive: true })
+      engine.step({ dtSubYr: 0.00005 * ts, substeps: 6, readMassive: true })
         .then(() => {
           if (!disposed) syncMassiveFromGpu();
         })
