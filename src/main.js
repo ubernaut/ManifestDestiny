@@ -66,6 +66,7 @@ import { evaluateMissionProgress } from './core/missionTracker.js';
 import { computeColonyProgression } from './core/colonyProgression.js';
 import {
   buildGalaxyColonyArcPoints,
+  buildKeplerianOrbitPointsM,
   buildTransferArcPoints,
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
@@ -2253,6 +2254,20 @@ async function boot() {
                 a0[0], a0[1], a0[2], 0.30, 0.88 - fade * 0.15, 0.98 - fade * 0.35, 0.65,
                 a1[0], a1[1], a1[2], 0.30, 0.88 - fade * 0.15, 0.98 - fade * 0.35, 0.65
               );
+            }
+          }
+          if (!targetBody.isStar) {
+            const kep = buildKeplerianOrbitPointsM(probeState, targetBody, { segments: 72 });
+            if (kep && (probeState.freeOrbit || (kep.eccentricity < 0.92 && (kep.semiLatusRectumM / (1 + kep.eccentricity)) > (Number(targetBody.radiusM) || 0) * 1.02))) {
+              const alpha = probeState.freeOrbit ? 0.85 : 0.68;
+              for (let k = 0; k < kep.pointsM.length - 1; k += 1) {
+                const a0 = projectTrueScaleBodyToChart(kep.pointsM[k], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+                const a1 = projectTrueScaleBodyToChart(kep.pointsM[k + 1], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+                lineList.push(
+                  a0[0], a0[1], a0[2], 0.22, 0.96, 0.72, alpha,
+                  a1[0], a1[1], a1[2], 0.22, 0.96, 0.72, alpha
+                );
+              }
             }
           }
         }

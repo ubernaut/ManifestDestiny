@@ -6,6 +6,8 @@ import { G_SI, M_EARTH_KG, M_SUN_KG } from '../core/universeConstants.js';
 import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
 import { analyzeSphGeologySnapshot } from './planetaryGeologyEngine.js';
 
+export const SPH_SURFACE_PATCH_N = 256;
+
 /**
  * Pure deterministic planetary interior structure & gravity summary derived from
  * nebular condensate fractions and SI mass/radius (safe to unit-test in Node).
@@ -220,9 +222,9 @@ export function createPlanetInspectionManager(device) {
       return await activeSession.extractLocalSurfacePatch({
         latDeg: Number(landingSite?.latDeg) || 24.0,
         lonDeg: Number(landingSite?.lonDeg) || 0.0,
-        patchN: 128,
+        patchN: SPH_SURFACE_PATCH_N,
         angularSpanRad: 0.36,
-        erosionPasses: 14
+        erosionPasses: 20
       });
     } catch (err) {
       console.warn('[planetInspectionSim] extractLocalSurfacePatch failed:', err?.message || err);

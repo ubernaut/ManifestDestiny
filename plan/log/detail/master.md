@@ -445,6 +445,19 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - Tighten `Orbit Locked` button & `v_c ... · v_e ... · e=0.00` text so neither wraps onto 2 lines in `06-probe-4m-true-scale.png`.
   - Continue with live **3D Keplerian Conic Orbit Ring** around the focused planet, **Carbon (`SiC`/graphite) world** SPH audit, or **Solar Radiation Pressure** / **`surface-geology-lander`** check.
 
+### Milestone 34 — 256×256 SPH Surface Patch Grounding Fix, 3D Keplerian Orbit Ring & Single-Line Flight Controls (Deploy #33)
+
+- **Root-cause fix for floating surface boulders (`src/sim/planetInspectionSim.js`, `tests/unit/planetInspectionAndSpectrograph.test.mjs`):**
+  - Diagnosed `15d-atmospheric-surface-landing.png` floating boulders: `extractLandingPatch` passed `patchN: 128` (`16,384` `vec4` elements) while ULG2's `sample_tectonic_field` indexes `tectonic_field[i0.y * 256u + i0.x]` (`65,536` elements), zeroing 75% of the GPU terrain patch while CPU `coarseHeight64` placed boulders on real SPH peaks.
+  - Exported `SPH_SURFACE_PATCH_N = 256` and restored `patchN: SPH_SURFACE_PATCH_N` / `erosionPasses: 20` with a regression unit test asserting `SPH_SURFACE_PATCH_N === 256`.
+- **Real-time 3D Keplerian conic orbit ring (`src/core/orbitalTrajectories.js`, `src/main.js`, `tests/unit/orbitalTrajectories.test.mjs`):**
+  - Added pure `buildKeplerianOrbitPointsM(probeState, targetBody, { segments })` sampling closed perifocal ellipses/circles `(pHat, qHat, p, e)` with `periapsisPosM` and `apoapsisPosM`, returning `null` for invalid, radial, sub-radius, or hyperbolic states.
+  - Rendered the emerald-cyan 3D orbit curve in `PROBE_PLAY` (brighter `0.85` alpha when `freeOrbit` is locked) projecting cleanly through `projectTrueScaleBodyToChart`.
+- **Single-line flight HUD polish (`src/ui/hudController.js`):**
+  - Shortened `#md-probe-live-orbit` to `v_c ... · v_e ... km/s · e=0.00` (keeping `Pe / Ap / T / e` in `title`) and `probe-circularize` to `Orbit Locked` / `Circularize`.
+- **Verification:** `npm test` **85/85 passing**; `npm run build:pages` OK (`docs/` verified, `1.06s`, `7575.7 KiB`, `index-CHmrgTd1.js` `302.04 kB` / `98.58 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-701 b`**, **EVERY boulder grounded flush** on rolling 256×256 SPH hills, zero floating sky rocks!), **`15-planet-surface-landed.png`** (**`Norma-367 b-I`**, boulders flush along ridge beneath banded giant, drilling **`Ilmenite Vein · 0 m`**!), and **`06-probe-4m-true-scale.png`** (crisp emerald-cyan 3D Keplerian orbit ring, single-line `Follow Probe` + `Orbit Locked`, single-line `v_c 0.79 · v_e 1.12 km/s · e=0.00`, `Land on Planet Surface` above fold!).
+- **Next (Milestone 35 candidates):** Note `Orbit Locked` button color (`primary` class) & `Belt Ore Cluster` label overlap in `06`; **Carbon (`SiC`/graphite) world** SPH visual audit; **Solar Radiation Pressure / Photon Sail** acceleration on silicon wing area; **`surface-geology-lander`** refit terrain clearance check; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification.
+
 
 
 

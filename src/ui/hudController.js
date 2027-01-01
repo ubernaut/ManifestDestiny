@@ -24,7 +24,7 @@ function formatOrbitAltKm(altM) {
 
 function formatOrbitalDisplay(ot) {
   const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
-    ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
+    ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)}`
     : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
   const title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
   return { text, title };
@@ -748,7 +748,7 @@ export function createHudController({
     const camBtn = el('button', 'btn', followProbeCamera ? 'Follow Probe' : 'System Overview');
     camBtn.dataset.testid = 'toggle-probe-camera';
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
-    const circBtn = el('button', `btn${probeState?.freeOrbit ? ' primary' : ''}`, probeState?.freeOrbit ? 'Orbit Locked (e≈0)' : 'Circularize Orbit');
+    const circBtn = el('button', `btn${probeState?.freeOrbit ? ' primary' : ''}`, probeState?.freeOrbit ? 'Orbit Locked' : 'Circularize');
     circBtn.dataset.testid = 'probe-circularize';
     circBtn.disabled = !selBody;
     circBtn.addEventListener('click', () => callbacks.onCircularizeOrbit?.());

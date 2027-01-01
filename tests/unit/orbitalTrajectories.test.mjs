@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGalaxyColonyArcPoints,
+  buildKeplerianOrbitPointsM,
   buildTransferArcPoints,
   formatTargetRangeM
 } from '../../src/core/orbitalTrajectories.js';
 import { computeInteriorSummary } from '../../src/sim/planetInspectionSim.js';
 import { createInMemoryUniverseBus, createPeerComputeUniverse } from '../../src/net/peerComputeUniverse.js';
-import { AU_M } from '../../src/core/universeConstants.js';
+import { AU_M, G_SI } from '../../src/core/universeConstants.js';
 
 test('buildTransferArcPoints matches exact endpoints and bends around opposite star geometry', () => {
   const start = [AU_M, 0, 0];
@@ -76,4 +77,35 @@ test('chooseMostPopulatedSpiralGalaxy excludeSelf ignores local peer presence', 
   assert.equal(withoutSelf.playerCount, 0);
 
   await peerA.stop();
+});
+
+test('buildKeplerianOrbitPointsM traces exact closed circular and elliptical orbits and rejects escape', () => {
+  const auM = 1.495978707e11;
+  const earth = { id: 'earth', massKg: 5.972e24, radiusM: 6_371_000, posM: [auM, 0, 0], velMS: [0, 0, 29_780] };
+  const rCirc = earth.radiusM * 1.5;
+  const vCirc = Math.sqrt((G_SI * earth.massKg) / rCirc);
+  const circProbe = { posM: [auM + rCirc, 0, 0], velMS: [0, vCirc, 29_780] };
+  const circ = buildKeplerianOrbitPointsM(circProbe, earth, { segments: 64 });
+  assert.ok(circ);
+  assert.equal(circ.pointsM.length, 65);
+  assert.deepEqual(circ.pointsM[0], circ.pointsM[64]);
+  assert.ok(circ.eccentricity < 1e-10, `expected e=0, got ${circ.eccentricity}`);
+  assert.ok(Math.hypot(circ.pointsM[0][0] - circProbe.posM[0], circ.pointsM[0][1] - circProbe.posM[1], circ.pointsM[0][2] - circProbe.posM[2]) < 1.0);
+  for (const pt of circ.pointsM) {
+    const d = Math.hypot(pt[0] - earth.posM[0], pt[1] - earth.posM[1], pt[2] - earth.posM[2]);
+    assert.ok(Math.abs(d - rCirc) < 1.0, `expected constant circular radius ${rCirc}, got ${d}`);
+  }
+
+  const rPe = 6_771_000;
+  const ellProbe = { posM: [auM + rPe, 0, 0], velMS: [0, 9_000, 29_780] };
+  const ell = buildKeplerianOrbitPointsM(ellProbe, earth, { segments: 64 });
+  assert.ok(ell);
+  assert.ok(ell.eccentricity > 0.2);
+  const dPe = Math.hypot(ell.periapsisPosM[0] - earth.posM[0], ell.periapsisPosM[1] - earth.posM[1], ell.periapsisPosM[2] - earth.posM[2]);
+  const dAp = Math.hypot(ell.apoapsisPosM[0] - earth.posM[0], ell.apoapsisPosM[1] - earth.posM[1], ell.apoapsisPosM[2] - earth.posM[2]);
+  assert.ok(Math.abs(dPe - rPe) < 1.0);
+  assert.ok(dAp > 10_000_000);
+
+  assert.equal(buildKeplerianOrbitPointsM({ posM: [auM + rPe, 0, 0], velMS: [0, 12_000, 29_780] }, earth), null);
+  assert.equal(buildKeplerianOrbitPointsM({ posM: [auM + rPe, 0, 0], velMS: [0, 0, 29_780] }, earth), null);
 });

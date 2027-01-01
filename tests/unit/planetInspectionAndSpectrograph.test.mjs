@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeInteriorSummary, isEligibleForSphGeology } from '../../src/sim/planetInspectionSim.js';
+import { SPH_SURFACE_PATCH_N, computeInteriorSummary, isEligibleForSphGeology } from '../../src/sim/planetInspectionSim.js';
 import { formatBodyOrbitLabel, formatStarSpectralCode } from '../../src/ui/hudController.js';
 import { M_EARTH_KG, R_EARTH_M } from '../../src/core/universeConstants.js';
 
@@ -39,4 +39,8 @@ test('HUD label helpers show Moon instead of 0.00 AU and exact ULG2 spectralCode
   assert.equal(formatBodyOrbitLabel({ isStar: false, parent: 2, aAu: 0, planetClass: 'rocky-moon' }), 'Moon');
   assert.equal(formatBodyOrbitLabel({ isStar: false, parent: 0, aAu: 1.423, planetClass: 'earth-like' }), '1.42 AU');
   assert.equal(formatStarSpectralCode({ stars: [{ spectralCode: 'DA-WD', spectralType: 'G2V' }] }), 'DA-WD');
+});
+
+test('SPH_SURFACE_PATCH_N matches ULG2 sample_tectonic_field 256x256 stride', () => {
+  assert.equal(SPH_SURFACE_PATCH_N, 256);
 });

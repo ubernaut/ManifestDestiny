@@ -1,6 +1,6 @@
 // Pure, zero-DOM orbital transfer intercept & galactic Von Neumann colony arc math.
 // Operates strictly in SI meters (system) or galactic kpc-equivalent units (galaxy).
-import { AU_M } from './universeConstants.js';
+import { AU_M, G_SI } from './universeConstants.js';
 
 function wrapDeltaAngle(da) {
   let d = da;
@@ -118,4 +118,85 @@ export function formatTargetRangeM(distM) {
   if (d >= 1e7) return `${(d / 1e6).toFixed(1)} Mm`;
   if (d >= 1e3) return `${(d / 1e3).toFixed(0)} km`;
   return `${Math.round(d)} m`;
+}
+
+/**
+ * Samples a closed bound two-body Keplerian ellipse/circle in 3D SI meters around `targetBody`
+ * from the instantaneous state vector `(r, v)` in the perifocal frame `(pHat, qHat)`.
+ * Returns `null` for invalid inputs, zero angular momentum, sub-radius orbits, or escape/near-parabolic trajectories.
+ */
+export function buildKeplerianOrbitPointsM(probeState, targetBody, { segments = 72 } = {}) {
+  if (!probeState || !targetBody) return null;
+  const massKg = Number(targetBody.massKg) || 0;
+  const radiusM = Math.max(0, Number(targetBody.radiusM) || 0);
+  if (massKg <= 0 || !Number.isFinite(massKg)) return null;
+
+  const pPos = Array.isArray(probeState.posM) ? probeState.posM : [0, 0, 0];
+  const bPos = Array.isArray(targetBody.posM) ? targetBody.posM : [0, 0, 0];
+  const pVel = Array.isArray(probeState.velMS) ? probeState.velMS : [0, 0, 0];
+  const bVel = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
+
+  const rx = (Number(pPos[0]) || 0) - (Number(bPos[0]) || 0);
+  const ry = (Number(pPos[1]) || 0) - (Number(bPos[1]) || 0);
+  const rz = (Number(pPos[2]) || 0) - (Number(bPos[2]) || 0);
+  const rMag = Math.hypot(rx, ry, rz);
+  if (rMag < 1e3) return null;
+
+  const vx = (Number(pVel[0]) || 0) - (Number(bVel[0]) || 0);
+  const vy = (Number(pVel[1]) || 0) - (Number(bVel[1]) || 0);
+  const vz = (Number(pVel[2]) || 0) - (Number(bVel[2]) || 0);
+
+  const mu = G_SI * massKg;
+  const hx = ry * vz - rz * vy;
+  const hy = rz * vx - rx * vz;
+  const hz = rx * vy - ry * vx;
+  const hMag = Math.hypot(hx, hy, hz);
+  const p = (hMag * hMag) / mu;
+
+  const rHat = [rx / rMag, ry / rMag, rz / rMag];
+  const ex = (vy * hz - vz * hy) / mu - rHat[0];
+  const ey = (vz * hx - vx * hz) / mu - rHat[1];
+  const ez = (vx * hy - vy * hx) / mu - rHat[2];
+  const e = Math.hypot(ex, ey, ez);
+
+  if (hMag < 1e-3 || !Number.isFinite(p) || p < radiusM * 0.5 || e >= 0.96) return null;
+
+  const nHat = [hx / hMag, hy / hMag, hz / hMag];
+  const pHat = e > 1e-5 ? [ex / e, ey / e, ez / e] : rHat;
+  const qx = nHat[1] * pHat[2] - nHat[2] * pHat[1];
+  const qy = nHat[2] * pHat[0] - nHat[0] * pHat[2];
+  const qz = nHat[0] * pHat[1] - nHat[1] * pHat[0];
+  const qMag = Math.hypot(qx, qy, qz) || 1;
+  const qHat = [qx / qMag, qy / qMag, qz / qMag];
+
+  const bx = Number(bPos[0]) || 0;
+  const by = Number(bPos[1]) || 0;
+  const bz = Number(bPos[2]) || 0;
+  const segs = Math.max(16, Math.floor(Number(segments) || 72));
+  const pointsM = [];
+  for (let k = 0; k < segs; k += 1) {
+    const nu = (k / segs) * Math.PI * 2;
+    const c = Math.cos(nu);
+    const s = Math.sin(nu);
+    const rNu = p / Math.max(1e-4, 1 + e * c);
+    pointsM.push([
+      bx + (pHat[0] * c + qHat[0] * s) * rNu,
+      by + (pHat[1] * c + qHat[1] * s) * rNu,
+      bz + (pHat[2] * c + qHat[2] * s) * rNu
+    ]);
+  }
+  pointsM.push([...pointsM[0]]);
+
+  const rPe = p / (1 + e);
+  const rAp = p / (1 - e);
+  const periapsisPosM = [bx + pHat[0] * rPe, by + pHat[1] * rPe, bz + pHat[2] * rPe];
+  const apoapsisPosM = [bx - pHat[0] * rAp, by - pHat[1] * rAp, bz - pHat[2] * rAp];
+
+  return Object.freeze({
+    pointsM,
+    periapsisPosM,
+    apoapsisPosM,
+    eccentricity: e,
+    semiLatusRectumM: p
+  });
 }
