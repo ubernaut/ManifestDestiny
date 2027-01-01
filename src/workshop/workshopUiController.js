@@ -2,7 +2,7 @@
 // `WORKSHOP_BUILD`. Displays exact elemental BOM vs available cargo BEFORE building,
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
-import { formatMassKg } from '../sim/resourceEconomy.js';
+import { formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
 import { computeProbePropulsionBudget } from '../core/orbitalTelemetry.js';
 import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
 
@@ -59,6 +59,8 @@ export function createWorkshopUiController({
   bridge,
   inventory,
   getLocalFluxWM2 = () => 1361,
+  getSystemBodies = () => [],
+  onTrackMiningTarget = null,
   onReturnToFlight,
   onSelectPart,
   onShareBlueprint,
@@ -228,9 +230,33 @@ export function createWorkshopUiController({
 
     // Deficit block feedback banner
     if (lastDeficits.length > 0) {
-      const defBox = el('div', 'deficit-banner', `BLOCKED (${lastActionLabel}): ${formatDeficitSummary(lastDeficits)}`);
+      const defBox = el('div', 'deficit-banner');
       defBox.id = 'ws-deficit-banner';
       defBox.dataset.testid = 'ws-deficit-banner';
+      defBox.append(el('div', '', `BLOCKED (${lastActionLabel}): ${formatDeficitSummary(lastDeficits)}`));
+      const recs = recommendMiningTargetsForDeficits(lastDeficits, getSystemBodies?.() || []);
+      if (recs.length > 0) {
+        const recTitle = el('div', 'item-sub', 'Best sources in this system:');
+        recTitle.style.marginTop = '5px';
+        recTitle.style.color = '#ffe2e5';
+        const recRow = el('div', 'btn-row');
+        recRow.style.marginTop = '4px';
+        for (const rec of recs) {
+          const btn = el(
+            'button',
+            'btn',
+            `Track ${rec.bodyName} (${rec.symbol} ${Math.round(rec.fraction * 100)}% · ${rec.orbitalRateMultiplier.toFixed(1)}×)`
+          );
+          btn.dataset.testid = `ws-source-rec-${rec.symbol}`;
+          btn.title = `${rec.extractionLabel} — ${rec.bodyName} yields ${Math.round(rec.fraction * 100)}% ${rec.symbol} at ${rec.orbitalRateMultiplier.toFixed(1)}× rate`;
+          btn.style.fontSize = '10px';
+          btn.style.padding = '3px 6px';
+          btn.style.flex = '1 1 auto';
+          btn.addEventListener('click', () => onTrackMiningTarget?.(rec));
+          recRow.append(btn);
+        }
+        defBox.append(recTitle, recRow);
+      }
       root.append(defBox);
     }
 

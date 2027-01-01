@@ -500,6 +500,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **89/89 passing**; `npm run build:pages` OK (`docs/` verified, `915ms`, `7584.1 KiB`, `index-BRZ3ohrM.js` `310.56 kB` / `101.50 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`06`**, **`08`**, **`15`**, and **`04`** screenshots.
 - **Next (Milestone 39 candidates):** Filter `appendIsotopeLine` / format sub-gram isotopes in `mg` so `15` never prints `H-2 0 g`; **Carbon (`SiC`/graphite) world** SPH visual audit; **`surface-geology-lander`** refit terrain preview; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification.
 
+## Milestone 39 — Milligram Mass Formatting & Interactive Workshop Mining-Source Advisor (Deploy #36)
+- **Changes:**
+  - `src/sim/resourceEconomy.js`: Updated `formatMassKg` to render positive sub-gram masses (`0 < m < 1e-3 kg`) in milligrams (`mg`, clamped to `>= 1 mg`), fixing `H-2 0 g` on `15-planet-surface-landed.png`. Added pure `recommendMiningTargetsForDeficits(deficits, bodies, { maxRecs = 3 })` scoring bodies by `fraction * orbitalRateMultiplier`, preferring non-star bodies over stars (with star fallback only for `H`/`He`).
+  - `src/workshop/workshopUiController.js`: Rendered `Best sources in this system:` + compact wrapped `ws-source-rec-${symbol}` action buttons inside `ws-deficit-banner` showing body name, elemental yield %, and harvest rate multiplier.
+  - `src/main.js`: Wired `getSystemBodies` and `onTrackMiningTarget` so clicking a recommended source locks `selectedBodyId`/`probeState.targetBodyId` (clears `freeOrbit`, triggers inspection) and returns to `PROBE_PLAY` from orbit — or stays safely inside Field Workshop on `PLANET_SURFACE` with a toast instructing launch to orbit.
+  - `tests/unit/resourceEconomy.test.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`: Added unit tests for `formatMassKg` (`mg`/`g`/`kg`/`t`) and `recommendMiningTargetsForDeficits` (non-star preference + star `H`/`He` fallback + dedup); asserted `Best sources` and `[data-testid^="ws-source-rec-"]` inside `ws-deficit-banner` in E2E step 8.
+- **Verification:** `npm test` **91/91 passing**; `npm run build:pages` OK (`docs/` verified, `1.15s`, `7586.4 KiB`, `index-SLP5X4GP.js` `312.91 kB` / `102.24 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`07`**, **`15`** (`Isotopes: H-2 76 mg`), and **`15c`**.
+- **Next (Milestone 40 candidates):** Live **Child VNProbe Fleet** spawn + `Assign Fleet` E2E verification; **Carbon (`SiC`/graphite) world** SPH visual audit; **`surface-geology-lander`** refit terrain clearance check; **Hohmann Transfer Autopilot**; **Gas-Giant / Sub-Neptune** live atmospheric ram-scoop / `He-3` harvesting capture.
+
 
 
 

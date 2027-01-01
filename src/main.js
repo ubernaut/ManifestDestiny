@@ -371,6 +371,34 @@ async function boot() {
     bridge: workshopBridge,
     inventory,
     getLocalFluxWM2: () => getCurrentLocalSolarFluxWM2(),
+    getSystemBodies: () => (systemSim ? systemSim.getBodies() : []),
+    onTrackMiningTarget: (rec) => {
+      if (!rec?.bodyId || !systemSim) return;
+      workshopBridge.stopLivePhysicsTest();
+      selectedWorkshopGizmoPos = null;
+      sm.updateSelection({ selectedBodyId: rec.bodyId });
+      probeState.targetBodyId = rec.bodyId;
+      probeState.freeOrbit = false;
+      triggerBodyInspection(rec.bodyId);
+      if (workshopReturnPhase !== GAME_PHASES.PLANET_SURFACE) {
+        sm.transition(GAME_PHASES.PROBE_PLAY);
+        audio.playMoteSelectPing();
+        continuousCam.flyTo({ log10SpanM: 1.15, durationS: 0.9 });
+        hudRef?.showToast(
+          `Target locked: ${rec.bodyName} (${rec.extractionLabel} · ${rec.symbol} ${Math.round(rec.fraction * 100)}%)`,
+          'success',
+          3400
+        );
+      } else {
+        audio.playMoteSelectPing();
+        hudRef?.showToast(
+          `Target locked: ${rec.bodyName} for ${rec.symbol} — launch to orbit to harvest!`,
+          'info',
+          3600
+        );
+      }
+      hudRef?.update(buildHudContext(true));
+    },
     onReturnToFlight: () => {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;

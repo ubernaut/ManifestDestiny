@@ -12,7 +12,9 @@ import {
   computeAssemblyBomDelta,
   computePrimitiveElementalBom,
   createElementalInventory,
-  derivePlanetaryElementalProfile
+  derivePlanetaryElementalProfile,
+  formatMassKg,
+  recommendMiningTargetsForDeficits
 } from '../../src/sim/resourceEconomy.js';
 import { createProbeState, stepResourceHarvesting } from '../../src/sim/probePhysics.js';
 
@@ -200,4 +202,52 @@ test('derivePlanetaryElementalProfile & harvesting strongly depend on physical b
   for (const prof of [star, giant, subNep, metalAst, superEarth, carbonAst, ocean, derivePlanetaryElementalProfile({ planetClass: 'volcanic-moon', tempK: 220 }), derivePlanetaryElementalProfile({ planetClass: 'greenhouse', tempK: 700 }), derivePlanetaryElementalProfile({ planetClass: 'icy-moon', tempK: 110 })]) {
     assert.ok(prof.extractionLabel.length <= 18, `extractionLabel too long for single-line HUD: "${prof.extractionLabel}"`);
   }
+});
+
+test('formatMassKg renders trace masses in milligrams without losing 0 g or larger units', () => {
+  assert.equal(formatMassKg(0.000076), '76 mg');
+  assert.equal(formatMassKg(0.0000001), '1 mg');
+  assert.equal(formatMassKg(0), '0 g');
+  assert.equal(formatMassKg(0.05), '50 g');
+  assert.equal(formatMassKg(12.34), '12.3 kg');
+  assert.equal(formatMassKg(2500), '2.50 t');
+});
+
+test('recommendMiningTargetsForDeficits ranks non-star sources by fraction * rate multiplier', () => {
+  const star = { id: 'star-0', name: 'Sol', isStar: true, elementalProfile: derivePlanetaryElementalProfile({ isStar: true, radiusKm: 696_340, effectiveTempK: 5778 }, {}) };
+  const rocky = { id: 'p-1', name: 'Terra', elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'super-earth', massEarth: 4.5, radiusKm: 9_000 }, {}) };
+  const carbAst = { id: 'ast-c', name: 'Carbide Belt', elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'carbon-asteroid', isMinorBody: true, radiusKm: 55 }, {}) };
+  const metAst = { id: 'ast-m', name: 'Iron Belt', elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'metallic-asteroid', isMinorBody: true, radiusKm: 60 }, {}) };
+  const giant = { id: 'p-g', name: 'Jove', elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'gas-giant', radiusKm: 69_911 }, {}) };
+
+  const recs = recommendMiningTargetsForDeficits(
+    [
+      { symbol: 'C', missingKg: 120 },
+      { symbol: 'Ti', missingKg: 80 },
+      { symbol: 'He', missingKg: 40 },
+      { symbol: 'C', missingKg: 20 } // duplicate symbol ignored
+    ],
+    [star, rocky, carbAst, metAst, giant]
+  );
+
+  assert.equal(recs.length, 3);
+  assert.equal(recs[0].symbol, 'C');
+  assert.equal(recs[0].bodyId, 'ast-c');
+  assert.equal(recs[0].orbitalRateMultiplier, 2.1);
+  assert.equal(recs[1].symbol, 'Ti');
+  assert.equal(recs[1].bodyId, 'ast-m');
+  assert.equal(recs[1].orbitalRateMultiplier, 2.4);
+  assert.equal(recs[2].symbol, 'He');
+  assert.equal(recs[2].bodyId, 'p-g');
+  assert.equal(recs[2].orbitalRateMultiplier, 1.45);
+  assert.ok(recs[0].score > 1.0 && recs[1].score > 0.1 && recs[2].score > 0.2);
+
+  // Star fallback only for H/He when no non-star body offers it
+  const starOnly = recommendMiningTargetsForDeficits(
+    [{ symbol: 'He', missingKg: 5 }, { symbol: 'Fe', missingKg: 5 }],
+    [star]
+  );
+  assert.equal(starOnly.length, 1);
+  assert.equal(starOnly[0].symbol, 'He');
+  assert.equal(starOnly[0].bodyId, 'star-0');
 });

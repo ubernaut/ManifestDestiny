@@ -395,6 +395,8 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const partsBefore = (await page.evaluate(() => window.__manifestDestiny.getState())).workshopParts;
   await page.getByTestId('fab-cargo-hopper-tank').click();
   await expect(page.getByTestId('ws-deficit-banner')).toBeVisible();
+  await expect(page.getByTestId('ws-deficit-banner')).toContainText('Best sources');
+  await expect(page.locator('[data-testid^="ws-source-rec-"]').first()).toBeVisible();
   expect((await page.evaluate(() => window.__manifestDestiny.getState())).workshopParts).toBe(partsBefore);
   await page.screenshot({ path: `${shotDir}/07-workshop-overlay-blocked.png` });
 

@@ -669,5 +669,61 @@ export function formatMassKg(kg) {
   if (m >= 1e6) return `${(m / 1e6).toFixed(2)} kt`;
   if (m >= 1e3) return `${(m / 1e3).toFixed(2)} t`;
   if (m >= 1) return `${m.toFixed(1)} kg`;
+  if (m > 0 && m < 1e-3) return `${Math.max(1, Math.round(m * 1e6))} mg`;
   return `${(m * 1e3).toFixed(0)} g`;
+}
+
+export function recommendMiningTargetsForDeficits(deficits = [], bodies = [], { maxRecs = 3 } = {}) {
+  if (!Array.isArray(deficits) || deficits.length === 0) return Object.freeze([]);
+  if (!Array.isArray(bodies) || bodies.length === 0) return Object.freeze([]);
+  const limit = Math.max(0, Math.floor(Number(maxRecs) || 0));
+  if (limit === 0) return Object.freeze([]);
+
+  const uniqueSymbols = [];
+  const seen = new Set();
+  for (const d of deficits) {
+    const sym = typeof d?.symbol === 'string' ? d.symbol.trim() : '';
+    if (!sym || seen.has(sym)) continue;
+    seen.add(sym);
+    uniqueSymbols.push(sym);
+    if (uniqueSymbols.length >= limit) break;
+  }
+
+  const enriched = bodies
+    .filter((b) => b && b.id)
+    .map((body) => ({
+      body,
+      isStar: Boolean(body.isStar),
+      profile: body.elementalProfile || derivePlanetaryElementalProfile(body)
+    }));
+
+  const recs = [];
+  for (const symbol of uniqueSymbols) {
+    let bestNonStar = null;
+    let bestStar = null;
+    for (const entry of enriched) {
+      const frac = Number(entry.profile?.fractions?.[symbol]) || 0;
+      if (frac <= 0) continue;
+      const mult = Number(entry.profile?.orbitalRateMultiplier) || 1;
+      const score = frac * mult;
+      const candidate = {
+        symbol,
+        bodyId: entry.body.id,
+        bodyName: entry.body.name || entry.body.id,
+        fraction: frac,
+        orbitalRateMultiplier: mult,
+        extractionLabel: entry.profile?.extractionLabel || 'Crust Ablation',
+        score
+      };
+      if (entry.isStar) {
+        if (!bestStar || candidate.score > bestStar.score) bestStar = candidate;
+      } else if (!bestNonStar || candidate.score > bestNonStar.score) {
+        bestNonStar = candidate;
+      }
+    }
+    const chosen = bestNonStar || ((symbol === 'H' || symbol === 'He') ? bestStar : null);
+    if (chosen) recs.push(Object.freeze(chosen));
+  }
+
+  return Object.freeze(recs);
 }
