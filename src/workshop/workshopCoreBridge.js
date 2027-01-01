@@ -209,6 +209,50 @@ export function createWorkshopCoreBridge({
     return commitCandidate({ ...assembly, parts });
   }
 
+  function tryClonePart(partIndex, { mirrorX = false } = {}) {
+    if (partIndex < 0 || partIndex >= assembly.parts.length) {
+      return { ok: false, deficits: [], reason: 'invalid-index' };
+    }
+    const orig = assembly.parts[partIndex];
+    const px = Number(orig.pos?.[0]) || 0;
+    const py = Number(orig.pos?.[1]) || 0;
+    const pz = Number(orig.pos?.[2]) || 0;
+    const rx = Number(orig.rotDeg?.[0]) || 0;
+    const ry = Number(orig.rotDeg?.[1]) || 0;
+    const rz = Number(orig.rotDeg?.[2]) || 0;
+    let nextPos;
+    let nextRot;
+    let nextName;
+    if (mirrorX) {
+      nextPos = [Math.abs(px) < 0.05 ? 0.55 : Number((-px).toFixed(3)), py, pz];
+      nextRot = [rx, Number((-ry).toFixed(2)), Number((-rz).toFixed(2))];
+      const rawName = String(orig.name || orig.id || 'Part');
+      if (/\bPort\b/i.test(rawName)) nextName = rawName.replace(/\bPort\b/i, 'Stbd');
+      else if (/\bStbd\b/i.test(rawName)) nextName = rawName.replace(/\bStbd\b/i, 'Port');
+      else nextName = `${rawName.slice(0, 38)} (Mirror)`;
+    } else {
+      nextPos = [px, Number((py + 0.32).toFixed(3)), pz];
+      nextRot = [rx, ry, rz];
+      nextName = `${String(orig.name || orig.id || 'Part').slice(0, 40)} (Copy)`;
+    }
+    const clonedCustomMesh = (orig.shape === 'CustomMesh' && orig.customMesh)
+      ? {
+        verts: (orig.customMesh.verts || []).map((v) => [...v]),
+        faces: (orig.customMesh.faces || []).map((f) => [...f])
+      }
+      : null;
+    const clone = {
+      ...orig,
+      id: `part-clone-${customPartSeq++}`,
+      name: nextName,
+      pos: nextPos,
+      rotDeg: nextRot,
+      scale: [...(orig.scale || [0.2, 0.2, 0.2])],
+      ...(clonedCustomMesh ? { customMesh: clonedCustomMesh } : {})
+    };
+    return commitCandidate({ ...assembly, parts: [...assembly.parts, clone] });
+  }
+
   function tryDeletePart(partIndex) {
     if (assembly.parts.length <= 1) {
       return { ok: false, deficits: [], reason: 'cannot-delete-last-core-part' };
@@ -402,6 +446,7 @@ export function createWorkshopCoreBridge({
     tryAddPrimitive,
     tryAddWingsPrimitive,
     tryEditPart,
+    tryClonePart,
     tryDeletePart,
     tryApplyWingsOp,
     setAssemblyName,

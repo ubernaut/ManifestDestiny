@@ -102,3 +102,53 @@ test('workshopCoreBridge material swap enforces strict stoichiometry and recycle
   assert.equal(bridge2.restoreAssembly(savedAsm), true);
   assert.equal(bridge2.getAssembly().parts[0].material, 'W');
 });
+
+test('workshopCoreBridge tryClonePart enforces stoichiometry, mirrors X/rotDeg/Port-Stbd, and deep-copies CustomMesh', () => {
+  const inv = createElementalInventory({}, { maxCapacityKg: 200_000 });
+  const bridge = createWorkshopCoreBridge({ inventory: inv });
+
+  // Mirroring core Ti hull with empty inventory MUST be strictly blocked
+  const blocked = bridge.tryClonePart(0, { mirrorX: true });
+  assert.equal(blocked.ok, false);
+  assert.ok(blocked.deficits.some((d) => d.symbol === 'Ti'));
+
+  // Mirror Port solar wing (`Si`) with custom rotation -> reflects pos.x, rotDeg Y/Z, renames Port -> Stbd
+  inv.addResources({ Si: 50_000 });
+  const wingIdx = bridge.getAssembly().parts.findIndex((p) => /\bPort\b/i.test(p.name || '') && p.material === 'Si');
+  assert.ok(wingIdx >= 0, 'Expected Port Si wing in starter assembly');
+  bridge.tryEditPart(wingIdx, { rotDeg: [10, 20, -15] });
+  const origWing = bridge.getAssembly().parts[wingIdx];
+  const siBefore = inv.snapshot().elementsKg.Si || 0;
+  const mirRes = bridge.tryClonePart(wingIdx, { mirrorX: true });
+  assert.equal(mirRes.ok, true);
+  const mirWing = bridge.getAssembly().parts[bridge.getAssembly().parts.length - 1];
+  assert.equal(mirWing.pos[0], Number((-origWing.pos[0]).toFixed(3)));
+  assert.deepEqual(mirWing.rotDeg, [10, -20, 15]);
+  assert.ok(/\bStbd\b/i.test(mirWing.name), `Expected Port -> Stbd rename, got ${mirWing.name}`);
+  assert.ok((inv.snapshot().elementsKg.Si || 0) < siBefore, 'Mirror must deduct real Si mass');
+
+  // Centerline part (`|x| < 0.05`) shifts to +0.55 on mirrorX
+  inv.addResources({ Ti: 50_000 });
+  const centerMir = bridge.tryClonePart(0, { mirrorX: true });
+  assert.equal(centerMir.ok, true);
+  assert.equal(bridge.getAssembly().parts[bridge.getAssembly().parts.length - 1].pos[0], 0.55);
+
+  // Non-mirror Clone offsets +0.32 in Y and appends (Copy)
+  const cloneRes = bridge.tryClonePart(0, { mirrorX: false });
+  assert.equal(cloneRes.ok, true);
+  const origHull = bridge.getAssembly().parts[0];
+  const copiedHull = bridge.getAssembly().parts[bridge.getAssembly().parts.length - 1];
+  assert.equal(copiedHull.pos[1], Number(((origHull.pos[1] || 0) + 0.32).toFixed(3)));
+  assert.ok(copiedHull.name.endsWith('(Copy)'));
+
+  // Wings3D CustomMesh deep-copy isolation
+  const wRes = bridge.tryAddWingsPrimitive({ kind: 'Octahedron', material: 'Ti', scale: [0.16, 0.16, 0.16] });
+  assert.equal(wRes.ok, true);
+  const wIdx = bridge.getAssembly().parts.length - 1;
+  const origVertX = bridge.getAssembly().parts[wIdx].customMesh.verts[0][0];
+  const wcRes = bridge.tryClonePart(wIdx, { mirrorX: false });
+  assert.equal(wcRes.ok, true);
+  const wcIdx = bridge.getAssembly().parts.length - 1;
+  bridge.getAssembly().parts[wcIdx].customMesh.verts[0][0] = origVertX + 9.99;
+  assert.equal(bridge.getAssembly().parts[wIdx].customMesh.verts[0][0], origVertX, 'CustomMesh verts must be deep-copied');
+});

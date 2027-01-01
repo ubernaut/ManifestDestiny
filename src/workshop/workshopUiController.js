@@ -746,6 +746,63 @@ export function createWorkshopUiController({
       });
       editRow.append(shrinkBtn, growBtn);
 
+      const cadRow = el('div', 'btn-row');
+      const mirrorBtn = el('button', 'btn', 'Mirror ±X');
+      mirrorBtn.dataset.testid = 'ws-mirror-x';
+      mirrorBtn.style.padding = '3px 5px';
+      mirrorBtn.style.fontSize = '10px';
+      mirrorBtn.addEventListener('click', () => {
+        const res = bridge.tryClonePart(selectedPartIdx, { mirrorX: true });
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = `Mirror ${selPart.name}`;
+          onBuildBlocked?.();
+          showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          selectedPartIdx = bridge.getAssembly().parts.length - 1;
+          onSelectPart?.(selectedPartIdx, bridge.getAssembly().parts[selectedPartIdx]);
+          showToast(`Mirrored ${selPart.name} across X`, 'success');
+        }
+        render();
+      });
+      const cloneBtn = el('button', 'btn', 'Clone');
+      cloneBtn.dataset.testid = 'ws-clone-part';
+      cloneBtn.style.padding = '3px 5px';
+      cloneBtn.style.fontSize = '10px';
+      cloneBtn.addEventListener('click', () => {
+        const res = bridge.tryClonePart(selectedPartIdx, { mirrorX: false });
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = `Clone ${selPart.name}`;
+          onBuildBlocked?.();
+          showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          selectedPartIdx = bridge.getAssembly().parts.length - 1;
+          onSelectPart?.(selectedPartIdx, bridge.getAssembly().parts[selectedPartIdx]);
+          showToast(`Cloned ${selPart.name}`, 'success');
+        }
+        render();
+      });
+      const rotYBtn = el('button', 'btn', 'Rot Y 45°');
+      rotYBtn.dataset.testid = 'ws-rot-y';
+      rotYBtn.style.padding = '3px 5px';
+      rotYBtn.style.fontSize = '10px';
+      rotYBtn.addEventListener('click', () => {
+        const r = selPart.rotDeg || [0, 0, 0];
+        const nextRot = [r[0] || 0, ((r[1] || 0) + 45) % 360, r[2] || 0];
+        const res = bridge.tryEditPart(selectedPartIdx, { rotDeg: nextRot });
+        if (res.ok) {
+          onSelectPart?.(selectedPartIdx, bridge.getAssembly().parts[selectedPartIdx]);
+          showToast(`Rotated ${selPart.name} Y → ${nextRot[1]}°`, 'success', 1800);
+        } else {
+          showToast(res.reason || 'Could not rotate part', 'error');
+        }
+        render();
+      });
+      cadRow.append(mirrorBtn, cloneBtn, rotYBtn);
+
       const wingsRow = el('div', 'btn-row');
       const smoothBtn = el('button', 'btn', 'Wings Smooth');
       smoothBtn.dataset.testid = 'ws-wings-smooth';
@@ -804,7 +861,7 @@ export function createWorkshopUiController({
       });
       swapRow.append(swapSel, swapBtn);
 
-      inspCard.append(nudgeRow, editRow, wingsRow, swapRow);
+      inspCard.append(nudgeRow, editRow, cadRow, wingsRow, swapRow);
       root.append(inspCard);
     }
   }
