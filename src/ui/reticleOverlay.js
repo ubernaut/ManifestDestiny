@@ -54,6 +54,21 @@ function drawStarburst(ctx, cx, cy, r, rgb, alpha) {
   ctx.restore();
 }
 
+export function computeEntryVeilBannerBox(label, widthCss, heightCss, textWidthPx) {
+  if (!label) return null;
+  const w = Math.max(0, Number(textWidthPx) || 0) + 24;
+  const h = 26;
+  const x = widthCss * 0.5 - w * 0.5;
+  const y = Math.max(66, heightCss * 0.14);
+  return {
+    x,
+    y,
+    w,
+    h,
+    reserve: { x: x - 6, y: y - 4, w: w + 12, h: h + 8 }
+  };
+}
+
 /**
  * Computes a clamped HUD-safe edge chevron for an off-screen or behind-camera
  * target position using perspective clip coordinates (avoids negative-w flips).
@@ -236,6 +251,16 @@ export function createReticleOverlay(canvasEl) {
       if (sp) {
         placedBoxes.push({ x: sp.x - 95, y: sp.y - 68, w: 190, h: 136 });
       }
+    }
+    // Reserve Sutton-Graves entry veil pill box before any sky/surface tags are placed
+    let entryBannerBox = null;
+    if (entryVeil && (entryVeil.alpha || 0) > 0.01 && entryVeil.label) {
+      ctx.save();
+      ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
+      const tw = ctx.measureText(String(entryVeil.label)).width;
+      ctx.restore();
+      entryBannerBox = computeEntryVeilBannerBox(entryVeil.label, widthCss, heightCss, tw);
+      if (entryBannerBox) placedBoxes.push(entryBannerBox.reserve);
     }
 
     function drawTag(text, x, y, color = '#dbeeff', borderColor = null, force = false) {
@@ -1061,20 +1086,18 @@ export function createReticleOverlay(canvasEl) {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, widthCss, heightCss);
 
-      if (entryVeil.label) {
+      if (entryBannerBox) {
         ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
         const pillText = String(entryVeil.label);
-        const pw = ctx.measureText(pillText).width + 24;
-        const px = widthCss * 0.5 - pw * 0.5;
-        const py = Math.max(66, heightCss * 0.14);
+        const { x: px, y: py, w: pw, h: ph } = entryBannerBox;
         ctx.fillStyle = `rgba(6, 12, 24, ${(0.78 * Math.min(1, a * 2.1)).toFixed(3)})`;
-        ctx.fillRect(px, py, pw, 26);
+        ctx.fillRect(px, py, pw, ph);
         ctx.strokeStyle = `rgba(${r8},${g8},${b8},${Math.min(1, a * 2.2).toFixed(3)})`;
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(px, py, pw, 26);
+        ctx.strokeRect(px, py, pw, ph);
         ctx.fillStyle = `rgba(240, 249, 255, ${Math.min(1, a * 2.4).toFixed(3)})`;
-        ctx.fillText(pillText, widthCss * 0.5, py + 13);
+        ctx.fillText(pillText, widthCss * 0.5, py + ph * 0.5);
       }
       ctx.restore();
     }

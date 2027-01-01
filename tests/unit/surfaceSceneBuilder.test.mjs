@@ -111,7 +111,22 @@ test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line tran
     autopilotApproach: false,
     transferPlan: null
   });
-  assert.equal(idle, 'Target: Mars · 0.52 AU · Δv_H 5.6 km/s (259 d)');
+  assert.equal(idle, 'Mars · 0.52 AU · Δv 5.6 km/s');
+  assert.ok(idle.length <= 39);
+
+  const norma = formatProbeTargetLine({ id: 'n-1', name: 'Norma-367 b-I' }, '20.0 Mm', { dvTotalMS: 200, transferTimeS: 90_000 }, {
+    autopilotApproach: false,
+    transferPlan: null
+  });
+  assert.equal(norma, 'Norma-367 b-I · 20.0 Mm · Δv 0.2 km/s');
+  assert.ok(norma.length <= 39);
+
+  const longCluster = formatProbeTargetLine({ id: 'b-1', name: 'Belt Ore Cluster 1 (Metallic)' }, '0.12 AU', { dvTotalMS: 8000, transferTimeDays: 77 }, {
+    autopilotApproach: false,
+    transferPlan: null
+  });
+  assert.equal(longCluster, 'Belt Ore Cluster 1 · 0.12 AU · 8.0 km/s');
+  assert.ok(longCluster.length <= 39);
 });
 
 test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, fine sparks, sky markers, and shadow', () => {

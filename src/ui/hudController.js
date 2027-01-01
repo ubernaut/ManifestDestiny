@@ -875,7 +875,12 @@ export function createHudController({
         }
       }
       if (sel.spectroscopy?.biosignatureBadge) {
-        card.append(el('div', 'item-sub', sel.spectroscopy.biosignatureBadge));
+        const bioEl = el('div', 'item-sub', sel.spectroscopy.biosignatureBadge);
+        bioEl.style.overflow = 'hidden';
+        bioEl.style.textOverflow = 'ellipsis';
+        bioEl.style.whiteSpace = 'nowrap';
+        bioEl.title = sel.spectroscopy.biosignatureBadge;
+        card.append(bioEl);
       }
       rightPanel.append(card);
 

@@ -11,7 +11,7 @@ import {
 import { AU_M, COSMIC_STATE_AT_16_GYR } from '../../src/core/universeConstants.js';
 import { deriveStarSystemFromGalacticLocation } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
 import { mat4LookAt, mat4Mul, mat4Perspective } from '../../src/render/picking.js';
-import { computeOffscreenEdgeIndicator } from '../../src/ui/reticleOverlay.js';
+import { computeEntryVeilBannerBox, computeOffscreenEdgeIndicator } from '../../src/ui/reticleOverlay.js';
 
 test('idealBodyFramingLog10Span frames stars, Earth, ringed giants, and asteroids proportionally', () => {
   const sunSpan = idealBodyFramingLog10Span({ isStar: true, radiusKm: 696340 });
@@ -283,4 +283,21 @@ test('computeOffscreenEdgeIndicator returns null in-frame and clamps off-screen/
   assert.equal(behindRightPanel.behind, false);
   assert.equal(behindRightPanel.x, 1280 - 314);
   assert.ok(behindRightPanel.ux > 0);
+});
+
+test('computeEntryVeilBannerBox centers banner, enforces top clamp, and expands reserve bounds', () => {
+  assert.equal(computeEntryVeilBannerBox('', 1280, 720, 200), null);
+
+  const hd = computeEntryVeilBannerBox('DENSE AEROCAPTURE · 535 kW/m²', 1280, 720, 210);
+  assert.ok(hd);
+  assert.equal(hd.w, 234);
+  assert.equal(hd.h, 26);
+  assert.ok(Math.abs((hd.x + hd.w * 0.5) - 640) < 1e-6);
+  assert.ok(Math.abs(hd.y - 720 * 0.14) < 1e-6);
+  assert.ok(hd.reserve.x < hd.x && hd.reserve.y < hd.y);
+  assert.ok(hd.reserve.x + hd.reserve.w > hd.x + hd.w);
+  assert.ok(hd.reserve.y + hd.reserve.h > hd.y + hd.h);
+
+  const shortScreen = computeEntryVeilBannerBox('VACUUM RETRO-BURN', 800, 360, 140);
+  assert.equal(shortScreen.y, 66);
 });

@@ -455,21 +455,19 @@ export function formatProbePowerLine(capabilities, probeState) {
 
 export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer, probeState) {
   if (!selBody || !targetRangeLabel) return '';
+  const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
   if (probeState?.autopilotApproach && probeState?.transferPlan) {
     const plan = probeState.transferPlan;
     const pct = Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100);
-    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
     return `${pct}% → ${shortName} · ${targetRangeLabel}`;
   }
-  const hStr = hohmannTransfer
-    ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${formatHohmannTimeShort(hohmannTransfer)})`
-    : '';
-  const rawFull = `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`;
-  if (rawFull.length > 38) {
-    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
-    return `Target: ${shortName} · ${targetRangeLabel}${hStr}`;
+  if (hohmannTransfer) {
+    const dvStr = (hohmannTransfer.dvTotalMS / 1000).toFixed(1);
+    const withDv = `${shortName} · ${targetRangeLabel} · Δv ${dvStr} km/s`;
+    return withDv.length <= 39 ? withDv : `${shortName} · ${targetRangeLabel} · ${dvStr} km/s`;
   }
-  return rawFull;
+  const rawFull = `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}`;
+  return rawFull.length > 38 ? `Target: ${shortName} · ${targetRangeLabel}` : rawFull;
 }
 
 export function formatProbeTargetTooltip(hohmannTransfer) {

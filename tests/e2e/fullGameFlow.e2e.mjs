@@ -318,7 +318,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     if (modeNow && modeNow !== initialHarvestText) sawDifferentHarvestMode = true;
     const ht = await page.evaluate(() => window.__manifestDestiny.getState().hohmannTransfer);
     if (ht && ht.dvTotalMS > 100 && ht.transferTimeDays > 1) {
-      await expect(page.locator('#md-probe-live-target')).toContainText('Δv_H');
+      await expect(page.locator('#md-probe-live-target')).toContainText(/\d+\.\d+ km\/s/);
+      const tip = await page.locator('#md-probe-live-target').getAttribute('title');
+      expect(tip).toContain('Hohmann');
       foundHohmann = true;
       if (sawDifferentHarvestMode) break;
     }
