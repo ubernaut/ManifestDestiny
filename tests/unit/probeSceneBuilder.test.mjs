@@ -143,7 +143,20 @@ test('formatSurfaceStatusLine and formatSurfacePressureLine stay single-line (<=
   });
   assert.equal(wpAct.hasWaypoint, true);
   assert.equal(wpAct.color, '#7dd3fc');
-  assert.equal(wpAct.text, 'Waypoint: Survey Ridge No… · 50 m');
+  assert.equal(wpAct.text, 'Waypoint: Survey Ridge… · 50 m (~3s)');
+
+  const wpEta = formatSurfaceActivityLine({
+    customWaypoint: { x: 72, z: 0, label: 'Crater' },
+    probeWorldPos: [0, 0, 0]
+  });
+  assert.equal(wpEta.text, 'Waypoint: Crater · 72 m (~4s)');
+  assert.ok(wpEta.text.length <= 38);
+
+  const wpNear = formatSurfaceActivityLine({
+    customWaypoint: { x: 1, z: 0, label: 'Pin' },
+    probeWorldPos: [0, 0, 0]
+  });
+  assert.equal(wpNear.text, 'Waypoint: Pin · 1 m');
 
   const ocAct = formatSurfaceActivityLine({
     activeOutcrop: { shortLabel: 'Vein Fe-9' }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, computeSurfaceLaunchDeltaVMS, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { filterSystemBodies, formatBodyDynamicsLine, formatProbeTargetTooltip, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
 import { createAudioSynth } from '../../src/ui/audioSynth.js';
+import { formatWorkshopSurfaceAscentSummary } from '../../src/workshop/workshopUiController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -919,4 +920,33 @@ test('createAudioSynth handles proportional numeric and boolean setThrustRumble 
     synth.setMuted(true);
     synth.setThrustRumble(1.0, { nuclear: true });
   });
+});
+
+test('formatWorkshopSurfaceAscentSummary reports Go, Δv shortfall, Low TWR, and null cleanly', () => {
+  assert.equal(formatWorkshopSurfaceAscentSummary(null), null);
+
+  const go = formatWorkshopSurfaceAscentSummary(
+    { vOrbMS: 1650, gravityLossMS: 200, atmoLossMS: 0, totalDeltaVMS: 1850, twrOk: true, canReachOrbit: true },
+    { deltaVMS: 5400, twr: 14.5 },
+    'Titania'
+  );
+  assert.equal(go.color, '#4ade80');
+  assert.match(go.text, /^Ascent: Δv 1\.85 km\/s · TWR 14\.5× \(Go\)$/);
+  assert.match(go.title, /^Titania: Ascent Δv:/);
+
+  const needDv = formatWorkshopSurfaceAscentSummary(
+    { vOrbMS: 7800, gravityLossMS: 1200, atmoLossMS: 330, totalDeltaVMS: 9330, twrOk: true, canReachOrbit: false },
+    { deltaVMS: 4330, twr: 2.1 },
+    'Terra'
+  );
+  assert.equal(needDv.color, '#fbbf24');
+  assert.match(needDv.text, /^Ascent: Need \+5\.00 km\/s Δv · TWR 2\.1×$/);
+
+  const lowTwr = formatWorkshopSurfaceAscentSummary(
+    { vOrbMS: 7800, gravityLossMS: 1800, atmoLossMS: 330, totalDeltaVMS: 9930, twrOk: false, canReachOrbit: false },
+    { deltaVMS: 15000, twr: 0.8 },
+    'Super-Earth'
+  );
+  assert.equal(lowTwr.color, '#ff7b88');
+  assert.match(lowTwr.text, /^Ascent: Low TWR · TWR 0\.8× \(<1\.05×\)$/);
 });

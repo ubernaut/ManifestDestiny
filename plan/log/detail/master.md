@@ -875,6 +875,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **162/162 passing** (`2.04s`); `npm run build:pages` OK (`docs/` verified, `1.58s`, `7663.5 KiB`, `index-CjA5KX1C.js` `391.88 kB` / `128.46 kB` gzip, `index-292BTekc.css` `12.27 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/08e-fusion-tug-nuclear-plume.png`** and **`06-probe-4m-true-scale.png`** (crisp single-line `NAVIGATION TARGETS [All] [Rich] [Solid]`, `← Back to Galaxy` unclipped even with live `REMOTE PEERS` card).
 - **Next (Milestone 79 candidates):** Extract pure HUD live-telemetry updater or surface entry/ascent helpers from `src/main.js` (`~2,657` lines), add tidal heating volcano indicator badge in `SYSTEM_PREVIEW` for intensely heated moons (`>= 0.2 W/m²`), or surface-to-surface waypoint distance & ETA readout.
 
+## Milestone 79 — Field Workshop Surface Ascent Go/No-Go, Waypoint ETA & Tidal-Volcanism Badges (Deploy #76)
+- **Changes:**
+  - `src/workshop/workshopUiController.js`, `src/main.js`: Exported pure `formatWorkshopSurfaceAscentSummary(launchBudget, propBudget, bodyName)` and wired optional `getSurfaceContext` returning live landed body gravity/pressure/radius/mass into Field Workshop (`ws-surface-ascent`, emerald `(Go)` / amber `Need +Δv` / crimson `Low TWR`; `null` in orbital `WORKSHOP_BUILD`).
+  - `src/ui/hudFormatters.js`, `tests/unit/probeSceneBuilder.test.mjs`: Added `18 m/s` cruise ETA readout to `formatSurfaceActivityLine` active waypoints (`Waypoint: <lbl> · XX m (~Ys)`, omitted within `2 m`) and tightened label cap `16 -> 13`.
+  - `src/styles/app.css`, `src/ui/hudController.js`: Added ember-orange `.tidal-badge` (`Tidal`) pill on `SYSTEM_PREVIEW` worlds with `tidalFluxWM2 >= 0.25 W/m²` and TW/GW + W/m² hover tooltip.
+  - `tests/unit/orbitalTelemetry.test.mjs`: Added `formatWorkshopSurfaceAscentSummary` tests covering `null`, Go, Δv shortfall, and Low TWR.
+- **Verification:** `npm test` **163/163 passing** (`1.73s`); `npm run build:pages` OK (`docs/` verified, `1.20s`, `7665.1 KiB`, `index-CIAaCYYV.js` `393.57 kB` / `128.87 kB` gzip, `index-CJbOTrs6.css` `12.45 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/15c-field-workshop-on-surface.png`** (emerald `Ascent: Δv 2.45 km/s · TWR 19.8× (Go)`!), **`05-planet-closeup-true-scale.png`** (`Norma-367 b-I` & `c-I` ember `Tidal` pills!), and **`04-system-preview-true-scale.png`** (`Eridani-665 c-I [HZ] [5:2] [Tidal] Moon`!).
+- **Next (Milestone 80 candidates):** Surface waypoint ETA live visual polish check, extract pure `SYSTEM_PREVIEW` / `PROBE_PLAY` body-list badge helpers or frame telemetry helpers from `src/main.js`, inspect `15f` & `15d` & `02` for subtle visual refinements as we enter the final ~2.5h of the 12h campaign.
+
 
 
 

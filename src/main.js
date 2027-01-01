@@ -387,6 +387,18 @@ async function boot() {
     bridge: workshopBridge,
     inventory,
     getLocalFluxWM2: () => getCurrentLocalSolarFluxWM2(),
+    getSurfaceContext: () => {
+      if (workshopReturnPhase !== GAME_PHASES.PLANET_SURFACE || !surfaceSim) return null;
+      const ss = surfaceSim.getSurfaceRenderState();
+      const body = systemSim?.getBodyById(sm.getState().selectedBodyId) || ss?.bodySpec || null;
+      return {
+        bodyName: body?.name || 'Surface',
+        massKg: body?.massKg || 0,
+        radiusM: body?.radiusM || 0,
+        gravityMS2: ss?.gravityMS2 || 0,
+        pressurePa: ss?.pressurePa || 0
+      };
+    },
     getSystemBodies: () => (systemSim ? systemSim.getBodies() : []),
     onJettisonExcessCargo: handleJettisonExcessCargo,
     onTrackMiningTarget: (rec) => {

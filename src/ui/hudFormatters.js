@@ -266,9 +266,10 @@ export function formatSurfaceActivityLine(surfaceState) {
     const pz = Number(surfaceState?.probeWorldPos?.[2]) || 0;
     const distM = Math.round(Math.hypot((Number(wp.x) || 0) - px, (Number(wp.z) || 0) - pz));
     const rawLbl = String(wp.label || 'Survey Waypoint').trim();
-    const lbl = rawLbl.length > 16 ? `${rawLbl.slice(0, 15).trim()}…` : rawLbl;
+    const lbl = rawLbl.length > 13 ? `${rawLbl.slice(0, 12).trim()}…` : rawLbl;
+    const etaS = distM > 2 ? Math.max(1, Math.round(distM / 18.0)) : 0;
     return {
-      text: `Waypoint: ${lbl} · ${distM} m`,
+      text: `Waypoint: ${lbl} · ${distM} m${etaS > 0 ? ` (~${etaS}s)` : ''}`,
       color: '#7dd3fc',
       hasWaypoint: true
     };

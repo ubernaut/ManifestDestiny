@@ -698,6 +698,15 @@ export function createHudController({
           mmrBadge.title = `Mean-Motion Resonance ${bestB.ratioLabel} with ${bestB.partnerName} (${bestB.detunePct.toFixed(1)}% detune)`;
           rightMeta.append(mmrBadge);
         }
+        const bDyn = !b.isStar ? computeBodyDynamicalMetrics(b, bodies) : null;
+        if ((bDyn?.tidalFluxWM2 || 0) >= 0.25) {
+          const tW = Number(bDyn.tidalHeatingW) || 0;
+          const twStr = tW >= 1e12 ? `${(tW / 1e12).toFixed(1)} TW` : `${(tW / 1e9).toFixed(1)} GW`;
+          const fluxStr = bDyn.tidalFluxWM2 >= 10 ? Math.round(bDyn.tidalFluxWM2) : bDyn.tidalFluxWM2.toFixed(2);
+          const tidalBadge = el('span', 'tidal-badge', 'Tidal');
+          tidalBadge.title = `Tidal Heating: ${twStr} (${fluxStr} W/m²)`;
+          rightMeta.append(tidalBadge);
+        }
         rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
         top.append(el('span', '', b.name || b.id), rightMeta);
         btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));

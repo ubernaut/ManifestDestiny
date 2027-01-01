@@ -3,7 +3,8 @@
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
 import { formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
-import { computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../core/orbitalTelemetry.js';
+import { computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSurfaceLaunchDeltaVMS } from '../core/orbitalTelemetry.js';
+import { formatSurfaceLaunchTooltip } from '../ui/hudFormatters.js';
 import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
 
 function el(tag, className = '', text = '') {
@@ -117,6 +118,39 @@ export function formatWorkshopMassBreakdown(massBreakdown) {
   };
 }
 
+export function formatWorkshopSurfaceAscentSummary(launchBudget, propBudget = null, bodyName = '') {
+  if (!launchBudget) return null;
+  const fmtV = (v) => {
+    const val = Math.max(0, Number(v) || 0);
+    return val < 1000 ? `${Math.round(val)} m/s` : `${(val / 1000).toFixed(2)} km/s`;
+  };
+  const twrStr = (propBudget?.twr != null && Number.isFinite(Number(propBudget.twr)))
+    ? ` · TWR ${Number(propBudget.twr) >= 100 ? Math.round(Number(propBudget.twr)) : Number(propBudget.twr).toFixed(1)}×`
+    : '';
+  const baseTip = formatSurfaceLaunchTooltip(launchBudget, propBudget);
+  const title = bodyName ? `${bodyName}: ${baseTip}` : baseTip;
+  if (!launchBudget.twrOk) {
+    return {
+      text: `Ascent: Low TWR${twrStr} (<1.05×)`,
+      color: '#ff7b88',
+      title
+    };
+  }
+  if (!launchBudget.canReachOrbit) {
+    const shortfallMS = Math.max(0, (Number(launchBudget.totalDeltaVMS) || 0) - (Number(propBudget?.deltaVMS) || 0));
+    return {
+      text: `Ascent: Need +${fmtV(shortfallMS)} Δv${twrStr}`,
+      color: '#fbbf24',
+      title
+    };
+  }
+  return {
+    text: `Ascent: Δv ${fmtV(launchBudget.totalDeltaVMS)}${twrStr} (Go)`,
+    color: '#4ade80',
+    title
+  };
+}
+
 export function formatWorkshopCargoSummary(invSnap, propBudget) {
   const total = Math.max(0, Number(invSnap?.totalMassKg) || 0);
   const cap = Math.max(1, Number(invSnap?.maxCapacityKg) || 1);
@@ -142,6 +176,7 @@ export function createWorkshopUiController({
   bridge,
   inventory,
   getLocalFluxWM2 = () => 1361,
+  getSurfaceContext = () => null,
   getSystemBodies = () => [],
   onTrackMiningTarget = null,
   onReturnToFlight,
@@ -196,12 +231,25 @@ export function createWorkshopUiController({
     const flux = Number.isFinite(Number(rawFlux)) ? Number(rawFlux) : 1361;
     const caps = bridge.getCapabilities(flux);
     const invSnap = inventory.snapshot();
+    const surfCtx = typeof getSurfaceContext === 'function' ? getSurfaceContext() : null;
     const propBudget = computeProbePropulsionBudget({
       dryMassKg: caps.totalMassKg,
       cargoMassKg: invSnap.totalMassKg,
       thrustN: caps.thrustN,
-      powerW: caps.powerW
+      powerW: caps.powerW,
+      localG: surfCtx?.gravityMS2 || 0
     });
+    const surfLaunch = surfCtx
+      ? computeSurfaceLaunchDeltaVMS({
+        massKg: surfCtx.massKg || 0,
+        radiusM: surfCtx.radiusM || 0,
+        gravityMS2: surfCtx.gravityMS2 || 0,
+        pressurePa: surfCtx.pressurePa || 0,
+        twr: propBudget.twr,
+        probeDeltaVMS: propBudget.deltaVMS
+      })
+      : null;
+    const ascentSummary = formatWorkshopSurfaceAscentSummary(surfLaunch, propBudget, surfCtx?.bodyName || '');
     const catalog = bridge.getCatalogChoices();
 
     const header = el('h2', '', 'Workshop Fabricator');
@@ -263,6 +311,13 @@ export function createWorkshopUiController({
       thermSummaryEl,
       cargoSummaryEl
     );
+    if (ascentSummary) {
+      const ascEl = el('div', 'item-sub', ascentSummary.text);
+      ascEl.dataset.testid = 'ws-surface-ascent';
+      ascEl.style.color = ascentSummary.color;
+      ascEl.title = ascentSummary.title;
+      summary.append(ascEl);
+    }
     if (cargoSummary.overCap && onJettisonExcessCargo) {
       const jetBtn = el('button', 'btn warn', `Jettison Excess (${formatMassKg(invSnap.totalMassKg - invSnap.maxCapacityKg)})`);
       jetBtn.dataset.testid = 'jettison-excess-cargo';
