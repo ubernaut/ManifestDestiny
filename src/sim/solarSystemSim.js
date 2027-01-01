@@ -184,7 +184,7 @@ export function createSolarSystemSim(device, synthesizedSystem, {
         id: `asteroid-cluster-${k + 1}`,
         name: `Belt Ore Cluster ${k + 1}`,
         planetClass: k % 2 === 0 ? 'iron-asteroid' : 'carbon-asteroid',
-        subtitle: `Metal-Rich Main-Belt Cluster · ${rAu.toFixed(2)} AU`,
+        subtitle: `${k % 2 === 0 ? 'Metal-Rich' : 'Carbonaceous'} Main-Belt Cluster · ${rAu.toFixed(2)} AU`,
         kind: 3,
         isStar: false,
         isMinorBody: true,
@@ -246,7 +246,8 @@ export function createSolarSystemSim(device, synthesizedSystem, {
 
     // Match orbital sim rate to view scale: pause/co-orbit beside 4 m VNProbe,
     // gentle timelapse in system overview, up to 16x symplectic timelapse on demand!
-    const ts = Math.max(0, Math.min(16, Number(timeScale)));
+    const rawTs = Number(timeScale);
+    const ts = Number.isFinite(rawTs) ? clamp(rawTs, 0, 16) : 1.0;
     if (ts <= 0.001) return;
 
     // Advance belt cluster beacons gently in Keplerian orbit matching the GPU belt

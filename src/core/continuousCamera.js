@@ -236,11 +236,13 @@ export function createContinuousCameraController({
   initialCenterBlend = 0,
   initialFocusM = [0, 0, 0]
 } = {}) {
-  let log10SpanM = clamp(Number(initialLog10SpanM) || 24.6, LOG10_SPAN_MIN, LOG10_SPAN_MAX);
+  const initSpanNum = Number(initialLog10SpanM);
+  let log10SpanM = clamp(Number.isFinite(initSpanNum) ? initSpanNum : 24.6, LOG10_SPAN_MIN, LOG10_SPAN_MAX);
   let targetLog10SpanM = log10SpanM;
   let yaw = Number(initialYaw) || 0;
   let targetYaw = yaw;
-  let pitch = clamp(Number(initialPitch) || 0.44, -1.42, 1.42);
+  const initPitchNum = Number(initialPitch);
+  let pitch = clamp(Number.isFinite(initPitchNum) ? initPitchNum : 0.44, -1.42, 1.42);
   let targetPitch = pitch;
   let centerBlend = clamp(Number(initialCenterBlend) || 0, 0, 1);
   let targetCenterBlend = centerBlend;
@@ -287,7 +289,9 @@ export function createContinuousCameraController({
       endYaw = startYaw + diff;
     }
     const startPitch = pitch;
-    const endPitch = toPitch !== undefined ? clamp(Number(toPitch), -1.42, 1.42) : startPitch;
+    const endPitch = toPitch !== undefined
+      ? clamp(Number(toPitch), -1.42, 1.42)
+      : (flight ? flight.endPitch : startPitch);
     const startCenterBlend = centerBlend;
     const endCenterBlend = toCenterBlend !== undefined
       ? clamp(Number(toCenterBlend), 0, 1)
@@ -336,7 +340,8 @@ export function createContinuousCameraController({
 
   function setLog10SpanImmediate(nextSpan) {
     flight = null;
-    log10SpanM = clamp(Number(nextSpan) || log10SpanM, LOG10_SPAN_MIN, LOG10_SPAN_MAX);
+    const nextNum = Number(nextSpan);
+    log10SpanM = clamp(Number.isFinite(nextNum) ? nextNum : log10SpanM, LOG10_SPAN_MIN, LOG10_SPAN_MAX);
     targetLog10SpanM = log10SpanM;
   }
 

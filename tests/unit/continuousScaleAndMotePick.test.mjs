@@ -301,3 +301,22 @@ test('computeEntryVeilBannerBox centers banner, enforces top clamp, and expands 
   const shortScreen = computeEntryVeilBannerBox('VACUUM RETRO-BURN', 800, 360, 140);
   assert.equal(shortScreen.y, 66);
 });
+
+test('createContinuousCameraController accepts exact 0 log10SpanM/pitch and preserves in-progress pitch on yaw-only flyTo', () => {
+  const cam = createContinuousCameraController({ initialLog10SpanM: 0, initialPitch: 0 });
+  assert.equal(cam.getSnapshot().log10SpanM, 0);
+  assert.equal(cam.getSnapshot().pitch, 0);
+
+  cam.setLog10SpanImmediate(5);
+  assert.equal(cam.getSnapshot().log10SpanM, 5);
+  cam.setLog10SpanImmediate(0);
+  assert.equal(cam.getSnapshot().log10SpanM, 0);
+
+  cam.flyTo({ log10SpanM: 8, pitch: 0.9, durationS: 1.0 });
+  cam.step(0.25);
+  cam.flyTo({ yaw: 1.2, durationS: 0.6 });
+  for (let i = 0; i < 20; i += 1) cam.step(0.05);
+  const done = cam.getSnapshot();
+  assert.ok(Math.abs(done.log10SpanM - 8) < 0.05, `expected span ~8, got ${done.log10SpanM}`);
+  assert.ok(Math.abs(done.pitch - 0.9) < 0.02, `expected pitch ~0.9, got ${done.pitch}`);
+});

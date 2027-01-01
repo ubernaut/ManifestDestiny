@@ -557,8 +557,8 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
       solarAreaM2 += faceAreaM2;
     }
     // Nuclear power: actinide/fissile isotopes (U-235, Pu-239, UO2, Th)
-    if (p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.isotope === 'U-235' || p.isotope === 'Pu-239') {
-      nuclearPowerW += Math.max(50_000, mass * 12_000);
+    if (p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.material === 'Th' || p.isotope === 'U-235' || p.isotope === 'Pu-239') {
+      nuclearPowerW += p.material === 'Th' ? Math.max(40_000, mass * 8_000) : Math.max(50_000, mass * 12_000);
     }
     // Mining optics: conductive coils + dielectric lenses (`SiO2`, `LiF`) or refractory SiC/W drill augers
     if ((p.material === 'Cu' && iCoil > 50) || p.material === 'SiO2') {
@@ -580,7 +580,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     // Mutually exclusive 4-bucket subsystem mass breakdown (sums exactly to bom.totalMassKg)
     const isPropulsion = Math.abs(Number(p.coilCurrentA) || 0) > 1
       || ((p.shape === 'Cone' || p.shape === 'Tube') && ((mat.meltTempK || mat.meltingPointK || 0) > 2500 || p.material === 'W'));
-    const isPowerThermal = p.material === 'UO2' || p.material === 'U' || p.material === 'Pu'
+    const isPowerThermal = p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.material === 'Th'
       || p.isotope === 'U-235' || p.isotope === 'Pu-239'
       || p.material === 'Si' || p.material === 'GaAs'
       || (aspectThin <= 0.12 && (p.material === 'C' || p.material === 'SiC' || p.material === 'Fe'));

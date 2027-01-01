@@ -273,3 +273,31 @@ test('stepProbePhysics collision bounce is Galilean-invariant against fast-orbit
   const relX = impact.velMS[0] - 30_000;
   assert.ok(Math.abs(relX - 60) < 1.0, `Expected +60 m/s relative rebound (0.15 restitution), got ${relX}`);
 });
+
+test('deriveProbeCapabilitiesFromAssembly credits Thorium nuclear power in Power/Rad mass bucket', () => {
+  const base = createStarterVnProbeAssembly();
+  const baseCaps = deriveProbeCapabilitiesFromAssembly(base);
+  const withTh = {
+    ...base,
+    parts: [
+      ...base.parts,
+      {
+        id: 'th-cell',
+        name: 'Thorium Thermal Cell',
+        shape: 'Cylinder',
+        material: 'Th',
+        pos: [0, -0.5, 0],
+        rotDeg: [0, 0, 0],
+        scale: [0.16, 0.22, 0.16],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 520
+      }
+    ]
+  };
+  const bom = computeAssemblyElementalBom(withTh);
+  const thCaps = deriveProbeCapabilitiesFromAssembly(withTh);
+  assert.ok(thCaps.nuclearPowerW >= 40_000, `Expected Thorium nuclearPowerW >= 40kW, got ${thCaps.nuclearPowerW}`);
+  assert.ok(thCaps.massBreakdown.powerThermalKg > baseCaps.massBreakdown.powerThermalKg);
+  const sumKg = thCaps.massBreakdown.structureKg + thCaps.massBreakdown.propulsionKg + thCaps.massBreakdown.powerThermalKg + thCaps.massBreakdown.payloadKg;
+  assert.ok(Math.abs(sumKg - bom.totalMassKg) < 1e-6);
+});

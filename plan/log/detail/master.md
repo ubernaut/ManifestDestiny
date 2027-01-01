@@ -1037,3 +1037,12 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/orbitalTelemetry.test.mjs`, `tests/unit/resourceEconomy.test.mjs`, `tests/unit/galaxySettleAndGeology.test.mjs`: Added assertions verifying `NaN` SRP/propulsion guards, micro-G Jeans `m/s` formatting, companion `M^3.5` fallback, sub-Neptune `He-3` harvesting, and `ranked` preservation in `applySiteMineralEnrichment`.
 - **Verification:** `npm test` **193/193 passing** (`2.09s`); `npm run build:pages` OK (`docs/` verified, `1.20s`, `7681.6 KiB`, `index-CC2GSzds.js` `410.38 kB` / `134.84 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
 - **Next (Milestone 96 candidates):** ~47m remaining until `2027-01-01T09:24:18-09:00` — continue engineering/UX/documentation polish and maintain clean GH Pages deploys through the 12-hour goal window.
+
+## Milestone 96 — Continuous Camera Zero-Span/Pitch Preservation, Carbonaceous Belt Subtitles & Thorium Nuclear Power (Deploy #93)
+- **Changes:**
+  - `src/core/continuousCamera.js`: Replaced falsy `||` defaults with `Number.isFinite` checks for `initialLog10SpanM`, `initialPitch`, and `setLog10SpanImmediate` so exact `0` values (`1 m` span / equatorial pitch) are preserved, and preserved in-progress `flight.endPitch` on yaw-only `flyTo`.
+  - `src/sim/solarSystemSim.js`: Labeled odd belt clusters `'Carbonaceous Main-Belt Cluster'` (matching `carbon-asteroid`) and guarded `timeScale` against `NaN` inside `step()`.
+  - `src/workshop/vnProbeBlueprints.js`: Credited `Th` (Thorium) nuclear power (`max(40 kW, mass * 8 kW/kg)`) and included `Th` in the `Power/Rad` mass breakdown bucket inside `deriveProbeCapabilitiesFromAssembly`.
+  - `tests/unit/continuousScaleAndMotePick.test.mjs`, `tests/unit/probeAndBlueprints.test.mjs`: Added 2 unit tests verifying exact `0` span/pitch preservation + yaw-only `endPitch` preservation, and Thorium nuclear power + exact 4-bucket mass conservation.
+- **Verification:** `npm test` **195/195 passing** (`2.00s`); `npm run build:pages` OK (`docs/` verified, `1.23s`, `7681.8 KiB`, `index-BKXE8NHd.js` `410.57 kB` / `134.91 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
+- **Next (Milestone 97 candidates):** ~42m remaining until `2027-01-01T09:24:18-09:00` — audit remaining UI/render/net files (`hudController.js`, `reticleOverlay.js`, `workshopUiController.js`, `README.md`) and keep GH Pages deployed & verified.
