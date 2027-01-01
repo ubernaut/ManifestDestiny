@@ -345,16 +345,18 @@ export function createContinuousCameraController({
     targetLog10SpanM = log10SpanM;
   }
 
-  function orbit(dYawRad, dPitchRad) {
+  function orbit(dYawRad, dPitchRad, { minPitch = -1.42, maxPitch = 1.42 } = {}) {
+    const lo = clamp(Number.isFinite(Number(minPitch)) ? Number(minPitch) : -1.42, -1.42, 1.42);
+    const hi = clamp(Number.isFinite(Number(maxPitch)) ? Number(maxPitch) : 1.42, lo, 1.42);
     if (flight) {
       flight.endYaw += Number(dYawRad) || 0;
       flight.startYaw += Number(dYawRad) || 0;
-      flight.endPitch = clamp(flight.endPitch + (Number(dPitchRad) || 0), -1.42, 1.42);
-      flight.startPitch = clamp(flight.startPitch + (Number(dPitchRad) || 0), -1.42, 1.42);
+      flight.endPitch = clamp(flight.endPitch + (Number(dPitchRad) || 0), lo, hi);
+      flight.startPitch = clamp(flight.startPitch + (Number(dPitchRad) || 0), lo, hi);
     }
     yaw += Number(dYawRad) || 0;
     targetYaw = yaw;
-    pitch = clamp(pitch + (Number(dPitchRad) || 0), -1.42, 1.42);
+    pitch = clamp(pitch + (Number(dPitchRad) || 0), lo, hi);
     targetPitch = pitch;
   }
 

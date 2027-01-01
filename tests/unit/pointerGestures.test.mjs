@@ -98,3 +98,20 @@ test('pointerGestures throttles hover picking (>120ms), suppresses during drag, 
   assert.equal(prevented, true);
   assert.deepEqual(wheels, [-120]);
 });
+
+test('pointerGestures suppresses accidental click after slow cumulative drag (>5px total)', () => {
+  const clicks = [];
+  const orbits = [];
+  const pg = createPointerGestureController({
+    onClick: (x, y) => clicks.push([x, y]),
+    onOrbit: (dx, dy) => orbits.push([dx, dy])
+  });
+
+  pg.onPointerDown({ pointerId: 7, clientX: 100, clientY: 100 });
+  for (let i = 1; i <= 20; i += 1) {
+    pg.onPointerMove({ pointerId: 7, clientX: 100 + i * 1.5, clientY: 100 });
+  }
+  pg.onPointerUp({ pointerId: 7, clientX: 130, clientY: 100 });
+  assert.equal(orbits.length, 20);
+  assert.deepEqual(clicks, [], 'Slow cumulative 30px drag must NOT trigger accidental click/waypoint');
+});

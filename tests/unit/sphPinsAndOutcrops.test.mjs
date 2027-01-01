@@ -13,6 +13,7 @@ import {
   computeSurfaceGravityMS2,
   computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
+  computeSurfaceVerticalStep,
   generateSurfaceOutcrops,
   raycastTerrainHeight,
   resolveSurfaceBiomeLabel
@@ -232,4 +233,48 @@ test('computeSurfaceGravityMS2 and resolveSurfaceBiomeLabel reflect real micro-G
   assert.equal(resolveSurfaceBiomeLabel(null, null, { minerals: [{ id: 'water-ice' }] }, { planetClass: 'icy-moon' }), 'Cryo-Ice Regolith');
   assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Ocean H₂O' }, null, { minerals: [{ id: 'moissanite' }] }, {}), 'Ocean H₂O');
   assert.equal(resolveSurfaceBiomeLabel({ shortLabel: 'Basalt Ridge' }, null, null, {}), 'Basalt Ridge');
+});
+
+test('computeSurfaceVerticalStep implements VTOL hover-hold, auto-skim liftoff, soft landing, and ceiling cap', () => {
+  // Space climbs smoothly and caps cleanly at maxHoverAltM
+  let st = { altitudeAglM: 0, velY: 0, landed: true };
+  for (let i = 0; i < 60; i += 1) {
+    st = computeSurfaceVerticalStep({ ...st, thrustUp: 1, dtS: 0.016, maxHoverAltM: 120 });
+  }
+  assert.equal(st.landed, false);
+  assert.ok(st.altitudeAglM > 5.0 && st.altitudeAglM < 15.0, `Expected gentle climb, got ${st.altitudeAglM}`);
+
+  // Releasing Space damps velY to ~0 and HOLDS altitude (zero Flappy-Bird sinking!)
+  const altAtRelease = st.altitudeAglM;
+  for (let i = 0; i < 60; i += 1) {
+    st = computeSurfaceVerticalStep({ ...st, thrustUp: 0, dtS: 0.016, maxHoverAltM: 120 });
+  }
+  assert.equal(st.landed, false);
+  assert.ok(st.altitudeAglM >= altAtRelease, `Hover-hold must not drop below release altitude (${st.altitudeAglM} < ${altAtRelease})`);
+  assert.ok(Math.abs(st.velY) < 0.15, `Expected velY damped near 0, got ${st.velY}`);
+
+  // Ceiling cap prevents micro-G sky-launch
+  let high = { altitudeAglM: 118, velY: 20, landed: false };
+  for (let i = 0; i < 30; i += 1) {
+    high = computeSurfaceVerticalStep({ ...high, thrustUp: 1, boost: true, dtS: 0.016, maxHoverAltM: 120 });
+  }
+  assert.equal(high.altitudeAglM, 120);
+  assert.equal(high.velY, 0);
+
+  // C descends cleanly to touchdown
+  let desc = { altitudeAglM: 4.0, velY: 0, landed: false };
+  for (let i = 0; i < 60; i += 1) {
+    desc = computeSurfaceVerticalStep({ ...desc, thrustUp: -1, dtS: 0.016 });
+  }
+  assert.equal(desc.landed, true);
+  assert.equal(desc.altitudeAglM, 0);
+  assert.equal(desc.velY, 0);
+
+  // Pressing WASD while landed auto-lifts smoothly into ~1.6 m ground-effect skim
+  let skim = { altitudeAglM: 0, velY: 0, landed: true };
+  for (let i = 0; i < 60; i += 1) {
+    skim = computeSurfaceVerticalStep({ ...skim, hasHorizontalInput: true, dtS: 0.016 });
+  }
+  assert.equal(skim.landed, false);
+  assert.ok(skim.altitudeAglM > 1.2 && skim.altitudeAglM < 1.9, `Expected auto-skim ~1.6m, got ${skim.altitudeAglM}`);
 });

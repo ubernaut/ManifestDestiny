@@ -406,6 +406,59 @@ export function computeSurfaceAtmoFlightFactors(rhoAtmKgM3 = 0) {
   return Object.freeze({ horizDragRate, terminalSinkMS, buoyancyLiftFrac });
 }
 
+/**
+ * Pure VTOL vertical flight controller for PLANET_SURFACE:
+ * - Space climbs smoothly toward a capped hover ceiling (zero micro-G sky-launch!)
+ * - C descends smoothly and lands cleanly on touchdown
+ * - Releasing Space holds steady hover altitude (zero Flappy-Bird gravity drops!)
+ * - Pressing WASD while landed auto-lifts into a 1.6 m ground-effect skim
+ */
+export function computeSurfaceVerticalStep({
+  altitudeAglM = 0,
+  velY = 0,
+  landed = false,
+  thrustUp = 0,
+  boost = false,
+  hasHorizontalInput = false,
+  dtS = 0.016,
+  maxHoverAltM = 120.0
+} = {}) {
+  const dt = clamp(Number(dtS) || 0.016, 0.001, 0.05);
+  let alt = Math.max(0, Number(altitudeAglM) || 0);
+  let vy = Number(velY) || 0;
+  let isLanded = Boolean(landed);
+  const up = Number(thrustUp) || 0;
+  const ceil = Math.max(10, Number(maxHoverAltM) || 120.0);
+
+  if (up > 0.05) {
+    isLanded = false;
+    const targetVy = boost ? 22.0 : 11.0;
+    vy += (targetVy - vy) * (1 - Math.exp(-6.5 * dt));
+    alt = Math.min(ceil, alt + vy * dt);
+    if (alt >= ceil && vy > 0) vy = 0;
+  } else if (up < -0.05) {
+    const targetVy = boost ? -20.0 : -10.0;
+    vy += (targetVy - vy) * (1 - Math.exp(-7.5 * dt));
+    alt += vy * dt;
+    if (alt <= 0.06) {
+      alt = 0;
+      vy = 0;
+      isLanded = true;
+    }
+  } else if (hasHorizontalInput && (isLanded || alt < 1.55)) {
+    isLanded = false;
+    const targetVy = clamp((1.6 - alt) * 4.5, 0, 8);
+    vy += (targetVy - vy) * (1 - Math.exp(-8.0 * dt));
+    alt = Math.max(0.15, alt + vy * dt);
+  } else if (!isLanded) {
+    vy *= Math.exp(-7.5 * dt);
+    if (Math.abs(vy) < 0.02) vy = 0;
+    alt = clamp(alt + vy * dt, 0.25, ceil);
+  }
+
+  return { altitudeAglM: alt, velY: vy, landed: isLanded };
+}
+
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
   sphSurfacePatch = null,
@@ -434,7 +487,7 @@ export function createPlanetSurfaceSim(device, {
   let velX = 0;
   let velY = 0;
   let velZ = 0;
-  let headingYaw = 0;
+  let headingYaw = Math.PI + 0.22; // Face forward into the horizon away from the landing camera
   let altitudeAglM = 42.0; // Starts in smooth powered retro-burn descent!
   let autoLanding = true;
   let landed = false;
@@ -455,9 +508,11 @@ export function createPlanetSurfaceSim(device, {
   function step(dtS, controls = {}) {
     if (disposed) return;
     const dt = clamp(Number(dtS) || 0.016, 0.001, 0.05);
-    let moveX = Number(controls.strafe) || 0;
-    let moveZ = Number(controls.throttle) || 0;
+    let moveX = controls.worldX !== undefined ? (Number(controls.worldX) || 0) : (Number(controls.strafe) || 0);
+    let moveZ = controls.worldZ !== undefined ? (Number(controls.worldZ) || 0) : -(Number(controls.throttle) || 0);
     let thrustUp = Number(controls.ascend) || 0;
+    const hasHoriz = Boolean(controls.hasHorizontalInput || Math.hypot(moveX, moveZ) > 1e-4);
+    const brake = Boolean(controls.brake);
     const boost = Boolean(controls.boost);
     const speedMax = boost ? 42.0 : 18.0;
     const g = physGravityMS2;
@@ -473,7 +528,7 @@ export function createPlanetSurfaceSim(device, {
       moveX = 0;
       moveZ = 0;
       thrustUp = 1;
-    } else if (moveX !== 0 || moveZ !== 0 || Math.abs(thrustUp) > 0.1) {
+    } else if (hasHoriz || Math.abs(thrustUp) > 0.1 || brake) {
       autoLanding = false;
       autopilotOutcropId = null;
       customWaypoint = null;
@@ -507,7 +562,7 @@ export function createPlanetSurfaceSim(device, {
     if (ascentActive || autopilotOutcropId || customWaypoint) {
       // Ascent climb or hover cruise altitude already regulated above
     } else if (autoLanding) {
-      // Soft powered retro-burn from 48 m -> 0 m touchdown
+      // Soft powered retro-burn from 42 m -> 0 m touchdown
       const targetVy = altitudeAglM > 8.0 ? -Math.min(24.0, altitudeAglM * 0.85) : -Math.max(1.8, altitudeAglM * 1.1);
       velY += (targetVy - velY) * Math.min(1, dt * 6.0);
       altitudeAglM += velY * dt;
@@ -517,35 +572,41 @@ export function createPlanetSurfaceSim(device, {
         landed = true;
         autoLanding = false;
       }
-    } else if (thrustUp > 0.05) {
-      landed = false;
-      const liftAcc = g * 1.45 + 6.5;
-      velY += (liftAcc - g) * dt;
-      velY = clamp(velY, -35, 32);
-      altitudeAglM = Math.max(0, altitudeAglM + velY * dt);
-    } else if (thrustUp < -0.05) {
-      velY = Math.max(-28, velY - (g + 8.0) * dt);
-      altitudeAglM += velY * dt;
-      if (altitudeAglM <= 0) {
-        altitudeAglM = 0;
-        velY = 0;
-        landed = true;
-      }
-    } else if (!landed) {
-      const effG = g * (1 - atmoFlight.buoyancyLiftFrac);
-      velY = Math.max(-atmoFlight.terminalSinkMS, velY - effG * 0.45 * dt);
-      altitudeAglM += velY * dt;
-      if (altitudeAglM <= 0) {
-        altitudeAglM = 0;
-        velY = 0;
-        landed = true;
-      }
+    } else {
+      const vNext = computeSurfaceVerticalStep({
+        altitudeAglM,
+        velY,
+        landed,
+        thrustUp,
+        boost,
+        hasHorizontalInput: hasHoriz,
+        dtS: dt
+      });
+      altitudeAglM = vNext.altitudeAglM;
+      velY = vNext.velY;
+      landed = vNext.landed;
     }
 
-    // Horizontal hover/skim traversal across the SPH terrain clipmap
-    const drag = Math.exp(-atmoFlight.horizDragRate * dt);
-    velX = velX * drag + moveX * speedMax * (1 - drag);
-    velZ = velZ * drag + moveZ * speedMax * (1 - drag);
+    // Crisp horizontal VTOL hover traversal across the SPH terrain clipmap
+    if (brake) {
+      const stopDrag = Math.exp(-12.0 * dt);
+      velX *= stopDrag;
+      velZ *= stopDrag;
+    } else if (Math.hypot(moveX, moveZ) > 1e-4) {
+      const accelRate = Math.max(6.0, atmoFlight.horizDragRate * 2.0);
+      const aDrag = Math.exp(-accelRate * dt);
+      velX = velX * aDrag + moveX * speedMax * (1 - aDrag);
+      velZ = velZ * aDrag + moveZ * speedMax * (1 - aDrag);
+    } else {
+      const stopRate = Math.max(5.5, atmoFlight.horizDragRate * 1.8);
+      const sDrag = Math.exp(-stopRate * dt);
+      velX *= sDrag;
+      velZ *= sDrag;
+      if (Math.hypot(velX, velZ) < 0.04) {
+        velX = 0;
+        velZ = 0;
+      }
+    }
     posX += velX * dt;
     posZ += velZ * dt;
     if (Math.hypot(velX, velZ) > 0.35) {
@@ -561,9 +622,11 @@ export function createPlanetSurfaceSim(device, {
       session.step({
         dt,
         controls: {
-          throttle: moveZ,
-          steer: moveX,
-          jump: thrustUp > 0.1
+          forward: false,
+          backward: false,
+          left: false,
+          right: false,
+          jump: false
         },
         readTelemetry: false
       })
@@ -686,7 +749,7 @@ export function createPlanetSurfaceSim(device, {
 
   function getSurfaceRenderState({ landingClearanceM = 0.55 } = {}) {
     const clearM = clamp(Number(landingClearanceM) || 0.55, 0.45, 2.5);
-    const probeY = lastGroundH + altitudeAglM + (landed ? clearM : Math.max(0.9, clearM + 0.25));
+    const probeY = lastGroundH + altitudeAglM + clearM;
     const probeWorldPos = [posX, probeY, posZ];
     const groundPt = [posX, lastGroundH, posZ];
     const localSample = session.getLocalSample?.() || null;
@@ -720,6 +783,8 @@ export function createPlanetSurfaceSim(device, {
       plumeBuf: session.getResidentPlumesBuffer?.() || null,
       plumeCount: 512,
       probeWorldPos,
+      velXZ: [velX, velZ],
+      speedMS: Math.hypot(velX, velY, velZ),
       headingYaw,
       terrainSlopeDeg: computeTerrainSlopeDeg(evalH, posX, posZ, 1.5),
       groundHeightM: lastGroundH,

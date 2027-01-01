@@ -45,7 +45,7 @@ Requires Node.js `>= 22` and a WebGPU-capable browser (Chromium with Vulkan/WebG
 # Start Vite dev server (http://127.0.0.1:5189)
 npm run dev
 
-# Run pure unit tests (210 tests across Friedmann H(z)/q(z), disk Myr timeline, HZ, Hill/Roche, tidal heating/k₂, Jeans escape, MMR, Planck/Wien spectra, airless interior MPa/I/MR², Galilean collisions, synodic Hohmann, eclipses, entry/ascent Δv, SPH, economy, fleet retargeting, saveStore, unified ray picking, input gestures & scene builders)
+# Run pure unit tests (214 tests across Friedmann H(z)/q(z), disk Myr timeline, HZ, Hill/Roche, tidal heating/k₂, Jeans escape, MMR, Planck/Wien spectra, airless interior MPa/I/MR², Galilean collisions, synodic Hohmann, eclipses, entry/ascent Δv, SPH, economy, fleet retargeting, saveStore, unified ray picking, input gestures & scene builders)
 npm test
 
 # Build GitHub Pages bundle into docs/ and verify no leaked local paths

@@ -113,3 +113,75 @@ test('flightInput ignores non-finite touch/gamepad values and guards Workshop ca
     assert.ok(cam.vp.every((v) => Number.isFinite(v)), `Non-finite vp for aspect=${badAspect}`);
   }
 });
+
+test('computeSurfaceDriveInput maps WASD camera-relatively, normalizes diagonals, and supports Q/E/X/gamepad', () => {
+  const eps = 1e-9;
+  // yaw=0: camera at +Z looking -Z -> W goes (0, -1), D goes (+1, 0)
+  const w0 = computeSurfaceDriveInput({ keys: new Set(['KeyW']), cameraYawRad: 0 });
+  assert.ok(Math.abs(w0.worldX - 0) < eps && Math.abs(w0.worldZ - -1) < eps);
+  const d0 = computeSurfaceDriveInput({ keys: new Set(['KeyD']), cameraYawRad: 0 });
+  assert.ok(Math.abs(d0.worldX - 1) < eps && Math.abs(d0.worldZ - 0) < eps);
+
+  // yaw=pi/2: camera at +X looking -X -> W goes (-1, 0), D goes (0, -1)
+  const w90 = computeSurfaceDriveInput({ keys: new Set(['KeyW']), cameraYawRad: Math.PI / 2 });
+  assert.ok(Math.abs(w90.worldX - -1) < eps && Math.abs(w90.worldZ - 0) < eps);
+  const d90 = computeSurfaceDriveInput({ keys: new Set(['KeyD']), cameraYawRad: Math.PI / 2 });
+  assert.ok(Math.abs(d90.worldX - 0) < eps && Math.abs(d90.worldZ - -1) < eps);
+
+  // yaw=pi: camera at -Z looking +Z -> W goes (0, +1)
+  const w180 = computeSurfaceDriveInput({ keys: new Set(['KeyW']), cameraYawRad: Math.PI });
+  assert.ok(Math.abs(w180.worldX - 0) < eps && Math.abs(w180.worldZ - 1) < eps);
+
+  // Diagonal normalization & Q/E/X
+  const diag = computeSurfaceDriveInput({ keys: new Set(['KeyW', 'KeyD', 'KeyQ', 'KeyX']), cameraYawRad: 0 });
+  assert.ok(Math.abs(Math.hypot(diag.worldX, diag.worldZ) - 1.0) < eps);
+  assert.equal(diag.turnYaw, 1);
+  assert.equal(diag.brake, true);
+  assert.equal(diag.hasHorizontalInput, true);
+
+  // Surface gamepad
+  const gp = computeSurfaceDriveInput({
+    gamepad: { connected: true, strafe: -0.6, thrust: 0.8, ascend: 0.5, brake: 0.5, warpBoost: 0.9 },
+    cameraYawRad: 0
+  });
+  assert.ok(Math.abs(gp.worldX - -0.6) < eps && Math.abs(gp.worldZ - -0.8) < eps);
+  assert.equal(gp.ascend, 0.5);
+  assert.equal(gp.brake, true);
+  assert.equal(gp.boost, true);
+});
+
+test('computeSpaceFlightInput maps WASD camera-relatively with pitch, KeyX brake, and Q/E look', () => {
+  const eps = 1e-9;
+  const f90 = computeSpaceFlightInput({
+    keys: new Set(['KeyW']),
+    cameraYawRad: Math.PI / 2,
+    cameraPitchRad: 0
+  });
+  assert.ok(Math.abs(f90.thrustVec[0] - -1) < eps);
+  assert.ok(Math.abs(f90.thrustVec[1] - 0) < eps);
+  assert.ok(Math.abs(f90.thrustVec[2] - 0) < eps);
+
+  const d90 = computeSpaceFlightInput({
+    keys: new Set(['KeyD']),
+    cameraYawRad: Math.PI / 2,
+    cameraPitchRad: 0
+  });
+  assert.ok(Math.abs(d90.thrustVec[0] - 0) < eps);
+  assert.ok(Math.abs(d90.thrustVec[2] - -1) < eps);
+
+  const up90 = computeSpaceFlightInput({
+    keys: new Set(['Space']),
+    cameraYawRad: Math.PI / 2,
+    cameraPitchRad: 0
+  });
+  assert.ok(Math.abs(up90.thrustVec[1] - 1) < eps);
+
+  const pitchDown = computeSpaceFlightInput({
+    keys: new Set(['KeyW', 'KeyE', 'KeyX']),
+    cameraYawRad: 0,
+    cameraPitchRad: Math.PI / 4
+  });
+  assert.ok(pitchDown.thrustVec[1] < -0.7 && pitchDown.thrustVec[2] < -0.7);
+  assert.equal(pitchDown.turnYaw, -1);
+  assert.equal(pitchDown.braking, true);
+});

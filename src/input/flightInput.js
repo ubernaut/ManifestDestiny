@@ -23,23 +23,31 @@ export function computeSpaceFlightInput({
   keys = null,
   touchThrustVec = [0, 0, 0],
   touchBoost = false,
-  gamepad = null
+  gamepad = null,
+  cameraYawRad = null,
+  cameraPitchRad = null
 } = {}) {
-  let tx = finiteOrZero(touchThrustVec?.[0]);
-  let ty = finiteOrZero(touchThrustVec?.[1]);
-  let tz = finiteOrZero(touchThrustVec?.[2]);
-  if (hasKey(keys, 'KeyW') || hasKey(keys, 'ArrowUp')) tz -= 1;
-  if (hasKey(keys, 'KeyS') || hasKey(keys, 'ArrowDown')) tz += 1;
-  if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) tx -= 1;
-  if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) tx += 1;
-  if (hasKey(keys, 'Space')) ty += 1;
-  if (hasKey(keys, 'KeyC')) ty -= 1;
+  let inX = finiteOrZero(touchThrustVec?.[0]);
+  let inY = finiteOrZero(touchThrustVec?.[1]);
+  let inZ = finiteOrZero(touchThrustVec?.[2]);
+  if (hasKey(keys, 'KeyW') || hasKey(keys, 'ArrowUp')) inZ -= 1;
+  if (hasKey(keys, 'KeyS') || hasKey(keys, 'ArrowDown')) inZ += 1;
+  if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) inX -= 1;
+  if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) inX += 1;
+  if (hasKey(keys, 'Space')) inY += 1;
+  if (hasKey(keys, 'KeyC')) inY -= 1;
   if (gamepad?.connected) {
-    tx += finiteOrZero(gamepad.strafe);
-    tz -= finiteOrZero(gamepad.thrust);
-    ty += finiteOrZero(gamepad.ascend);
+    inX += finiteOrZero(gamepad.strafe);
+    inZ -= finiteOrZero(gamepad.thrust);
+    inY += finiteOrZero(gamepad.ascend);
   }
-  const braking = Boolean(hasKey(keys, 'ControlLeft') || (gamepad?.brake > 0.3));
+  const turnYaw = (hasKey(keys, 'KeyQ') ? 1 : 0) - (hasKey(keys, 'KeyE') ? 1 : 0);
+  const braking = Boolean(
+    hasKey(keys, 'KeyX')
+    || hasKey(keys, 'ControlLeft')
+    || hasKey(keys, 'ControlRight')
+    || (gamepad?.brake > 0.3)
+  );
   const boost = Boolean(
     touchBoost
     || hasKey(keys, 'ShiftLeft')
@@ -47,22 +55,50 @@ export function computeSpaceFlightInput({
     || (gamepad?.warpBoost > 0.3)
   );
   const tractorActive = Boolean(gamepad?.connected && gamepad?.tractor);
+  let tx = inX;
+  let ty = inY;
+  let tz = inZ;
+  if (cameraYawRad !== null && cameraYawRad !== undefined && Number.isFinite(Number(cameraYawRad))) {
+    const yaw = Number(cameraYawRad);
+    const pitch = finiteOrZero(cameraPitchRad);
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const inFwd = -inZ;
+    // Camera basis: eye sits at (+cp*sy, +sp, +cp*cy), looking along (-cp*sy, -sp, -cp*cy)
+    const fwdX = -cp * sy;
+    const fwdY = -sp;
+    const fwdZ = -cp * cy;
+    const rightX = cy;
+    const rightZ = -sy;
+    const upX = -sp * sy;
+    const upY = cp;
+    const upZ = -sp * cy;
+    tx = rightX * inX + upX * inY + fwdX * inFwd;
+    ty = upY * inY + fwdY * inFwd;
+    tz = rightZ * inX + upZ * inY + fwdZ * inFwd;
+  }
   return {
     thrustVec: [tx, ty, tz],
-    hasManualThrust: tx !== 0 || ty !== 0 || tz !== 0,
+    hasManualThrust: inX !== 0 || inY !== 0 || inZ !== 0,
     braking,
     boost,
-    tractorActive
+    tractorActive,
+    turnYaw
   };
 }
 
 /**
- * Combines keyboard keys and touch pad vector into PLANET_SURFACE drive controls.
+ * Combines keyboard keys, touch pad vector, and optional gamepad into camera-relative
+ * PLANET_SURFACE drive controls (W always flies forward into the view horizon!).
  */
 export function computeSurfaceDriveInput({
   keys = null,
   touchThrustVec = [0, 0, 0],
-  touchBoost = false
+  touchBoost = false,
+  gamepad = null,
+  cameraYawRad = 0
 } = {}) {
   let strafe = finiteOrZero(touchThrustVec?.[0]);
   let throttle = -finiteOrZero(touchThrustVec?.[2]);
@@ -73,8 +109,44 @@ export function computeSurfaceDriveInput({
   if (hasKey(keys, 'KeyS') || hasKey(keys, 'ArrowDown')) throttle -= 1;
   if (hasKey(keys, 'Space')) ascend += 1;
   if (hasKey(keys, 'KeyC')) ascend -= 1;
-  const boost = Boolean(touchBoost || hasKey(keys, 'ShiftLeft') || hasKey(keys, 'ShiftRight'));
-  return { strafe, throttle, ascend, boost };
+  if (gamepad?.connected) {
+    strafe += finiteOrZero(gamepad.strafe);
+    throttle += finiteOrZero(gamepad.thrust);
+    ascend += finiteOrZero(gamepad.ascend);
+  }
+  const boost = Boolean(
+    touchBoost
+    || hasKey(keys, 'ShiftLeft')
+    || hasKey(keys, 'ShiftRight')
+    || (gamepad?.warpBoost > 0.3)
+  );
+  const brake = Boolean(
+    hasKey(keys, 'KeyX')
+    || hasKey(keys, 'ControlLeft')
+    || hasKey(keys, 'ControlRight')
+    || (gamepad?.brake > 0.3)
+  );
+  const turnYaw = (hasKey(keys, 'KeyQ') ? 1 : 0) - (hasKey(keys, 'KeyE') ? 1 : 0);
+  const hLen = Math.hypot(strafe, throttle);
+  const normRight = hLen > 1 ? strafe / hLen : strafe;
+  const normFwd = hLen > 1 ? throttle / hLen : throttle;
+  const yaw = finiteOrZero(cameraYawRad);
+  const sy = Math.sin(yaw);
+  const cy = Math.cos(yaw);
+  // Camera sits at (+sin(yaw), +cos(yaw)) looking toward (-sin(yaw), -cos(yaw))
+  const worldX = normRight * cy - normFwd * sy;
+  const worldZ = -normRight * sy - normFwd * cy;
+  return {
+    strafe,
+    throttle,
+    worldX,
+    worldZ,
+    ascend,
+    boost,
+    brake,
+    turnYaw,
+    hasHorizontalInput: strafe !== 0 || throttle !== 0
+  };
 }
 
 /**

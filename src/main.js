@@ -805,7 +805,7 @@ async function boot() {
     }
     net.claimSystem(sysSum.systemId, activeGalaxy?.id);
     audio.playWarpWhoosh();
-    continuousCam.flyTo({ log10SpanM: 1.15, yaw: 0.22, pitch: 0.08, durationS: 0.9 });
+    continuousCam.flyTo({ log10SpanM: 1.15, yaw: 0.22, pitch: 0.28, durationS: 0.9 });
     net.publishPresence({
       galaxyId: activeGalaxy?.id,
       systemId: sysSum.systemId,
@@ -1263,6 +1263,9 @@ async function boot() {
   });
   hudRef = hud;
   sm.subscribe(() => {
+    keys.clear();
+    touchThrustVec = [0, 0, 0];
+    touchBoost = false;
     hudRef?.clearToast();
   });
 
@@ -1456,6 +1459,15 @@ async function boot() {
   });
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('keyup', (e) => keys.delete(e.code));
+  const clearAllFlightInputs = () => {
+    keys.clear();
+    touchThrustVec = [0, 0, 0];
+    touchBoost = false;
+  };
+  window.addEventListener('blur', clearAllFlightInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearAllFlightInputs();
+  });
 
   async function pickGalaxyMoteAtClientPos(clientX, clientY, { isHover = false } = {}) {
     if (!galaxySim || !lastRenderFrame) return null;
@@ -1506,7 +1518,9 @@ async function boot() {
       continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
     },
     onOrbit: (dx, dy) => {
-      if (continuousCam.getSnapshot().centerBlend > 0.5) {
+      if (sm.getState().phase === GAME_PHASES.PLANET_SURFACE) {
+        continuousCam.orbit(-dx * 0.007, dy * 0.006, { minPitch: 0.06, maxPitch: 1.25 });
+      } else if (continuousCam.getSnapshot().centerBlend > 0.5) {
         continuousCam.orbit(dx * 0.007, -dy * 0.006);
       } else {
         continuousCam.orbit(-dx * 0.007, dy * 0.006);
@@ -1710,9 +1724,22 @@ async function boot() {
         spanM: s.spanM,
         chartScaleM: s.chartScaleM,
         focusWorldM: [...s.focusWorldM],
+        yaw: s.yaw,
+        pitch: s.pitch,
         centerBlend: s.centerBlend,
         isFlying: s.isFlying,
         weights: currentWeights
+      };
+    },
+    getSurfaceState: () => {
+      if (!surfaceSim) return null;
+      const st = surfaceSim.getSurfaceRenderState();
+      return {
+        pos: surfaceSim.getProbePos(),
+        altitudeAglM: st.altitudeAglM,
+        landed: st.landed,
+        headingYaw: st.headingYaw,
+        hasWaypoint: Boolean(st.customWaypoint)
       };
     },
     getLastPickedMote: () => lastPickedMote ? { ...lastPickedMote } : null,
@@ -2115,7 +2142,17 @@ async function boot() {
         if (phase === GAME_PHASES.PROBE_PLAY) {
           const gpRaw = typeof navigator.getGamepads === 'function' ? navigator.getGamepads()?.[0] : null;
           const gp = gpRaw ? readXboxGamepadInput(gpRaw) : null;
-          const fIn = computeSpaceFlightInput({ keys, touchThrustVec, touchBoost, gamepad: gp });
+          const fIn = computeSpaceFlightInput({
+            keys,
+            touchThrustVec,
+            touchBoost,
+            gamepad: gp,
+            cameraYawRad: cam.yaw,
+            cameraPitchRad: cam.pitch
+          });
+          if (fIn.turnYaw !== 0) {
+            continuousCam.orbit(fIn.turnYaw * 1.85 * dtS, 0);
+          }
           const [tx, ty, tz] = fIn.thrustVec;
           if (fIn.tractorActive) probeState.miningActive = true;
           const braking = fIn.braking;
@@ -2128,7 +2165,7 @@ async function boot() {
             probeState.freeOrbit = false;
           }
 
-          const driveScale = clamp(cam.spanM * 1e-7, 4.0, 24_000);
+          const driveScale = cam.spanM <= 2e5 ? 1.0 : clamp(cam.spanM * 2e-6, 1.0, 24_000);
           const srpNow = computeSolarRadiationPressureAccel(probeState.posM, bodies, {
             areaM2: (caps.solarAreaM2 || 0) + (caps.sunlitAreaM2 || caps.radiatorAreaM2 || 18) * 0.25,
             massKg: caps.totalMassKg + inventory.totalMassKg(),
@@ -2326,7 +2363,13 @@ async function boot() {
         }
       }
       if (phase === GAME_PHASES.PLANET_SURFACE) {
-        surfaceSim.step(dtS, computeSurfaceDriveInput({ keys, touchThrustVec, touchBoost }));
+        const gpRaw = typeof navigator.getGamepads === 'function' ? navigator.getGamepads()?.[0] : null;
+        const gp = gpRaw ? readXboxGamepadInput(gpRaw) : null;
+        const sIn = computeSurfaceDriveInput({ keys, touchThrustVec, touchBoost, gamepad: gp, cameraYawRad: cam.yaw });
+        if (sIn.turnYaw !== 0) {
+          continuousCam.orbit(sIn.turnYaw * 1.85 * dtS, 0, { minPitch: 0.06, maxPitch: 1.25 });
+        }
+        surfaceSim.step(dtS, sIn);
       }
       const sState = surfaceSim.getSurfaceRenderState({ landingClearanceM: computeAssemblyBottomClearanceM(workshopBridge.getAssembly()) });
       const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
@@ -2386,10 +2429,13 @@ async function boot() {
       const sp = Math.sin(cam.pitch);
       const cy = Math.cos(cam.yaw);
       const sy = Math.sin(cam.yaw);
+      const eyeX = pPos[0] + cp * sy * distSurf;
+      const eyeZ = pPos[2] + cp * cy * distSurf;
+      const eyeGroundH = surfaceSim.evalHeightAt(eyeX, eyeZ);
       const eyeSurf = [
-        pPos[0] + cp * sy * distSurf,
-        Math.max(sState.groundHeightM + 1.8, pPos[1] + sp * distSurf),
-        pPos[2] + cp * cy * distSurf
+        eyeX,
+        Math.max(sState.groundHeightM + 1.4, eyeGroundH + 1.6, pPos[1] + sp * distSurf),
+        eyeZ
       ];
       const tgtSurf = [pPos[0], pPos[1] + 0.65, pPos[2]];
 
@@ -2475,7 +2521,7 @@ async function boot() {
         surfAtmoForWind ? surfAtmoForWind.rhoSurfaceKgM3 : 0
       );
       audio.setThrustRumble(
-        workshopMode ? 0 : (surfaceTransition?.mode === 'launch' ? 1.0 : (!sState.landed ? 0.32 : 0)),
+        workshopMode ? 0 : (surfaceTransition?.mode === 'launch' ? 1.0 : (sState.landed ? 0 : clamp(0.16 + (sState.speedMS || 0) * 0.018, 0.16, 0.85))),
         { nuclear: (workshopBridge.getCapabilities().nuclearPowerW || 0) > 1e5 }
       );
 

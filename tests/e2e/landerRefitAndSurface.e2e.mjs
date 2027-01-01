@@ -109,5 +109,47 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   expect(beaconNames).toContain('Titania Ridge Lab');
 
   await page.screenshot({ path: 'test-results/screenshots/15f-geology-lander-touchdown.png' });
+
+  // Verify fixed surface controls in real Chromium WebGPU:
+  // 1) Slow cumulative camera drag rotates yaw WITHOUT spawning a terrain waypoint, and keeps pitch >= 0.05
+  const camBeforeDrag = await page.evaluate(() => window.__manifestDestiny.getCameraState());
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i += 1) {
+    await page.mouse.move(640 + i * 2, 360 + i * 3);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const camAfterDrag = await page.evaluate(() => window.__manifestDestiny.getCameraState());
+  const surfAfterDrag = await page.evaluate(() => window.__manifestDestiny.getSurfaceState());
+  expect(Math.abs(camAfterDrag.yaw - camBeforeDrag.yaw)).toBeGreaterThan(0.05);
+  expect(camAfterDrag.pitch).toBeGreaterThanOrEqual(0.05);
+  expect(surfAfterDrag.hasWaypoint).toBe(false);
+
+  // 2) Holding W flies FORWARD into the camera's look direction and auto-skims off ground
+  const yawNow = camAfterDrag.yaw;
+  const startPos = surfAfterDrag.pos;
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(120);
+  const afterW = await page.evaluate(() => window.__manifestDestiny.getSurfaceState());
+  const fwdX = -Math.sin(yawNow);
+  const fwdZ = -Math.cos(yawNow);
+  const dotFwd = (afterW.pos[0] - startPos[0]) * fwdX + (afterW.pos[2] - startPos[2]) * fwdZ;
+  expect(dotFwd, `Expected W to fly forward along camera look (dotFwd=${dotFwd})`).toBeGreaterThan(1.0);
+  expect(afterW.landed).toBe(false);
+
+  // 3) Holding Space rises smoothly, and releasing Space holds steady hover altitude (zero drop!)
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(450);
+  await page.keyboard.up('Space');
+  const altAtRelease = (await page.evaluate(() => window.__manifestDestiny.getSurfaceState())).altitudeAglM;
+  await page.waitForTimeout(400);
+  const afterHold = await page.evaluate(() => window.__manifestDestiny.getSurfaceState());
+  expect(altAtRelease).toBeGreaterThan(1.5);
+  expect(afterHold.altitudeAglM).toBeGreaterThan(altAtRelease - 0.5);
+  expect(afterHold.landed).toBe(false);
+
   expect(errors, `Lander refit & surface E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

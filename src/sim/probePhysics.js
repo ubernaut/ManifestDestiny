@@ -317,7 +317,7 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
 
   if (controls?.inertialDamper) {
     const refVel = targetBody && Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
-    const damp = Math.exp(-(controls?.brake ? 4.8 : 1.35) * dt);
+    const damp = Math.exp(-(controls?.brake ? 6.5 : 2.6) * dt);
     if (tLen <= 1e-6 || controls?.brake) {
       probe.velMS[0] = refVel[0] + (probe.velMS[0] - refVel[0]) * damp;
       probe.velMS[1] = refVel[1] + (probe.velMS[1] - refVel[1]) * damp;

@@ -6,6 +6,8 @@ export function createPointerGestureController(actions = {}) {
   const activePointers = new Map();
   let dragging = false;
   let dragMoved = false;
+  let downX = 0;
+  let downY = 0;
   let lastX = 0;
   let lastY = 0;
   let lastPinchDistPx = 0;
@@ -29,6 +31,8 @@ export function createPointerGestureController(actions = {}) {
     }
     dragging = true;
     dragMoved = false;
+    downX = e.clientX;
+    downY = e.clientY;
     lastX = e.clientX;
     lastY = e.clientY;
   }
@@ -53,7 +57,7 @@ export function createPointerGestureController(actions = {}) {
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      if (Math.hypot(dx, dy) > 2) dragMoved = true;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) dragMoved = true;
       actions.onOrbit?.(dx, dy);
       return;
     }
@@ -72,6 +76,8 @@ export function createPointerGestureController(actions = {}) {
     if (activePointers.size === 1) {
       lastPinchDistPx = 0;
       const rem = activePointers.values().next().value;
+      downX = rem.x;
+      downY = rem.y;
       lastX = rem.x;
       lastY = rem.y;
       return;
