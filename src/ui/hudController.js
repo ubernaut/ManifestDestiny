@@ -450,9 +450,9 @@ export function createHudController({
 
         const intCanvas = document.createElement('canvas');
         intCanvas.width = 256;
-        intCanvas.height = 84;
+        intCanvas.height = 118;
         intCanvas.style.width = '100%';
-        intCanvas.style.height = '84px';
+        intCanvas.style.height = '118px';
         intCanvas.style.borderRadius = '6px';
         intCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
         intCanvas.dataset.testid = 'interior-cutaway';
@@ -529,11 +529,12 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
     const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
+    const selBody = (bodies || []).find((b) => b.id === (probeState?.targetBodyId || selectedBodyId));
     stats.append(
       el('div', 'item-sub', `Mass: ${formatMassKg(capabilities?.totalMassKg || 0)} · Thrust: ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN`),
       el('div', 'item-sub', `Power: ${((capabilities?.powerW || 0) / 1000).toFixed(0)} kW · Speed: ${speedKms.toFixed(1)} km/s`),
@@ -541,6 +542,9 @@ export function createHudController({
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
       el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
     );
+    if (selBody && targetRangeLabel) {
+      stats.append(el('div', 'item-sub', `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}`));
+    }
     leftPanel.append(stats);
 
     if (Array.isArray(remotePeers) && remotePeers.length > 0) {
@@ -746,7 +750,8 @@ export function createHudController({
           remotePeers,
           fleetSummary: ctx.fleetSummary,
           followProbeCamera: ctx.followProbeCamera,
-          comms: netSnap.comms || []
+          comms: netSnap.comms || [],
+          targetRangeLabel: ctx.targetRangeLabel || ''
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
         rightPanel.replaceChildren(workshopMountEl);

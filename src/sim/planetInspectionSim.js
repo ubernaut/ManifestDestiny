@@ -45,6 +45,18 @@ export function computeInteriorSummary(bodySpec = {}) {
   // Core radius ratio scales roughly as (core mass fraction)^(1/3) adjusted for Fe compression
   const coreRadiusRatio = clamp(Math.pow(coreFrac, 0.34) * 0.88, 0.05, 0.82);
 
+  // Deterministic hydrostatic radial pressure & temperature curve (16 samples: r=0 core -> r=R surface)
+  const surfTempK = Math.max(30, Number(bodySpec.tempK) || 250);
+  const coreTempK = clamp(surfTempK + Math.pow(centralPressureGpa, 0.55) * (240 + coreFrac * 180), Math.max(300, surfTempK), 35_000);
+  const radialProfile = [];
+  for (let i = 0; i < 16; i += 1) {
+    const rNorm = i / 15;
+    const x = Math.max(0, 1 - rNorm * rNorm);
+    const pNorm = Math.pow(x, 1.35);
+    const tK = surfTempK + (coreTempK - surfTempK) * Math.pow(x, 0.72);
+    radialProfile.push(Object.freeze({ rNorm, pNorm, tK }));
+  }
+
   return Object.freeze({
     radiusKm: radiusM / 1000,
     massKg,
@@ -52,8 +64,10 @@ export function computeInteriorSummary(bodySpec = {}) {
     surfaceGravityMS2,
     escapeVelKmS,
     centralPressureGpa,
+    coreTempK,
     coreRadiusRatio,
     dynamoActive,
+    radialProfile: Object.freeze(radialProfile),
     layers: Object.freeze({
       coreFrac,
       mantleFrac,

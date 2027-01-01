@@ -145,11 +145,24 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7174.1 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.1 s, `fullGameFlow` 39.1 s picking live GPU mote `#7267` `Draco-553 K8V`, `multiplayerTwoTabs` 6.8 s; 0 console/page errors; `04`, `06`, `11`, `12` screenshots audited visually — zero panel squashing, clean mission pill on desktop & mobile).
 
-### Next (Milestone 11 candidates)
+### Milestone 11 (Live GH Pages Deploy #10)
 
-- Live `planetaryStructureGpu` radial pressure/temperature curve overlay inside `interiorCanvas.js` & multi-layer crust/mantle/core hover tooltips.
-- Procedural nonspherical jagged rock geometry for close-up asteroid belt mining.
-- Multi-star binary/trinary orbit dual illumination.
-- Interstellar colony expansion arcs across the 8,192-star spiral galaxy.
+- **Crossfade Label Overlap & Accurate Peer-Count Fixes:** Updated `drawTag` in `src/ui/reticleOverlay.js` to avoid collisions even when `force === true` (vertical offset search + always pushing drawn box into `placedBoxes`) and hid the active galaxy halo reticle once `galaxyAlpha > 0.25`. Added `{ excludeSelf }` option to `chooseMostPopulatedSpiralGalaxy` (`src/net/peerComputeUniverse.js`), guarded `onSkipBigBang` / `skipBigBang` against double-entry while awaiting halos, and computed `otherCnt` strictly from remote peers so `"1 other player"` never appears when solo.
+- **Procedural Jagged Asteroid Geometry (`kind == 3u`):** Added `asteroidDisp`, triaxial scaling, impact crater depression, and finite-difference displaced surface normals in `SPHERE_WGSL` (`src/render/unified40OomRenderer.js`) plus cratered regolith/metallic shading for minor bodies & belt ore clusters (`kind == 3` in `src/main.js`).
+- **Orbital Transfer & Interstellar Colony Wavefront Arcs:** Created pure `src/core/orbitalTrajectories.js` (`buildTransferArcPoints`, `buildGalaxyColonyArcPoints`, `formatTargetRangeM`) and rendered curved emerald Von Neumann colony arcs across claimed systems in `GALAXY_SELECT`, dashed cyan-emerald Hohmann-style intercept arcs in `PROBE_PLAY`, and `Target: <name> · <range>` inside the VNProbe Flight card.
+- **Hydrostatic Radial `P(r)` / `T(r)` Curves:** Extended `computeInteriorSummary` (`src/sim/planetInspectionSim.js`) with monotonic 16-sample `radialProfile` + `coreTempK` and rendered a clean amber `P(r)` / cyan `T(r)` chart strip beneath the cutaway globe (`src/ui/interiorCanvas.js`, `256×118`, header row strictly above curve region).
+
+### Verification (Milestone 11)
+
+- `npm test`: **41/41 passing** (including 4 new `orbitalTrajectories.test.mjs` cases).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7180.3 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.1 s, `fullGameFlow` 39.0 s, `multiplayerTwoTabs` 6.1 s; 0 console/page errors), plus re-run of `fullGameFlow.e2e.mjs` (39.9 s) after header spacing tweak in `interiorCanvas.js`.
+
+### Next (Milestone 12 candidates)
+
+- **Multi-star binary/trinary dual illumination** in `SPHERE_WGSL` when visiting binary/trinary star systems.
+- **Workshop 3D direct click-to-select parts** via raycasting against `workshopBridge.getAssembly().parts` in local meter space.
+- **Close-up asteroid belt mining verification** screenshot showing jagged triaxial asteroids up close beside the 4 m VNProbe.
+- **Live production `npm run smoke:live` verification** across Deploy #10+.
 
 

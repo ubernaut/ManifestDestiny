@@ -130,8 +130,20 @@ export function createReticleOverlay(canvasEl) {
       if (tx + w > maxRight) tx = x - w - 16;
       if (tx + w > maxRight) tx = maxRight - w;
       if (tx < minLeft) tx = minLeft;
-      const box = { x: tx, y: ty, w, h };
-      if (!force && overlapsAny(box, placedBoxes)) return false;
+      let box = { x: tx, y: ty, w, h };
+      if (overlapsAny(box, placedBoxes)) {
+        if (!force) return false;
+        const offsets = [0, -18, 18, -36, 36];
+        for (const off of offsets) {
+          const candY = Math.max(44, Math.min(heightCss - 60 - h, ty + off));
+          const cand = { x: tx, y: candY, w, h };
+          if (!overlapsAny(cand, placedBoxes)) {
+            box = cand;
+            ty = candY;
+            break;
+          }
+        }
+      }
       placedBoxes.push(box);
       ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
       ctx.fillRect(tx, ty, w, h);
@@ -150,6 +162,7 @@ export function createReticleOverlay(canvasEl) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, cosmoAlpha);
       for (const h of galaxyHalos) {
+        if (h.isActive && galaxyAlpha > 0.25) continue;
         const pt = toScreen(vp, h.posChart, widthCss, heightCss);
         if (!pt) continue;
         const isPop = (h.playerCount || 0) > 0;

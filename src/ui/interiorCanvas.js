@@ -16,8 +16,8 @@ export function drawInteriorCrossSection(canvas, interior, bodySpec = {}) {
   ctx.fillRect(0, 0, w, h);
 
   const cx = 44;
-  const cy = h * 0.5;
-  const outerR = 31;
+  const cy = 40;
+  const outerR = 30;
   const layers = interior.layers || {};
   const coreFrac = Math.max(0, Number(layers.coreFrac) || 0);
   const mantleFrac = Math.max(0, Number(layers.mantleFrac) || 0);
@@ -109,10 +109,69 @@ export function drawInteriorCrossSection(canvas, interior, bodySpec = {}) {
   ];
 
   rows.forEach((r, idx) => {
-    const ry = 13 + idx * 14.5;
+    const ry = 11 + idx * 14;
     ctx.fillStyle = r.color;
     ctx.fillRect(lx, ry - 3, 6, 6);
     ctx.fillStyle = '#d8e9ff';
     ctx.fillText(r.text, lx + 11, ry);
   });
+
+  // Hydrostatic Radial Pressure P(r) & Temperature T(r) profile strip across bottom
+  const prof = Array.isArray(interior.radialProfile) ? interior.radialProfile : [];
+  if (h >= 110 && prof.length >= 2) {
+    const x0 = 10;
+    const x1 = w - 10;
+    const yLabel = 85;
+    const yTop = 92;
+    const yBot = h - 5;
+    const pw = x1 - x0;
+    const ph = yBot - yTop;
+
+    const maxT = Math.max(300, Number(interior.coreTempK) || prof[0].tK || 1000);
+    const minT = Math.max(0, prof[prof.length - 1].tK || 0);
+    const spanT = Math.max(1, maxT - minT);
+
+    // Header row strictly above curve region (zero text-curve overlap!)
+    ctx.strokeStyle = 'rgba(130, 178, 255, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, 77);
+    ctx.lineTo(x1, 77);
+    ctx.moveTo(x0, yBot);
+    ctx.lineTo(x1, yBot);
+    ctx.stroke();
+
+    ctx.font = '600 8px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = '#ffb74d';
+    ctx.fillText('P(r) core→surf', x0 + 1, yLabel);
+    ctx.fillStyle = '#4ec8ff';
+    ctx.fillText(`T_c=${Math.round(maxT)} K`, x0 + 88, yLabel);
+    ctx.fillStyle = '#93a7c8';
+    ctx.fillText('r=0 → R', x1 - 38, yLabel);
+
+    // P(r) amber curve
+    ctx.strokeStyle = '#ffb74d';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    prof.forEach((s, idx) => {
+      const px = x0 + s.rNorm * pw;
+      const py = yBot - Math.max(0, Math.min(1, s.pNorm)) * (ph - 1);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+
+    // T(r) cyan curve
+    ctx.strokeStyle = '#4ec8ff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    prof.forEach((s, idx) => {
+      const tNorm = Math.max(0, Math.min(1, (s.tK - minT) / spanT));
+      const px = x0 + s.rNorm * pw;
+      const py = yBot - tNorm * (ph - 1);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
 }

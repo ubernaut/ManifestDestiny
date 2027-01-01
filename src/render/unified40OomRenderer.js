@@ -317,18 +317,6 @@ struct VOut {
   @location(2) @interpolate(flat) idx : u32,
 };
 
-@vertex
-fn vs_main(@location(0) vPos : vec3<f32>, @builtin(instance_index) iid : u32) -> VOut {
-  let inst = insts[iid];
-  let wp = inst.posR.xyz + vPos * inst.posR.w;
-  var o : VOut;
-  o.pos = uFrame.vp * vec4<f32>(wp, 1.0);
-  o.wPos = wp;
-  o.nObj = normalize(vPos);
-  o.idx = iid;
-  return o;
-}
-
 fn h31(p : vec3<f32>) -> f32 {
   var q = fract(p * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -364,6 +352,54 @@ fn fbm(p : vec3<f32>) -> f32 {
     a *= 0.5;
   }
   return sum;
+}
+
+fn asteroidDisp(d : vec3<f32>, seed : f32) -> f32 {
+  let base = fbm(d * 2.4 + vec3<f32>(seed * 1.7, seed * 0.9, seed * 2.3));
+  let ridge = abs(noise3(d * 4.8 + vec3<f32>(seed, 0.0, -seed)) * 2.0 - 1.0);
+  let cCenter = normalize(vec3<f32>(sin(seed * 2.7), 0.35 * cos(seed * 1.9), cos(seed * 2.7)));
+  let cDist = length(d - cCenter);
+  let crater = smoothstep(0.42, 0.14, cDist) * 0.16;
+  return clamp(0.76 + base * 0.36 + (1.0 - ridge) * 0.11 - crater, 0.58, 1.32);
+}
+
+@vertex
+fn vs_main(@location(0) vPos : vec3<f32>, @builtin(instance_index) iid : u32) -> VOut {
+  let inst = insts[iid];
+  let kind = u32(round(inst.c0Kind.w));
+  let d = normalize(vPos);
+  var localP = vPos;
+  var localN = d;
+  if (kind == 3u) {
+    let seed = inst.aux.x;
+    let tri = vec3<f32>(
+      1.18 + 0.14 * sin(seed),
+      0.78 + 0.10 * cos(seed * 1.3),
+      0.94 + 0.12 * sin(seed * 2.1)
+    );
+    let r0 = asteroidDisp(d, seed);
+    localP = d * r0 * tri;
+    let upRef = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(d.y) > 0.85);
+    let t1 = normalize(cross(upRef, d));
+    let t2 = normalize(cross(d, t1));
+    let eps = 0.045;
+    let d1 = normalize(d + t1 * eps);
+    let d2 = normalize(d + t2 * eps);
+    let p1 = d1 * asteroidDisp(d1, seed) * tri;
+    let p2 = d2 * asteroidDisp(d2, seed) * tri;
+    let nRaw = cross(p1 - localP, p2 - localP);
+    if (length(nRaw) > 1e-6) {
+      let nNorm = normalize(nRaw);
+      localN = select(-nNorm, nNorm, dot(nNorm, d) >= 0.0);
+    }
+  }
+  let wp = inst.posR.xyz + localP * inst.posR.w;
+  var o : VOut;
+  o.pos = uFrame.vp * vec4<f32>(wp, 1.0);
+  o.wPos = wp;
+  o.nObj = localN;
+  o.idx = iid;
+  return o;
 }
 
 fn acesFilmic(x : vec3<f32>) -> vec3<f32> {
@@ -441,6 +477,14 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
       albedo = mix(albedo, stormCol, eyeMix * 0.78);
     }
     specAmt = 0.05;
+  } else if (kind == 3u) {
+    let elev = fbm(n * 5.2 + vec3<f32>(seed * 2.3, seed * 1.1, seed * 0.7));
+    albedo = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(elev * 1.35, 0.0, 1.0));
+    specAmt = 0.18;
+    if (cool < 0.99) {
+      let crack = smoothstep(0.62, 0.76, fbm(n * 8.4 + vec3<f32>(seed, 0.0, 0.0)));
+      crackGlow = crack * (1.0 - cool) * 1.4;
+    }
   } else {
     let elev = fbm(n * 3.6 + vec3<f32>(seed * 3.1, seed * 1.7, 0.0));
     let lat = abs(n.y);

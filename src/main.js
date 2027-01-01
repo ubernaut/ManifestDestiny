@@ -46,6 +46,11 @@ import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
 import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
 import { evaluateMissionProgress } from './core/missionTracker.js';
+import {
+  buildGalaxyColonyArcPoints,
+  buildTransferArcPoints,
+  formatTargetRangeM
+} from './core/orbitalTrajectories.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -372,7 +377,7 @@ async function boot() {
     hoverMote = null;
 
     const allGalaxies = cosmologySim.getGalaxies();
-    const spiralPick = net.chooseMostPopulatedSpiralGalaxy(allGalaxies);
+    const spiralPick = net.chooseMostPopulatedSpiralGalaxy(allGalaxies, { excludeSelf: true });
     const chosen = (preferredGalaxyId && allGalaxies.find((g) => g.id === preferredGalaxyId))
       || (preferredSavedGalaxyId && allGalaxies.find((g) => g.id === preferredSavedGalaxyId))
       || spiralPick?.galaxy
@@ -432,7 +437,9 @@ async function boot() {
       systemId: null,
       phase: GAME_PHASES.GALAXY_SELECT
     });
-    const otherCnt = spiralPick?.playerCount || 0;
+    const otherCnt = Object.values(net.getLivePresenceMap())
+      .filter((p) => p.peerId !== net.peerId && p.galaxyId === activeGalaxy.id)
+      .length;
     hudRef?.showToast(
       `16.0 Gyr — ${activeGalaxy.name} (${otherCnt} other player${otherCnt === 1 ? '' : 's'}) · Click any star mote`,
       'success'
@@ -621,8 +628,9 @@ async function boot() {
     workshopMountEl: workshopUi.el,
     callbacks: {
       onSkipBigBang: async () => {
+        if (sm.getState().phase !== GAME_PHASES.BIG_BANG) return;
         await cosmologySim.skipTo16Gyr();
-        enterGalaxySelect();
+        if (sm.getState().phase === GAME_PHASES.BIG_BANG) enterGalaxySelect();
       },
       onSelectGalaxy: (galId) => {
         enterGalaxySelect(galId);
@@ -806,6 +814,13 @@ async function boot() {
       || starSystems.find((s) => s.id === state.selectedSystemId)
       || null;
     const sysId = systemSim?.getSystemSummary()?.systemId || null;
+    const tgtBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
+    const targetRangeLabel = (state.phase === GAME_PHASES.PROBE_PLAY && tgtBody)
+      ? (() => {
+          const bp = bodyPositionM(tgtBody);
+          return formatTargetRangeM(Math.hypot(bp[0] - probeState.posM[0], bp[1] - probeState.posM[1], bp[2] - probeState.posM[2]));
+        })()
+      : '';
     return {
       phase: state.phase,
       scaleChart: scaleBridge.getChart(),
@@ -831,6 +846,7 @@ async function boot() {
       probeState,
       capabilities: workshopBridge.getCapabilities(),
       inventorySnap: inventory.snapshot(),
+      targetRangeLabel,
       mission: computeMissionState(),
       forceRebuild
     };
@@ -1141,7 +1157,11 @@ async function boot() {
         y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight
       };
     },
-    skipBigBang: async () => { await cosmologySim.skipTo16Gyr(); enterGalaxySelect(); },
+    skipBigBang: async () => {
+      if (sm.getState().phase !== GAME_PHASES.BIG_BANG) return;
+      await cosmologySim.skipTo16Gyr();
+      if (sm.getState().phase === GAME_PHASES.BIG_BANG) enterGalaxySelect();
+    },
     completeNebula: async () => { if (nebularSim) { await nebularSim.completeNow(); enterSystemPreview(); } },
     selectGalaxy: (galId) => enterGalaxySelect(galId),
     publishTestStructure: (name = 'Orbital Beacon Relay') => {
@@ -1368,7 +1388,8 @@ async function boot() {
           ]
         };
       }
-      const countsBySys = net.getSnapshot().countsBySystem || {};
+      const netSnapGal = net.getSnapshot();
+      const countsBySys = netSnapGal.countsBySystem || {};
       for (const [sid, cnt] of Object.entries(countsBySys)) {
         if (!cnt || !activeGalaxy || !sid.startsWith(`${activeGalaxy.id}:`)) continue;
         const ps = galaxySim.getStarById(sid);
@@ -1381,6 +1402,28 @@ async function boot() {
             (ps.posGal[2] - galaxyFocusPos[2]) * galWs
           ]
         });
+      }
+
+      // Von Neumann interstellar colony wavefront arcs across claimed star systems
+      if (activeGalaxy && currentWeights.galaxy > 0.1) {
+        const claimedInGal = Object.values(netSnapGal.claims || {})
+          .filter((c) => c && c.galaxyId === activeGalaxy.id && c.systemId)
+          .sort((a, b) => (Number(a.claimedAtMs) || 0) - (Number(b.claimedAtMs) || 0));
+        const arcColor = [0.24, 0.96, 0.62, 0.72 * currentWeights.galaxy];
+        for (let i = 1; i < claimedInGal.length; i += 1) {
+          const sA = galaxySim.getStarById(claimedInGal[i - 1].systemId);
+          const sB = galaxySim.getStarById(claimedInGal[i].systemId);
+          if (!sA || !sB || sA.id === sB.id) continue;
+          const arcPts = buildGalaxyColonyArcPoints(sA.posGal, sB.posGal, { segments: 18, liftScale: 0.24 });
+          for (let k = 0; k < arcPts.length - 1; k += 1) {
+            const p0 = arcPts[k];
+            const p1 = arcPts[k + 1];
+            lineList.push(
+              (p0[0] - galaxyFocusPos[0]) * galWs, (p0[1] - galaxyFocusPos[1]) * galWs, (p0[2] - galaxyFocusPos[2]) * galWs, ...arcColor,
+              (p1[0] - galaxyFocusPos[0]) * galWs, (p1[1] - galaxyFocusPos[1]) * galWs, (p1[2] - galaxyFocusPos[2]) * galWs, ...arcColor
+            );
+          }
+        }
       }
     }
 
@@ -1559,7 +1602,7 @@ async function boot() {
             radius: Math.max(0.002, proj.radiusChart),
             color0: b.color0 || [0.7, 0.65, 0.6],
             color1: b.color1 || [0.25, 0.24, 0.28],
-            kind: b.isStar ? 0 : (String(b.planetClass || '').includes('gas') || String(b.planetClass || '').includes('giant') ? 2 : 1),
+            kind: b.isStar ? 0 : ((b.isMinorBody || b.isCluster) ? 3 : ((String(b.planetClass || '').includes('gas') || String(b.planetClass || '').includes('giant')) ? 2 : 1)),
             atm: b.atm ?? 0.22,
             cooling: b.isStar ? 1.0 : cool,
             emissive: b.isStar ? 1.4 : 0,
@@ -1620,6 +1663,25 @@ async function boot() {
         probeMarker = { posChart: probeRenderPosChart, label: 'VNProbe · 4 m' };
 
         const targetBody = systemSim.getBodyById(probeState.targetBodyId || selId);
+        if (phase === GAME_PHASES.PROBE_PLAY && targetBody) {
+          const tbPosM = bodyPositionM(targetBody);
+          const distToTgtM = Math.hypot(tbPosM[0] - probeState.posM[0], tbPosM[1] - probeState.posM[1], tbPosM[2] - probeState.posM[2]);
+          if (distToTgtM > targetBody.radiusM * 3.5) {
+            const arcPtsM = buildTransferArcPoints(probeState.posM, tbPosM, starPosM, { segments: 28 });
+            for (let k = 0; k < arcPtsM.length - 1; k += 1) {
+              if (k % 2 === 1) continue; // Crisp dashed transfer intercept curve
+              const a0 = k === 0 && followProbeCamera
+                ? probeRenderPosChart
+                : projectTrueScaleBodyToChart(arcPtsM[k], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+              const a1 = projectTrueScaleBodyToChart(arcPtsM[k + 1], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+              const fade = k / arcPtsM.length;
+              lineList.push(
+                a0[0], a0[1], a0[2], 0.30, 0.88 - fade * 0.15, 0.98 - fade * 0.35, 0.65,
+                a1[0], a1[1], a1[2], 0.30, 0.88 - fade * 0.15, 0.98 - fade * 0.35, 0.65
+              );
+            }
+          }
+        }
         const fleetYield = phase === GAME_PHASES.PROBE_PLAY
           ? childFleet.stepFleet(sysIdNow, bodies, inventory, depletions, dtS)
           : 0;

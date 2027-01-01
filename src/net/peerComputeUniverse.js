@@ -430,8 +430,14 @@ export function createPeerComputeUniverse({
     return pruneStalePresence(state.presence, nowFn(), presenceTtlMs);
   }
 
-  function chooseMostPopulatedSpiralGalaxy(galaxies) {
-    return selectMostPopulatedSpiralGalaxy(galaxies, getLivePresenceMap(), {
+  function chooseMostPopulatedSpiralGalaxy(galaxies, { excludeSelf = false } = {}) {
+    const live = getLivePresenceMap();
+    let filtered = live;
+    if (excludeSelf && peerId in live) {
+      filtered = { ...live };
+      delete filtered[peerId];
+    }
+    return selectMostPopulatedSpiralGalaxy(galaxies, filtered, {
       nowMs: nowFn(),
       ttlMs: presenceTtlMs
     });
