@@ -198,3 +198,15 @@ test('resolveRelayTransportMode distinguishes relay vs mesh and stop resets peer
   assert.equal(stopped.transportMode, 'solo');
   assert.equal(stopped.connectedPeers, 0);
 });
+
+test('selectMostPopulatedSpiralGalaxy safely filters null entries and handles non-object lists', () => {
+  assert.equal(selectMostPopulatedSpiralGalaxy([null, undefined, 'bad']), null);
+  const picked = selectMostPopulatedSpiralGalaxy([
+    null,
+    { id: 'ell-1', morphology: 'elliptical', haloMassSolar: 2e12 },
+    undefined,
+    { id: 'ell-2', morphology: 'elliptical', haloMassSolar: 5e12 }
+  ]);
+  assert.ok(picked);
+  assert.equal(picked.galaxy.id, 'ell-2');
+});

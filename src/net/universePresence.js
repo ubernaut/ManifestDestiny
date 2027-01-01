@@ -48,8 +48,10 @@ export function selectMostPopulatedSpiralGalaxy(
   { nowMs = Date.now(), ttlMs = DEFAULT_PRESENCE_TTL_MS } = {}
 ) {
   if (!Array.isArray(galaxies) || galaxies.length === 0) return null;
-  const spirals = galaxies.filter((g) => g && (g.morphology === 'spiral' || g.isSpiral === true));
-  const candidates = spirals.length > 0 ? spirals : galaxies;
+  const validGalaxies = galaxies.filter((g) => g && typeof g === 'object');
+  if (validGalaxies.length === 0) return null;
+  const spirals = validGalaxies.filter((g) => g.morphology === 'spiral' || g.isSpiral === true);
+  const candidates = spirals.length > 0 ? spirals : validGalaxies;
   const { byGalaxy } = countPopulationByGalaxy(presenceMap, nowMs, ttlMs);
 
   let best = candidates[0];

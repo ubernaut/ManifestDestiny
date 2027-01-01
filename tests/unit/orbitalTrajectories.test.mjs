@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   buildGalaxyColonyArcPoints,
   buildKeplerianOrbitPointsM,
+  buildPlanetaryUmbraConeSegmentsM,
   buildTransferArcPoints,
   computeTransferDurationS,
   formatTargetRangeM,
   sampleTransferArcPose
 } from '../../src/core/orbitalTrajectories.js';
+import { computeSecondaryStarLight } from '../../src/core/multiStarLighting.js';
 import { computeInteriorSummary } from '../../src/sim/planetInspectionSim.js';
 import { createInMemoryUniverseBus, createPeerComputeUniverse } from '../../src/net/peerComputeUniverse.js';
 import { AU_M, G_SI } from '../../src/core/universeConstants.js';
@@ -134,4 +136,31 @@ test('sampleTransferArcPose and computeTransferDurationS behave smoothly and avo
   assert.ok(dFar >= 1.8 && dFar <= 5.2);
   assert.ok(dFar > dNear, 'Farther transfers must take longer');
   assert.ok(dFast < dFar, 'Higher probe acceleration must shorten transfer duration');
+});
+
+test('orbitalTrajectories and multiStarLighting guard non-finite distances, state vectors, and maxLengthM', () => {
+  assert.equal(formatTargetRangeM(Infinity), '0 m');
+  assert.equal(formatTargetRangeM(NaN), '0 m');
+  assert.equal(formatTargetRangeM(-500), '0 m');
+
+  const body = { isStar: false, massKg: 5.97e24, radiusM: 6.37e6, posM: [AU_M, 0, 0], velMS: [0, 0, 0] };
+  assert.equal(buildKeplerianOrbitPointsM({ posM: [AU_M + NaN, 0, 0], velMS: [0, 0, 7500] }, body), null);
+  assert.equal(buildKeplerianOrbitPointsM({ posM: [AU_M + 7e6, 0, 0], velMS: [0, 0, Infinity] }, body), null);
+
+  const star = { isStar: true, radiusM: 6.96e8, posM: [0, 0, 0] };
+  assert.equal(buildPlanetaryUmbraConeSegmentsM(body, star, { maxLengthM: 0 }), null);
+  const cone = buildPlanetaryUmbraConeSegmentsM(body, star, { maxLengthM: NaN });
+  assert.ok(cone);
+  assert.ok(Math.abs(cone.visLengthM - body.radiusM * 10) < 1e-3);
+  assert.ok(cone.segmentsM.every(([a, b]) => a.every(Number.isFinite) && b.every(Number.isFinite)));
+});
+
+test('multiStarLighting ignores non-finite coordinates and null primary stars', () => {
+  const light = computeSecondaryStarLight(
+    [Infinity, NaN, 0],
+    [null, { posM: [AU_M, 0, 0], luminositySolar: NaN, effectiveTempK: -50 }]
+  );
+  assert.ok(light.lightDir2.every(Number.isFinite));
+  assert.ok(Number.isFinite(light.intensity));
+  assert.ok(light.color.every(Number.isFinite));
 });

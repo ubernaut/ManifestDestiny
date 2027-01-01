@@ -146,7 +146,8 @@ export function buildGalaxyColonyArcPoints(posA, posB, { segments = 20, liftScal
  * Formats an SI distance in meters concisely for flight HUD readouts.
  */
 export function formatTargetRangeM(distM) {
-  const d = Math.max(0, Number(distM) || 0);
+  const n = Number(distM);
+  const d = Number.isFinite(n) && n > 0 ? n : 0;
   if (d >= AU_M * 0.05) return `${(d / AU_M).toFixed(2)} AU`;
   if (d >= 1e7) return `${(d / 1e6).toFixed(1)} Mm`;
   if (d >= 1e3) return `${(d / 1e3).toFixed(0)} km`;
@@ -173,7 +174,7 @@ export function buildKeplerianOrbitPointsM(probeState, targetBody, { segments = 
   const ry = (Number(pPos[1]) || 0) - (Number(bPos[1]) || 0);
   const rz = (Number(pPos[2]) || 0) - (Number(bPos[2]) || 0);
   const rMag = Math.hypot(rx, ry, rz);
-  if (rMag < 1e3) return null;
+  if (!Number.isFinite(rMag) || rMag < 1e3) return null;
 
   const vx = (Number(pVel[0]) || 0) - (Number(bVel[0]) || 0);
   const vy = (Number(pVel[1]) || 0) - (Number(bVel[1]) || 0);
@@ -192,7 +193,7 @@ export function buildKeplerianOrbitPointsM(probeState, targetBody, { segments = 
   const ez = (vx * hy - vy * hx) / mu - rHat[2];
   const e = Math.hypot(ex, ey, ez);
 
-  if (hMag < 1e-3 || !Number.isFinite(p) || p < radiusM * 0.5 || e >= 0.96) return null;
+  if (hMag < 1e-3 || !Number.isFinite(p) || p < radiusM * 0.5 || !Number.isFinite(e) || e >= 0.96) return null;
 
   const nHat = [hx / hMag, hy / hMag, hz / hMag];
   const pHat = e > 1e-5 ? [ex / e, ey / e, ez / e] : rHat;
@@ -256,9 +257,10 @@ export function buildPlanetaryUmbraConeSegmentsM(body, primaryStar, {
   const u = [dx / d, dy / d, dz / d];
   const rStar = Math.max(1e6, Number(primaryStar.radiusM) || 6.96e8);
   const umbraLengthM = rStar > rBody ? (d * rBody) / (rStar - rBody) : Infinity;
-  const cap = maxLengthM != null ? Math.max(0, Number(maxLengthM)) : rBody * 10;
+  const capRaw = maxLengthM != null ? Number(maxLengthM) : rBody * 10;
+  const cap = Number.isFinite(capRaw) && capRaw >= 0 ? capRaw : rBody * 10;
   const visLen = Math.min(cap, umbraLengthM);
-  if (visLen < rBody * 0.5) return null;
+  if (!Number.isFinite(visLen) || visLen < rBody * 0.5) return null;
 
   const rAt = (s) => (Number.isFinite(umbraLengthM) ? Math.max(0, rBody * (1 - s / umbraLengthM)) : rBody);
 

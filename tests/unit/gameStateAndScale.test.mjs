@@ -46,3 +46,20 @@ test('scaleBridge40Oom preserves jitter-free round-trip precision across 40 orde
     assert.ok(err <= scaleM * 1e-12, `Round-trip error ${err} too large at scale ${scaleM}`);
   }
 });
+
+test('scaleBridge40Oom ignores NaN and Infinity across orbit, zoom, and focus inputs', () => {
+  const bridge = createScaleBridge40Oom({ initialScaleM: 1e12, initialFocusM: [NaN, 5, Infinity], initialYaw: NaN, initialPitch: Infinity });
+  bridge.orbit(Infinity, NaN);
+  bridge.zoomByLog10Delta(NaN);
+  bridge.setFocusWorldM([Infinity, -Infinity, NaN]);
+  const chart = bridge.getChart();
+  assert.ok(Number.isFinite(chart.workingScaleM) && chart.workingScaleM > 0);
+  assert.ok(Number.isFinite(chart.cameraYaw));
+  assert.ok(Number.isFinite(chart.cameraPitch));
+  assert.deepEqual([...chart.originWorldM], [0, 0, 0]);
+  const basis = bridge.getCameraBasisAndEye();
+  assert.ok(basis.eyeLocal.every(Number.isFinite));
+  assert.ok(basis.direction.every(Number.isFinite));
+  assert.ok(bridge.worldToChartLocal([NaN, 10, Infinity]).every(Number.isFinite));
+  assert.ok(bridge.chartLocalToWorld([Infinity, NaN, -2]).every(Number.isFinite));
+});

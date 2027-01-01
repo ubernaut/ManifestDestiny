@@ -1095,3 +1095,14 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/childProbeFleetAndWings.test.mjs`, `tests/unit/saveStoreAndMaterialSwap.test.mjs`, `tests/unit/flightInput.test.mjs`: Added 3 unit tests covering fleet ID/profile/velocity behavior, tampered `coreAssays` + part scale sanitization, and non-finite flight/camera input guards.
 - **Verification:** `npm test` **204/204 passing** (`2.05s`); `npm run build:pages` OK (`docs/` verified, `1.52s`, `7684.1 KiB`, `index-DxDjxFYz.js` `412.92 kB` / `135.99 kB` gzip, `index-CNFqoxwF.css` `12.66 kB` / `3.31 kB` gzip); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually inspected `test-results/screenshots/15-planet-surface-landed.png` and `test-results/screenshots/15e-carbon-asteroid-surface.png`.
 - **Next:** ~11m remaining until `2027-01-01T09:24:18-09:00` — Milestone 102 final polish, `README.md` sync (`204` unit tests), clean tree check, and post-12h live verification!
+
+## Milestone 102 — Core Orbital Trajectory, Scale Bridge, Multi-Star Lighting & Galaxy Presence Hardening + README Sync (Deploy #99)
+- **Changes:**
+  - `src/core/orbitalTrajectories.js`: Guarded `formatTargetRangeM` against `Infinity`/`NaN`/negatives (`-> '0 m'`), added `!Number.isFinite(rMag)` and `!Number.isFinite(e)` bailouts in `buildKeplerianOrbitPointsM`, and guarded `maxLengthM`/`visLen` against `NaN`/`Infinity`/negatives in `buildPlanetaryUmbraConeSegmentsM`.
+  - `src/core/scaleBridge40Oom.js`: Added `finiteOr` helper covering `initialFocusM`, `initialYaw`, `initialPitch`, `zoomByLog10Delta`, `setFocusWorldM`, `orbit`, `worldToChartLocal`, and `chartLocalToWorld`.
+  - `src/net/universePresence.js`: Filtered non-object/`null` entries before spiral/fallback selection in `selectMostPopulatedSpiralGalaxy`.
+  - `src/core/multiStarLighting.js`: Added `finiteOrZero` helper protecting `getBodyPosM`, `bodyPosM`, `luminositySolar`, and `effectiveTempK` in `computeSecondaryStarLight`.
+  - `README.md`: Synced unit test count (`208 tests`) and app entry chunk size (`~413 kB`).
+  - `tests/unit/orbitalTrajectories.test.mjs`, `tests/unit/gameStateAndScale.test.mjs`, `tests/unit/peerComputeUniverse.test.mjs`: Added 4 unit tests covering non-finite trajectory/umbra inputs, non-finite multi-star lighting, `scaleBridge40Oom` `NaN`/`Infinity` resilience, and null-filtered galaxy selection.
+- **Verification:** `npm test` **208/208 passing** (`2.15s`); `npm run build:pages` OK (`docs/` verified, `1.53s`, `7684.2 KiB`, `index-BnCWUWAh.js` `413.11 kB` / `136.12 kB` gzip, `index-CNFqoxwF.css` `12.66 kB` / `3.31 kB` gzip); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors).
+- **Next:** ~6m remaining until `2027-01-01T09:24:18-09:00` — celebrate **Deploy #100** (Milestone 103) crossing past the 12-hour mark with final comprehensive verification & live GH Pages smoke check!

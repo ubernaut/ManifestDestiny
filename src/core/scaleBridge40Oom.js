@@ -11,6 +11,11 @@ import {
 } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { clamp } from './deterministicRng.js';
 
+function finiteOr(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function createScaleBridge40Oom({
   initialScaleM = 1e25,
   initialFocusM = [0, 0, 0],
@@ -20,12 +25,12 @@ export function createScaleBridge40Oom({
   let workingScaleM = clampWorkshopScaleM(initialScaleM);
   let targetScaleM = workingScaleM;
   let focusWorldM = [
-    Number(initialFocusM[0]) || 0,
-    Number(initialFocusM[1]) || 0,
-    Number(initialFocusM[2]) || 0
+    finiteOr(initialFocusM?.[0]),
+    finiteOr(initialFocusM?.[1]),
+    finiteOr(initialFocusM?.[2])
   ];
-  let cameraYaw = Number(initialYaw) || 0;
-  let cameraPitch = clamp(Number(initialPitch) || 0, -1.48, 1.48);
+  let cameraYaw = finiteOr(initialYaw);
+  let cameraPitch = clamp(finiteOr(initialPitch), -1.48, 1.48);
   let cameraDistUnits = 2.65;
 
   function setTargetScaleM(nextScaleM, { immediate = false } = {}) {
@@ -37,7 +42,7 @@ export function createScaleBridge40Oom({
   }
 
   function zoomByLog10Delta(deltaLog10, { immediate = false } = {}) {
-    const nextLog = Math.log10(targetScaleM) + (Number(deltaLog10) || 0);
+    const nextLog = Math.log10(targetScaleM) + finiteOr(deltaLog10);
     const clampedLog = clamp(
       nextLog,
       Math.log10(WORKSHOP_SCALE_MIN_M),
@@ -48,15 +53,15 @@ export function createScaleBridge40Oom({
 
   function setFocusWorldM(posM) {
     focusWorldM = [
-      Number(posM?.[0]) || 0,
-      Number(posM?.[1]) || 0,
-      Number(posM?.[2]) || 0
+      finiteOr(posM?.[0]),
+      finiteOr(posM?.[1]),
+      finiteOr(posM?.[2])
     ];
   }
 
   function orbit(dYawRad, dPitchRad) {
-    cameraYaw += Number(dYawRad) || 0;
-    cameraPitch = clamp(cameraPitch + (Number(dPitchRad) || 0), -1.48, 1.48);
+    cameraYaw += finiteOr(dYawRad);
+    cameraPitch = clamp(cameraPitch + finiteOr(dPitchRad), -1.48, 1.48);
   }
 
   function step(dtS = 1 / 60, smoothRate = 6.0) {
@@ -100,9 +105,9 @@ export function createScaleBridge40Oom({
     const chart = getChart();
     const inv = 1.0 / chart.chartScaleM;
     return [
-      ((Number(worldPosM[0]) || 0) - focusWorldM[0]) * inv,
-      ((Number(worldPosM[1]) || 0) - focusWorldM[1]) * inv,
-      ((Number(worldPosM[2]) || 0) - focusWorldM[2]) * inv
+      (finiteOr(worldPosM?.[0]) - focusWorldM[0]) * inv,
+      (finiteOr(worldPosM?.[1]) - focusWorldM[1]) * inv,
+      (finiteOr(worldPosM?.[2]) - focusWorldM[2]) * inv
     ];
   }
 
@@ -113,9 +118,9 @@ export function createScaleBridge40Oom({
     const chart = getChart();
     const s = chart.chartScaleM;
     return [
-      focusWorldM[0] + (Number(localPos[0]) || 0) * s,
-      focusWorldM[1] + (Number(localPos[1]) || 0) * s,
-      focusWorldM[2] + (Number(localPos[2]) || 0) * s
+      focusWorldM[0] + finiteOr(localPos?.[0]) * s,
+      focusWorldM[1] + finiteOr(localPos?.[1]) * s,
+      focusWorldM[2] + finiteOr(localPos?.[2]) * s
     ];
   }
 
