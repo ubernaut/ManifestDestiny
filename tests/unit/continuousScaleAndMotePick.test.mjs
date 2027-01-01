@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assignNonOverlappingDistantShells,
   computeScaleBlendWeights,
   createContinuousCameraController,
   idealBodyFramingLog10Span,
@@ -139,4 +140,26 @@ test('deriveStarSystemFromGalacticLocation is strictly deterministic per arbitra
   assert.equal(a.systemName, b.systemName);
   assert.equal(a.stars[0].spectralCode, b.stars[0].spectralCode);
   assert.notEqual(a.systemName, c.systemName);
+});
+
+test('assignNonOverlappingDistantShells prevents moon/giant shell intersection while preserving angular diameter', () => {
+  const eye = [0, 0, 18];
+  const chartScaleM = 0.8; // 4 m VNProbe Workshop view!
+  const moonProj = projectTrueScaleBodyToChart([0, 0, -20e6], 2.4e6, [0, 0, 0], eye, chartScaleM, { shellStart: 120.0 });
+  const giantProj = projectTrueScaleBodyToChart([0, 0, -120e6], 60e6, [0, 0, 0], eye, chartScaleM, { shellStart: 120.0 });
+
+  const records = [
+    { id: 'giant', proj: giantProj, projectedRadiusPx: 300, isStar: false, extentRatio: 1.15 },
+    { id: 'moon', proj: moonProj, projectedRadiusPx: 90, isStar: false, extentRatio: 1.15 }
+  ];
+  assignNonOverlappingDistantShells(records, eye, { shellStart: 120.0, maxShellDist: 780.0 });
+
+  const nearD = Math.hypot(moonProj.posChart[0] - eye[0], moonProj.posChart[1] - eye[1], moonProj.posChart[2] - eye[2]);
+  const farD = Math.hypot(giantProj.posChart[0] - eye[0], giantProj.posChart[1] - eye[1], giantProj.posChart[2] - eye[2]);
+  assert.ok(nearD + moonProj.radiusChart < farD - giantProj.radiusChart, `Expected zero shell overlap: nearBack=${nearD + moonProj.radiusChart}, farFront=${farD - giantProj.radiusChart}`);
+
+  const moonAngTrue = moonProj.trueRadiusChart / moonProj.trueDistChart;
+  const giantAngTrue = giantProj.trueRadiusChart / giantProj.trueDistChart;
+  assert.ok(Math.abs(moonProj.radiusChart / nearD - moonAngTrue) < 1e-9);
+  assert.ok(Math.abs(giantProj.radiusChart / farD - giantAngTrue) < 1e-9);
 });

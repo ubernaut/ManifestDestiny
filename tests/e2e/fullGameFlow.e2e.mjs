@@ -158,6 +158,21 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
   }
 
+  // 5c. Jagged triaxial asteroid belt cluster close-up screenshot (`kind == 3u`)
+  const hasAsteroidCluster = await page.locator('[data-testid="body-asteroid-cluster-1"]').count();
+  if (hasAsteroidCluster > 0) {
+    await page.getByTestId('body-asteroid-cluster-1').click();
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: `${shotDir}/14-asteroid-jagged-closeup.png` });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    if (rockyBodyId) {
+      await page.getByTestId(`body-${rockyBodyId}`).click();
+    }
+  }
+
   // Focus selected planet -> verify continuous dive to true `idealBodyFramingLog10Span` (~10^7..10^9 m)!
   await page.getByTestId('toggle-planet-focus').click();
   await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
@@ -221,6 +236,25 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const finalState = await page.evaluate(() => window.__manifestDestiny.getState());
   expect(finalState.workshopParts).toBeGreaterThan(partsBefore);
   expect(finalState.inventory.totalMassKg).toBeLessThan(cargoBeforeBuild.totalMassKg);
+
+  // 9b. Direct 3D Workshop canvas part click + position nudge (+0.15 m Y)
+  const wpPt = await page.evaluate(() => {
+    const md = window.__manifestDestiny;
+    const parts = md.workshopBridge.getAssembly().parts;
+    for (let i = 0; i < parts.length; i += 1) {
+      const p = md.getWorkshopPartScreenPos(i);
+      if (p && p.x > 20 && p.x < window.innerWidth - 380 && p.y > 60 && p.y < window.innerHeight - 60) {
+        return { ...p, origY: (parts[i].pos || [0, 0, 0])[1] };
+      }
+    }
+    return null;
+  });
+  expect(wpPt).not.toBeNull();
+  await page.mouse.click(wpPt.x, wpPt.y);
+  await expect(page.getByTestId('ws-selected-inspector')).toBeVisible({ timeout: 5_000 });
+  await page.getByTestId('ws-nudge-y-plus').click();
+  const afterNudgeY = await page.evaluate((idx) => (window.__manifestDestiny.workshopBridge.getAssembly().parts[idx].pos || [0, 0, 0])[1], wpPt.index);
+  expect(afterNudgeY).toBeGreaterThan(wpPt.origY + 0.12);
   await page.screenshot({ path: `${shotDir}/09-workshop-built.png` });
 
   // 10. Start live ULG2 multiphysics DAG test inside transparent Workshop overlay

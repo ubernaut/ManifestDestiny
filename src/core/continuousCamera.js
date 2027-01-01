@@ -163,6 +163,53 @@ export function projectTrueScaleBodyToChart(
 }
 
 /**
+ * Guarantees strictly monotonic, non-overlapping depth-buffer ordering for distant
+ * angular-preserving shells (`trueDistChart > shellStart`) while keeping every body's
+ * angular radius (`radiusChart / dSlot`) mathematically identical.
+ */
+export function assignNonOverlappingDistantShells(entries, eyeChart, {
+  shellStart = 120.0,
+  maxShellDist = 780.0
+} = {}) {
+  if (!Array.isArray(entries) || entries.length === 0) return entries;
+  const ex = Number(eyeChart?.[0]) || 0;
+  const ey = Number(eyeChart?.[1]) || 0;
+  const ez = Number(eyeChart?.[2]) || 0;
+
+  const distant = entries
+    .filter((entry) => entry?.proj && entry.proj.trueDistChart > shellStart && (entry.projectedRadiusPx >= 0.3 || entry.isStar))
+    .sort((a, b) => a.proj.trueDistChart - b.proj.trueDistChart);
+
+  let cursorBack = Math.max(1.0, Number(shellStart) || 120.0);
+  const maxD = Math.max(cursorBack + 10.0, Number(maxShellDist) || 780.0);
+
+  for (let i = 0; i < distant.length; i += 1) {
+    const entry = distant[i];
+    const p = entry.proj.posChart;
+    const dx = p[0] - ex;
+    const dy = p[1] - ey;
+    const dz = p[2] - ez;
+    const dCur = Math.hypot(dx, dy, dz);
+    const ang = Math.min(0.65, entry.proj.trueRadiusChart / Math.max(1e-12, entry.proj.trueDistChart));
+    const ext = Math.max(1.15, Number(entry.extentRatio) || 1.15);
+    const dNeeded = (cursorBack + 2.0) / Math.max(0.12, 1.0 - ang * ext);
+    const dSlot = Math.min(maxD, Math.max(dCur, dNeeded));
+    if (dSlot > dCur + 1e-6 && dCur > 1e-6) {
+      const mul = dSlot / dCur;
+      entry.proj.posChart = [
+        ex + dx * mul,
+        ey + dy * mul,
+        ez + dz * mul
+      ];
+      entry.proj.radiusChart *= mul;
+      entry.proj.shellScale *= mul;
+    }
+    cursorBack = Math.max(cursorBack, dSlot * (1.0 + ang * ext));
+  }
+  return entries;
+}
+
+/**
  * Estimates screen-space radius in pixels for a sphere at `posChart` with `radiusChart`.
  */
 export function estimateProjectedRadiusPx(radiusChart, distChart, viewportHeightPx, fovYRad = CAM_FOV_Y_RAD) {

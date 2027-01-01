@@ -13,7 +13,7 @@ import { createGpuEntityPickerWebGpu } from '@ulg/src/runtime/gpuMath/gpuEntityP
 import { mat4LookAt, mat4Mul, mat4Perspective } from './picking.js';
 
 const MAX_SPHERES = 128;
-const SPHERE_INSTANCE_FLOATS = 20;
+const SPHERE_INSTANCE_FLOATS = 28;
 const MAX_BOXES = 256;
 const BOX_INSTANCE_FLOATS = 12;
 const MAX_LINE_VERTS = 16384;
@@ -303,8 +303,10 @@ struct SphereInst {
   posR : vec4<f32>,
   c0Kind : vec4<f32>,
   c1Atm : vec4<f32>,
-  extra : vec4<f32>, // (coolingProgress, reserved, emissive, hasOcean)
-  aux : vec4<f32>,   // (seed, lightDir.x, lightDir.y, lightDir.z)
+  extra : vec4<f32>,     // (coolingProgress, reserved, emissive, hasOcean)
+  aux : vec4<f32>,       // (seed, lightDir.x, lightDir.y, lightDir.z)
+  aux2 : vec4<f32>,      // (lightDir2.x, lightDir2.y, lightDir2.z, light2Intensity)
+  light2Col : vec4<f32>, // (r, g, b, pad)
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 @group(0) @binding(1) var<storage, read> insts : array<SphereInst>;
@@ -522,7 +524,19 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let rayleigh = pow(1.0 - ndv, 3.6) * (0.28 + 0.72 * ndv) * 2.1;
   let rimCol = mix(inst.c0Kind.rgb, vec3<f32>(0.42, 0.74, 1.0), 0.65) * rayleigh * atm * dayMask * 0.92;
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
-  let lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec + specTight) + rimCol + lavaCol;
+  var lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec + specTight) + rimCol + lavaCol;
+  if (inst.aux2.w > 0.01 && length(inst.aux2.xyz) > 0.1) {
+    let l2Dir = normalize(inst.aux2.xyz);
+    let l2Int = inst.aux2.w;
+    let l2Col = inst.light2Col.rgb;
+    let ndl2 = max(0.0, dot(n, l2Dir));
+    let h2 = normalize(l2Dir + vDir);
+    let spec2 = pow(max(0.0, dot(n, h2)), 28.0) * specAmt * ndl2;
+    let spec2Tight = pow(max(0.0, dot(n, h2)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl2;
+    let day2 = smoothstep(-0.18, 0.45, dot(n, l2Dir));
+    let rim2 = mix(inst.c0Kind.rgb, l2Col, 0.72) * rayleigh * atm * day2 * 0.75;
+    lit = lit + (albedo * (1.12 * ndl2) + vec3<f32>(spec2 + spec2Tight) + rim2) * l2Col * l2Int;
+  }
   return vec4<f32>(acesFilmic(lit * 1.12), 1.0);
 }
 `;
@@ -1167,11 +1181,15 @@ export function createUnified40OomRenderer(device, canvas) {
         const s = spheres[i];
         const o = i * SPHERE_INSTANCE_FLOATS;
         const ld = Array.isArray(s.lightDir) ? s.lightDir : [0, 0, 0];
+        const ld2 = Array.isArray(s.lightDir2) ? s.lightDir2 : [0, 0, 0];
+        const l2c = Array.isArray(s.light2Color) ? s.light2Color : [0, 0, 0];
         spData[o + 0] = s.pos[0]; spData[o + 1] = s.pos[1]; spData[o + 2] = s.pos[2]; spData[o + 3] = s.radius;
         spData[o + 4] = s.color0[0]; spData[o + 5] = s.color0[1]; spData[o + 6] = s.color0[2]; spData[o + 7] = s.kind ?? 1;
         spData[o + 8] = s.color1[0]; spData[o + 9] = s.color1[1]; spData[o + 10] = s.color1[2]; spData[o + 11] = s.atm ?? 0.15;
         spData[o + 12] = s.cooling ?? 1.0; spData[o + 13] = 0.0; spData[o + 14] = s.emissive ?? 0.0; spData[o + 15] = s.hasOcean ? 1.0 : 0.0;
         spData[o + 16] = s.seed ?? (i + 1) * 1.37; spData[o + 17] = ld[0] || 0; spData[o + 18] = ld[1] || 0; spData[o + 19] = ld[2] || 0;
+        spData[o + 20] = ld2[0] || 0; spData[o + 21] = ld2[1] || 0; spData[o + 22] = ld2[2] || 0; spData[o + 23] = s.light2Intensity ?? 0;
+        spData[o + 24] = l2c[0] || 0; spData[o + 25] = l2c[1] || 0; spData[o + 26] = l2c[2] || 0; spData[o + 27] = 0;
       }
       device.queue.writeBuffer(sphereInstBuf, 0, spData);
     }

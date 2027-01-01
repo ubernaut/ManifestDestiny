@@ -486,12 +486,42 @@ export function createWorkshopUiController({
     if (selectedPartIdx >= 0 && selectedPartIdx < assembly.parts.length) {
       const selPart = assembly.parts[selectedPartIdx];
       const lawInfo = bridge.inspectPartLaws(selectedPartIdx);
+      const posArr = selPart.pos || [0, 0, 0];
       const inspCard = el('div', 'ws-card');
       inspCard.dataset.testid = 'ws-selected-inspector';
       inspCard.append(
         el('div', 'item-top', `Inspector: ${selPart.name || selPart.id}`),
+        el('div', 'item-sub', `Pos: [${(posArr[0] || 0).toFixed(2)}, ${(posArr[1] || 0).toFixed(2)}, ${(posArr[2] || 0).toFixed(2)}] m`),
         el('div', 'item-sub', `Laws (${lawInfo.activeCount}/${lawInfo.totalCount}): ${lawInfo.activeLabels.slice(0, 4).join(' · ') || 'Rigid'}`)
       );
+      const nudgeRow = el('div', 'btn-row');
+      const nudges = [
+        { label: 'X-', axis: 0, delta: -0.15, tid: 'ws-nudge-x-minus' },
+        { label: 'X+', axis: 0, delta: 0.15, tid: 'ws-nudge-x-plus' },
+        { label: 'Y-', axis: 1, delta: -0.15, tid: 'ws-nudge-y-minus' },
+        { label: 'Y+', axis: 1, delta: 0.15, tid: 'ws-nudge-y-plus' },
+        { label: 'Z-', axis: 2, delta: -0.15, tid: 'ws-nudge-z-minus' },
+        { label: 'Z+', axis: 2, delta: 0.15, tid: 'ws-nudge-z-plus' }
+      ];
+      for (const nd of nudges) {
+        const nb = el('button', 'btn', nd.label);
+        nb.dataset.testid = nd.tid;
+        nb.style.padding = '3px 4px';
+        nb.style.fontSize = '9.5px';
+        nb.addEventListener('click', () => {
+          const cur = selPart.pos || [0, 0, 0];
+          const nextPos = [cur[0] || 0, cur[1] || 0, cur[2] || 0];
+          nextPos[nd.axis] = Number((nextPos[nd.axis] + nd.delta).toFixed(3));
+          const res = bridge.tryEditPart(selectedPartIdx, { pos: nextPos });
+          if (res.ok) {
+            onSelectPart?.(selectedPartIdx, bridge.getAssembly().parts[selectedPartIdx]);
+          } else {
+            showToast(res.reason || 'Could not move part', 'error');
+          }
+          render();
+        });
+        nudgeRow.append(nb);
+      }
       const editRow = el('div', 'btn-row');
       const shrinkBtn = el('button', 'btn', 'Scale -15%');
       shrinkBtn.addEventListener('click', () => {
@@ -575,14 +605,27 @@ export function createWorkshopUiController({
       });
       swapRow.append(swapSel, swapBtn);
 
-      inspCard.append(editRow, wingsRow, swapRow);
+      inspCard.append(nudgeRow, editRow, wingsRow, swapRow);
       root.append(inspCard);
     }
+  }
+
+  function selectPart(index) {
+    const parts = bridge.getAssembly().parts;
+    if (!Number.isInteger(index) || index < 0 || index >= parts.length) {
+      selectedPartIdx = -1;
+      onSelectPart?.(-1, null);
+    } else {
+      selectedPartIdx = index;
+      onSelectPart?.(index, parts[index]);
+    }
+    render();
   }
 
   return Object.freeze({
     el: root,
     render,
+    selectPart,
     setSharedBlueprints,
     updatePhysicsTelemetryLive,
     getSelectedPartIndex: () => selectedPartIdx

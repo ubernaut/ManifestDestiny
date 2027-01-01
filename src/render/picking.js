@@ -137,3 +137,82 @@ export function pickNearestCandidate(candidates, ray, vp, viewportW, viewportH, 
   }
   return bestHit;
 }
+
+/**
+ * Standard slab ray-AABB intersection in local meters. Returns nearest positive hit distance `t`
+ * or `null` when the ray misses the box.
+ */
+export function rayIntersectAabb(origin, dir, minB, maxB) {
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  for (let k = 0; k < 3; k += 1) {
+    const o = Number(origin[k]) || 0;
+    const d = Number(dir[k]) || 0;
+    const lo = Number(minB[k]) || 0;
+    const hi = Number(maxB[k]) || 0;
+    if (Math.abs(d) < 1e-8) {
+      if (o < lo || o > hi) return null;
+      continue;
+    }
+    const inv = 1.0 / d;
+    let t1 = (lo - o) * inv;
+    let t2 = (hi - o) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return null;
+  }
+  if (tMax < 0.01) return null;
+  return tMin > 0.01 ? tMin : tMax;
+}
+
+/**
+ * Picks the nearest Workshop assembly part directly in 3D local meter space via ray-AABB
+ * intersection, with a small projected screen-center fallback for slender antennae/struts.
+ */
+export function pickWorkshopPartRay(parts, ray, vp, viewportW, viewportH, screenX, screenY, {
+  screenPickRadiusPx = 28
+} = {}) {
+  if (!Array.isArray(parts) || parts.length === 0 || !ray) return null;
+  let bestHit = null;
+  let bestT = Infinity;
+
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    if (!p) continue;
+    const pos = p.pos || [0, 0, 0];
+    const scl = p.scale || [0.2, 0.2, 0.2];
+    const hx = Math.max(0.06, Math.abs(Number(scl[0]) || 0.2)) * 1.15;
+    const hy = Math.max(0.06, Math.abs(Number(scl[1]) || 0.2)) * 1.15;
+    const hz = Math.max(0.06, Math.abs(Number(scl[2]) || 0.2)) * 1.15;
+    const minB = [pos[0] - hx, pos[1] - hy, pos[2] - hz];
+    const maxB = [pos[0] + hx, pos[1] + hy, pos[2] + hz];
+    const t = rayIntersectAabb(ray.origin, ray.dir, minB, maxB);
+    if (t !== null && t > 0.01 && t < bestT) {
+      bestT = t;
+      bestHit = { index: i, part: p };
+    }
+  }
+  if (bestHit) return bestHit;
+
+  if (!vp) return null;
+  let bestPx = screenPickRadiusPx;
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    if (!p) continue;
+    const ndc = projectWorldToNdc(vp, p.pos || [0, 0, 0]);
+    if (!ndc || ndc[2] < 0 || ndc[2] > 1) continue;
+    const px = (ndc[0] * 0.5 + 0.5) * viewportW;
+    const py = (-ndc[1] * 0.5 + 0.5) * viewportH;
+    const d = Math.hypot(px - screenX, py - screenY);
+    if (d < bestPx) {
+      bestPx = d;
+      bestHit = { index: i, part: p };
+    }
+  }
+  return bestHit;
+}

@@ -16,6 +16,7 @@ import { createScaleBridge40Oom } from './core/scaleBridge40Oom.js';
 import {
   GAL_UNIT_M,
   MPC_M,
+  assignNonOverlappingDistantShells,
   computeScaleBlendWeights,
   createContinuousCameraController,
   estimateProjectedRadiusPx,
@@ -40,7 +41,16 @@ import {
 } from './sim/probePhysics.js';
 import { createPeerComputeUniverse } from './net/peerComputeUniverse.js';
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
-import { pickNearestCandidate, projectWorldToNdc, rayFromCameraScreen } from './render/picking.js';
+import {
+  mat4LookAt,
+  mat4Mul,
+  mat4Perspective,
+  pickNearestCandidate,
+  pickWorkshopPartRay,
+  projectWorldToNdc,
+  rayFromCameraScreen
+} from './render/picking.js';
+import { computeSecondaryStarLight } from './core/multiStarLighting.js';
 import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } from './ui/hudController.js';
 import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
@@ -996,9 +1006,43 @@ async function boot() {
     }
   }, { passive: false });
 
+  function computeWorkshopCameraMatrices(camNow, aspect) {
+    const dist = clamp(camNow.workshopCamDistM, 2.5, 450.0);
+    const cy = Math.cos(camNow.yaw);
+    const sy = Math.sin(camNow.yaw);
+    const cp = Math.cos(camNow.pitch);
+    const sp = Math.sin(camNow.pitch);
+    const target = [0, 0, 0];
+    const eye = [dist * cp * sy, dist * sp, dist * cp * cy];
+    const proj = mat4Perspective(camNow.fovYRad, aspect, 0.05, 500.0);
+    const view = mat4LookAt(eye, target, [0, 1, 0]);
+    const vp = mat4Mul(proj, view);
+    return { eye, target, vp };
+  }
+
   async function handleCanvasClick(clientX, clientY) {
     if (!lastRenderFrame) return;
     const phase = sm.getState().phase;
+    if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = canvas.width / Math.max(1, rect.width);
+      const sx = (clientX - rect.left) * dpr;
+      const sy = (clientY - rect.top) * dpr;
+      const ndcX = (sx / canvas.width) * 2 - 1;
+      const ndcY = 1 - (sy / canvas.height) * 2;
+      const camNow = continuousCam.getSnapshot();
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      const { eye, target, vp } = computeWorkshopCameraMatrices(camNow, aspect);
+      const ray = rayFromCameraScreen(eye, target, [0, 1, 0], camNow.fovYRad, aspect, ndcX, ndcY);
+      const hit = pickWorkshopPartRay(workshopBridge.getAssembly().parts, ray, vp, canvas.width, canvas.height, sx, sy, {
+        screenPickRadiusPx: 28 * dpr
+      });
+      if (hit) {
+        workshopUi.selectPart(hit.index);
+        audio.playMoteSelectPing();
+      }
+      return;
+    }
     if (phase === GAME_PHASES.GALAXY_SELECT && galaxySim) {
       const camNow = continuousCam.getSnapshot();
       // At Cosmic Web scale (>= 10^22 m), click golden/emerald galaxy halos directly!
@@ -1144,6 +1188,22 @@ async function boot() {
         projectedRadiusPx: pb.projectedRadiusPx
       };
     },
+    getWorkshopPartScreenPos: (partIndex = 0) => {
+      const parts = workshopBridge.getAssembly().parts;
+      const part = parts[partIndex];
+      if (!part) return null;
+      const camNow = continuousCam.getSnapshot();
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      const { vp } = computeWorkshopCameraMatrices(camNow, aspect);
+      const ndc = projectWorldToNdc(vp, part.pos || [0, 0, 0]);
+      if (!ndc || ndc[2] < 0 || ndc[2] > 1) return null;
+      return {
+        index: partIndex,
+        id: part.id,
+        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
+        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight
+      };
+    },
     getProjectedHaloScreenPos: (galaxyId = null) => {
       if (!lastRenderFrame || lastProjectedHalos.length === 0) return null;
       const h = galaxyId ? lastProjectedHalos.find((x) => x.id === galaxyId) : lastProjectedHalos.find((x) => !x.isActive) || lastProjectedHalos[0];
@@ -1229,6 +1289,15 @@ async function boot() {
       }
     }
 
+    // Step solar system orbits BEFORE updating camera tracking focus so co-orbiting
+    // cameras lock onto the exact same-frame body position with zero drift!
+    if (systemSim) {
+      const orbitTimeScale = (phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD || planetFocusMode)
+        ? 0.0
+        : systemTimeScale;
+      systemSim.step(dtS, { timeScale: orbitTimeScale });
+    }
+
     // Track moving focus target smoothly in f64
     if (phase === GAME_PHASES.SYSTEM_PREVIEW && planetFocusMode && systemSim) {
       const sel = systemSim.getBodyById(sm.getState().selectedBodyId);
@@ -1251,7 +1320,7 @@ async function boot() {
       enterGalaxySelect(activeGalaxy?.id);
     }
 
-    // Step live GPU sims
+    // Step remaining live GPU sims
     const cState = cosmologySim.step(dtS);
     if (phase === GAME_PHASES.BIG_BANG && cState.reached16Gyr) {
       enterGalaxySelect();
@@ -1279,12 +1348,6 @@ async function boot() {
       if (nState.complete && nebularSim.getSynthesizedSystem()) {
         enterSystemPreview();
       }
-    }
-    if (systemSim) {
-      const orbitTimeScale = (phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD)
-        ? 0.0
-        : (planetFocusMode ? Math.min(0.25, systemTimeScale * 0.15) : systemTimeScale);
-      systemSim.step(dtS, { timeScale: orbitTimeScale });
     }
 
     const activeNeb = nebularSim || residualNebulaSim;
@@ -1513,7 +1576,8 @@ async function boot() {
 
     // 4. L2/L4 True-Scale 1:1 Solar System + Dekker f32x2 Asteroid Belt + Probe Physics!
     if (systemSim && currentWeights.system > 0.01) {
-      const bodies = systemSim.getBodies();
+      const bodies = systemSim ? systemSim.getBodies() : [];
+      const starBodies = bodies.filter((b) => b.isStar);
       const cool = systemSim.getCoolingProgress();
       const selId = sm.getState().selectedBodyId;
       const star0 = bodies.find((b) => b.isStar) || bodies[0];
@@ -1545,6 +1609,7 @@ async function boot() {
         (starPosM[2] - cam.focusWorldM[2]) / cam.chartScaleM
       ];
 
+      const bodyRecords = [];
       for (let i = 0; i < bodies.length; i += 1) {
         const b = bodies[i];
         const bPosM = bodyPositionM(b);
@@ -1562,6 +1627,22 @@ async function boot() {
           proj.posChart[2] - cam.eyeChart[2]
         );
         const projectedRadiusPx = estimateProjectedRadiusPx(proj.radiusChart, distFromEye, window.innerHeight, cam.fovYRad);
+        bodyRecords.push({
+          b,
+          i,
+          bPosM,
+          proj,
+          projectedRadiusPx,
+          isStar: Boolean(b.isStar),
+          extentRatio: b.ringed ? 2.6 : ((b.isMinorBody || b.isCluster) ? 1.38 : 1.15)
+        });
+      }
+
+      // Guarantee strictly ordered, non-overlapping distant shells (fixes moon/gas-giant clipping at 4 m scale!)
+      assignNonOverlappingDistantShells(bodyRecords, cam.eyeChart, { shellStart: 120.0, maxShellDist: 780.0 });
+
+      for (let idx = 0; idx < bodyRecords.length; idx += 1) {
+        const { b, i, bPosM, proj, projectedRadiusPx } = bodyRecords[idx];
         const entry = {
           id: b.id,
           name: b.name || b.id,
@@ -1597,6 +1678,9 @@ async function boot() {
           if (activeSphMap && activeSphMap.bodyId === b.id) {
             sphBodyInstanceIdx = spheres.length;
           }
+          const secLight = b.isStar
+            ? { lightDir2: [0, 0, 0], intensity: 0, color: [0, 0, 0] }
+            : computeSecondaryStarLight(bPosM, starBodies, starVisualColor);
           spheres.push({
             pos: proj.posChart,
             radius: Math.max(0.002, proj.radiusChart),
@@ -1608,6 +1692,9 @@ async function boot() {
             emissive: b.isStar ? 1.4 : 0,
             hasOcean,
             lightDir: proj.lightDir,
+            lightDir2: secLight.lightDir2,
+            light2Intensity: secLight.intensity,
+            light2Color: secLight.color,
             seed: (i + 1) * 3.17
           });
         }

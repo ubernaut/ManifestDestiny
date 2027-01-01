@@ -158,11 +158,22 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7180.3 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.1 s, `fullGameFlow` 39.0 s, `multiplayerTwoTabs` 6.1 s; 0 console/page errors), plus re-run of `fullGameFlow.e2e.mjs` (39.9 s) after header spacing tweak in `interiorCanvas.js`.
 
-### Next (Milestone 12 candidates)
+### Milestone 12 (Live GH Pages Deploy #11)
 
-- **Multi-star binary/trinary dual illumination** in `SPHERE_WGSL` when visiting binary/trinary star systems.
-- **Workshop 3D direct click-to-select parts** via raycasting against `workshopBridge.getAssembly().parts` in local meter space.
-- **Close-up asteroid belt mining verification** screenshot showing jagged triaxial asteroids up close beside the 4 m VNProbe.
-- **Live production `npm run smoke:live` verification** across Deploy #10+.
+- **Multi-Star Binary/Trinary Dual Illumination:** Created `src/core/multiStarLighting.js` (`computeSecondaryStarLight`), expanded `SPHERE_INSTANCE_FLOATS` from `20` to `28` (`aux2`, `light2Col`) in `src/render/unified40OomRenderer.js`, and added physically weighted secondary star diffuse/specular/Rayleigh illumination in `SPHERE_WGSL`.
+- **Direct 3D Workshop Part Picking & Position Nudge:** Added `rayIntersectAabb` and `pickWorkshopPartRay` (`src/render/picking.js`), matched `ulgWorkshopRenderer.js` camera matrices in `src/main.js`, exposed `selectPart()` + `Pos:` readout + 6-axis `±0.15 m` nudge buttons inside `src/workshop/workshopUiController.js`, and verified real mouse clicking onto the 3D transparent Workshop canvas with live RGB XYZ gizmo arrows.
+- **40-OOM Distant-Shell Ordering & Asteroid Focus Lock:** Caught two real 40-OOM bugs via visual screenshot audit and fixed both before shipping: (1) added `assignNonOverlappingDistantShells` (`src/core/continuousCamera.js`) so moons and background gas giants never interpenetrate in the depth buffer at 4 m scale while preserving bit-exact angular diameter; (2) moved `systemSim.step` above camera focus locking and locked `orbitTimeScale = 0.0` in `planetFocusMode`, centering jagged triaxial `Belt Ore Cluster 1` perfectly in `14-asteroid-jagged-closeup.png`.
+
+### Verification (Milestone 12)
+
+- `npm test`: **45/45 passing** (including `multiStarAndWorkshopPick.test.mjs` and `assignNonOverlappingDistantShells`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7186.3 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.0 s, `fullGameFlow` 46.9 s, `multiplayerTwoTabs` 5.8 s; 0 console/page errors; `14-asteroid-jagged-closeup.png` and `09-workshop-built.png` visually spotless!).
+
+### Next (Milestone 13)
+
+- **Galaxy Settling & Dramatic Slowdown** after short simulation burst so players can effortlessly click star motes.
+- **First-Principles 3D Planetary SPH Mineralogy, Plate Tectonics, Volcanism & Landing Sites** (`planetaryGeologyEngine.js` + `planetInspectionSim.js` + orbital globe volcanic/tectonic shading).
+- **Planetary Landing & Surface VNProbe Ops** (`PLANET_SURFACE` phase wrapping ULG2's `planetarySurfaceVehiclesGpu.js`, zero-copy `SURFACE_TERRAIN_WGSL`, atmospheric sky dome, surface core drilling, and Field Workshop on terrain).
 
 
