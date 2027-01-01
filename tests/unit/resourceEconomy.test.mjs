@@ -259,7 +259,7 @@ test('recommendMiningTargetsForDeficits ranks non-star sources by fraction * rat
   assert.equal(starOnly[0].bodyId, 'star-0');
 });
 
-test('all 49 ULG2 materials, 8 blueprints, and 4 ship presets are 100% stoichiometrically harvestable across body classes', () => {
+test('all 49 ULG2 materials, 9 blueprints, and 4 ship presets are 100% stoichiometrically harvestable across body classes', () => {
   const bodies = [
     { isStar: true, radiusKm: 696_340, effectiveTempK: 5778 },
     { planetClass: 'gas-giant', radiusKm: 69_911 },

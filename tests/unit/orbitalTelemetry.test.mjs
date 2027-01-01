@@ -131,6 +131,11 @@ test('computeProbeThermalEquilibriumK flags Warm and Thermal Alert regimes accur
   assert.equal(hotStar.status, 'Warm');
   const reactorOverload = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 500_000, surfaceAreaM2: 18 });
   assert.equal(reactorOverload.status, 'Thermal Alert');
+
+  // Edge-on louvered radiators (sunlitAreaM2 << surfaceAreaM2) dramatically cool under high flux & waste heat
+  const isotropic = computeProbeThermalEquilibriumK({ fluxWM2: 1_000_000, wastePowerW: 4_000_000, surfaceAreaM2: 400 });
+  const louvered = computeProbeThermalEquilibriumK({ fluxWM2: 1_000_000, wastePowerW: 4_000_000, surfaceAreaM2: 400, sunlitAreaM2: 32 });
+  assert.ok(louvered.equilibriumTempK < isotropic.equilibriumTempK - 80, `Expected louvered ${louvered.equilibriumTempK} << isotropic ${isotropic.equilibriumTempK}`);
 });
 
 test('computeProbePropulsionBudget matches exact Tsiolkovsky formula and Earth TWR', () => {

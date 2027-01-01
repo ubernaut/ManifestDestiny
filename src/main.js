@@ -2070,7 +2070,7 @@ async function boot() {
 
           const driveScale = clamp(cam.spanM * 1e-7, 4.0, 24_000);
           const srpNow = computeSolarRadiationPressureAccel(probeState.posM, bodies, {
-            areaM2: (caps.solarAreaM2 || 0) + (caps.radiatorAreaM2 || 18) * 0.25,
+            areaM2: (caps.solarAreaM2 || 0) + (caps.sunlitAreaM2 || caps.radiatorAreaM2 || 18) * 0.25,
             massKg: caps.totalMassKg + inventory.totalMassKg(),
             reflectivity: 0.65
           });

@@ -250,12 +250,16 @@ export function computeProbeThermalEquilibriumK({
   fluxWM2 = 1361,
   wastePowerW = 0,
   surfaceAreaM2 = 18,
+  sunlitAreaM2 = null,
   absorptivity = 0.62,
   emissivity = 0.85,
   ambientTempK = 2.725
 } = {}) {
   const area = Math.max(0.5, Number(surfaceAreaM2) || 18);
-  const aProj = area * 0.25;
+  const aSun = (sunlitAreaM2 !== null && sunlitAreaM2 !== undefined && Number.isFinite(Number(sunlitAreaM2)))
+    ? Math.max(0.5, Number(sunlitAreaM2))
+    : area;
+  const aProj = aSun * 0.25;
   const absorbedSolarW = Math.max(0, Number(absorptivity) || 0) * Math.max(0, Number(fluxWM2) || 0) * aProj;
   const wasteHeatW = Math.max(0, Number(wastePowerW) || 0);
   const denom = Math.max(1e-12, Math.max(0.01, Number(emissivity) || 0.85) * SIGMA_SB_SI * area);
@@ -606,7 +610,8 @@ export function buildProbeTelemetryBundle({
     ? computeProbeThermalEquilibriumK({
       fluxWM2: localSolarFluxWM2,
       wastePowerW: capabilities.powerW * (probeState?.miningActive ? 0.35 : 0.14) + (capabilities.nuclearPowerW || 0) * 0.25,
-      surfaceAreaM2: capabilities.radiatorAreaM2 || 18
+      surfaceAreaM2: capabilities.radiatorAreaM2 || 18,
+      sunlitAreaM2: capabilities.sunlitAreaM2 ?? capabilities.radiatorAreaM2 ?? 18
     })
     : null;
   const localGForBudget = (isSurfacePhase && surfaceState)
@@ -622,7 +627,7 @@ export function buildProbeTelemetryBundle({
     })
     : null;
   const sailAreaM2 = capabilities
-    ? (Number(capabilities.solarAreaM2) || 0) + (Number(capabilities.radiatorAreaM2) || 18) * 0.25
+    ? (Number(capabilities.solarAreaM2) || 0) + (capabilities.sunlitAreaM2 || capabilities.radiatorAreaM2 || 18) * 0.25
     : 4;
   const totalMassKg = (Number(capabilities?.totalMassKg) || 10_000) + Math.max(0, Number(inventoryMassKg) || 0);
   const solarRadiationAccel = computeSolarRadiationPressureAccel(refPosM, bodies, {

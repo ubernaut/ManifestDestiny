@@ -111,5 +111,45 @@ test('Superconducting Fusion Tug: Advisor harvest -> stoichiometric refit -> nuc
   await expect(page.locator('#md-probe-live-power')).toContainText('MW');
   await page.screenshot({ path: 'test-results/screenshots/08e-fusion-tug-nuclear-plume.png' });
 
+  // Open Workshop and weld 2x SiC/C Thermal Radiator fins onto the Fusion Tug to cool reactor waste heat below 700 K
+  await page.getByTestId('open-workshop').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'WORKSHOP_BUILD', { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('ws-power-summary')).toContainText('MW');
+  await expect(page.getByTestId('ws-thermal-summary')).toContainText('Alert');
+  const beforeRad = await page.evaluate(() => {
+    const st = window.__manifestDestiny.getState();
+    return {
+      parts: st.workshopParts,
+      radiatorAreaM2: st.capabilities.radiatorAreaM2,
+      tempK: st.probeThermal.equilibriumTempK
+    };
+  });
+  await page.getByTestId('fab-thermal-radiator-fin').click();
+  await page.waitForTimeout(250);
+  await page.getByTestId('fab-thermal-radiator-fin').click();
+  await page.waitForTimeout(300);
+  const afterRad = await page.evaluate(() => {
+    const st = window.__manifestDestiny.getState();
+    return {
+      parts: st.workshopParts,
+      radiatorAreaM2: st.capabilities.radiatorAreaM2,
+      tempK: st.probeThermal.equilibriumTempK,
+      status: st.probeThermal.status
+    };
+  });
+  expect(afterRad.parts).toBe(beforeRad.parts + 6);
+  expect(afterRad.radiatorAreaM2).toBeGreaterThan(beforeRad.radiatorAreaM2 + 250);
+  expect(afterRad.tempK).toBeLessThan(beforeRad.tempK - 300);
+  expect(afterRad.tempK).toBeLessThan(700);
+  expect(afterRad.status).not.toBe('Thermal Alert');
+  await expect(page.getByTestId('ws-thermal-summary')).toContainText(/Warm|Nominal/);
+  await page.evaluate(() => {
+    const p = document.getElementById('panel-right');
+    if (p) p.scrollTop = 0;
+  });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: 'test-results/screenshots/08f-fusion-tug-radiator-cooled.png' });
+
   expect(errors, `Fusion Tug E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

@@ -3,7 +3,7 @@
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
 import { formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
-import { computeProbePropulsionBudget } from '../core/orbitalTelemetry.js';
+import { computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../core/orbitalTelemetry.js';
 import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
 
 function el(tag, className = '', text = '') {
@@ -53,6 +53,46 @@ export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1)
   const peakT = rawPeak > partMaxT ? rawPeak : (rawPeak > 40 ? rawPeak : partMaxT);
   const bodies = Number(tel.bodyCount ?? fallbackBodies ?? 1);
   return `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
+}
+
+export function formatWorkshopPowerSummary(caps) {
+  const powerW = Number(caps?.powerW) || 0;
+  const solarPowerW = Number(caps?.solarPowerW) || 0;
+  const nuclearPowerW = Number(caps?.nuclearPowerW) || 0;
+  if (powerW >= 1e6) {
+    const totalStr = `${(powerW / 1e6).toFixed(2)} MW`;
+    if (solarPowerW >= 10_000 && nuclearPowerW > 0) {
+      return `Power: ${totalStr} (Sol ${(solarPowerW / 1e6).toFixed(2)} · Nuc ${(nuclearPowerW / 1e6).toFixed(2)} MW)`;
+    }
+    if (nuclearPowerW > 0) {
+      return `Power: ${totalStr} (Nuc ${(nuclearPowerW / 1e6).toFixed(2)} MW)`;
+    }
+    return `Power: ${totalStr} (Solar ${(solarPowerW / 1e6).toFixed(2)} MW)`;
+  }
+  return `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarPowerW / 1000).toFixed(2)} kW${nuclearPowerW > 0 ? ` · Nuc ${(nuclearPowerW / 1000).toFixed(0)} kW` : ''})`;
+}
+
+export function formatWorkshopThermalSummary(caps, fluxWM2 = 1361) {
+  const flux = Number.isFinite(Number(fluxWM2)) ? Math.max(0, Number(fluxWM2)) : 1361;
+  const radArea = Number(caps?.radiatorAreaM2) || 18;
+  const sunArea = caps?.sunlitAreaM2 ?? radArea;
+  const wastePowerW = (Number(caps?.powerW) || 0) * 0.14 + (Number(caps?.nuclearPowerW) || 0) * 0.25;
+  const therm = computeProbeThermalEquilibriumK({
+    fluxWM2: flux,
+    wastePowerW,
+    surfaceAreaM2: radArea,
+    sunlitAreaM2: sunArea
+  });
+  const tag = therm.status === 'Thermal Alert' ? 'Alert' : therm.status;
+  const color = therm.status === 'Thermal Alert' ? '#ff7b88' : (therm.status === 'Warm' ? '#fbbf24' : '#93c5fd');
+  const radM2 = Math.round(radArea);
+  return {
+    text: `Thermal: ${Math.round(therm.equilibriumTempK)} K (${tag}) · Rad ${radM2} m²`,
+    color,
+    tempK: therm.equilibriumTempK,
+    status: therm.status,
+    radiatorAreaM2: radM2
+  };
 }
 
 export function createWorkshopUiController({
@@ -108,7 +148,8 @@ export function createWorkshopUiController({
   function render() {
     root.replaceChildren();
     const assembly = bridge.getAssembly();
-    const flux = Number(getLocalFluxWM2?.()) || 1361;
+    const rawFlux = getLocalFluxWM2?.();
+    const flux = Number.isFinite(Number(rawFlux)) ? Number(rawFlux) : 1361;
     const caps = bridge.getCapabilities(flux);
     const invSnap = inventory.snapshot();
     const propBudget = computeProbePropulsionBudget({
@@ -144,11 +185,18 @@ export function createWorkshopUiController({
       }
     });
     nameRow.append(nameInput, nameSaveBtn);
+    const powerSummaryEl = el('div', 'item-sub', formatWorkshopPowerSummary(caps));
+    powerSummaryEl.dataset.testid = 'ws-power-summary';
+    const thermSummary = formatWorkshopThermalSummary(caps, flux);
+    const thermSummaryEl = el('div', 'item-sub', thermSummary.text);
+    thermSummaryEl.dataset.testid = 'ws-thermal-summary';
+    thermSummaryEl.style.color = thermSummary.color;
     summary.append(
       nameRow,
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
-      el('div', 'item-sub', `Power: ${(caps.powerW / 1000).toFixed(2)} kW (Solar ${(caps.solarPowerW / 1000).toFixed(2)} kW${caps.nuclearPowerW > 0 ? ` · Nuc ${(caps.nuclearPowerW / 1000).toFixed(0)} kW` : ''})`),
+      powerSummaryEl,
+      thermSummaryEl,
       el('div', 'item-sub', `Cargo ${formatMassKg(invSnap.totalMassKg)}/${formatMassKg(invSnap.maxCapacityKg)} · Δv ${(propBudget.deltaVMS / 1000).toFixed(1)} km/s · Isp ${Math.round(propBudget.ispS)}s`)
     );
     const shareRow = el('div', 'btn-row');

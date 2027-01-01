@@ -13,8 +13,11 @@ import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 import {
   formatLiveDagTelemetry,
+  formatWorkshopPowerSummary,
+  formatWorkshopThermalSummary,
   sortBlueprintsByAffordability
 } from '../../src/workshop/workshopUiController.js';
+import { computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
 
 test('all 4 VNProbe ship class refits compile cleanly on ULG2 with distinct physical capabilities', () => {
   assert.equal(VNPROBE_SHIP_PRESETS.length, 4);
@@ -90,4 +93,51 @@ test('computeAssemblyBottomClearanceM projects rotated parts and clears lander s
   };
   const rotClear = computeAssemblyBottomClearanceM(rotatedTall);
   assert.ok(rotClear >= 1.04, `Expected rotated tall box clearance >= 1.04, got ${rotClear}`);
+});
+
+test('thermal-radiator-fin boosts IR radiator area far above sunlit area and cools Fusion Tug below 700 K', () => {
+  const tugAsm = createPresetShipAssembly('fusion-tug');
+  const tugCaps = deriveProbeCapabilitiesFromAssembly(tugAsm, { localSolarFluxWM2: 0 });
+  const oneFinAsm = appendBlueprintToAssembly(tugAsm, 'thermal-radiator-fin');
+  const twoFinAsm = appendBlueprintToAssembly(oneFinAsm, 'thermal-radiator-fin');
+  assert.ok(compileWorkshopAssembly(twoFinAsm).subCount >= twoFinAsm.parts.length);
+
+  const twoFinCaps = deriveProbeCapabilitiesFromAssembly(twoFinAsm, { localSolarFluxWM2: 0 });
+  const radGain = twoFinCaps.radiatorAreaM2 - tugCaps.radiatorAreaM2;
+  const sunGain = twoFinCaps.sunlitAreaM2 - tugCaps.sunlitAreaM2;
+  assert.ok(radGain > sunGain * 10, `Expected radiator gain (${radGain}) >> sunlit gain (${sunGain})`);
+
+  const hotT = computeProbeThermalEquilibriumK({
+    fluxWM2: 0,
+    wastePowerW: tugCaps.powerW * 0.14 + tugCaps.nuclearPowerW * 0.25,
+    surfaceAreaM2: tugCaps.radiatorAreaM2,
+    sunlitAreaM2: tugCaps.sunlitAreaM2
+  });
+  const coolT = computeProbeThermalEquilibriumK({
+    fluxWM2: 0,
+    wastePowerW: twoFinCaps.powerW * 0.14 + twoFinCaps.nuclearPowerW * 0.25,
+    surfaceAreaM2: twoFinCaps.radiatorAreaM2,
+    sunlitAreaM2: twoFinCaps.sunlitAreaM2
+  });
+  assert.ok(hotT.equilibriumTempK > 1000 && hotT.status === 'Thermal Alert', `Expected Fusion Tug >1000 K Alert, got ${hotT.equilibriumTempK}`);
+  assert.ok(coolT.equilibriumTempK < 700 && coolT.status === 'Warm', `Expected 2x radiator fins to cool Tug <700 K Warm, got ${coolT.equilibriumTempK}`);
+
+  const mwStr = formatWorkshopPowerSummary({ powerW: 11_420_000, solarPowerW: 0, nuclearPowerW: 11_400_000 });
+  const mixStr = formatWorkshopPowerSummary({ powerW: 12_500_000, solarPowerW: 1_100_000, nuclearPowerW: 11_400_000 });
+  const kwStr = formatWorkshopPowerSummary({ powerW: 15_250, solarPowerW: 250, nuclearPowerW: 0 });
+  assert.match(mwStr, /11\.42 MW \(Nuc 11\.40 MW\)/);
+  assert.match(mixStr, /12\.50 MW \(Sol 1\.10 · Nuc 11\.40 MW\)/);
+  assert.match(kwStr, /15\.25 kW \(Solar 0\.25 kW\)/);
+  assert.ok(mwStr.length <= 48 && mixStr.length <= 48 && kwStr.length <= 48);
+
+  const alertSum = formatWorkshopThermalSummary(tugCaps, 0);
+  const warmSum = formatWorkshopThermalSummary(twoFinCaps, 0);
+  const nomSum = formatWorkshopThermalSummary(deriveProbeCapabilitiesFromAssembly(createStarterVnProbeAssembly(), { localSolarFluxWM2: 1361 }), 1361);
+  assert.equal(alertSum.color, '#ff7b88');
+  assert.match(alertSum.text, /\(Alert\)/);
+  assert.equal(warmSum.color, '#fbbf24');
+  assert.match(warmSum.text, /\(Warm\)/);
+  assert.equal(nomSum.color, '#93c5fd');
+  assert.match(nomSum.text, /\(Nominal\)/);
+  assert.ok(alertSum.text.length <= 42 && warmSum.text.length <= 42 && nomSum.text.length <= 42);
 });

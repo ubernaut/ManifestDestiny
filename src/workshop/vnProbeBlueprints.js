@@ -303,6 +303,40 @@ export const VNPROBE_MODULE_BLUEPRINTS = Object.freeze([
     ])
   }),
   Object.freeze({
+    id: 'thermal-radiator-fin',
+    name: 'SiC/C Thermal Radiator',
+    category: 'Thermal',
+    description: 'Accordion carbon-carbon IR louver fin with twin SiC heat-pipe rails that cools nuclear and close-star craft.',
+    part: Object.freeze({
+      shape: 'Box',
+      material: 'C',
+      scale: [0.96, 0.025, 0.54],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'vnprobe-frame',
+      tempK: 340
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0.02, 0.24],
+        shape: 'Box',
+        material: 'SiC',
+        scale: [0.94, 0.032, 0.07],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 355
+      }),
+      Object.freeze({
+        offset: [0, 0.02, -0.24],
+        shape: 'Box',
+        material: 'SiC',
+        scale: [0.94, 0.032, 0.07],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 355
+      })
+    ])
+  }),
+  Object.freeze({
     id: 'child-vnprobe-replica',
     name: 'Child VNProbe Seed',
     category: 'Replication',
@@ -451,6 +485,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   let miningPowerW = 0;
   let cargoVolM3 = 0;
   let sensorVolM3 = 0;
+  let sunlitAreaM2 = 0;
   let radiatorAreaM2 = 0;
   let totalParts = normalized.parts.length;
 
@@ -464,7 +499,16 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     const sx = Math.max(0.01, Number(p.scale?.[0]) || 0.1);
     const sz = Math.max(0.01, Number(p.scale?.[2]) || 0.1);
     const faceAreaM2 = Math.max(sx * sy, sx * sz, sy * sz) * 4;
-    radiatorAreaM2 += faceAreaM2 * 2;
+    const geomTwoSided = faceAreaM2 * 2;
+    sunlitAreaM2 += geomTwoSided;
+    const aspectThin = Math.min(sx, sy, sz) / Math.max(sx, sy, sz);
+    let radMult = 1.0;
+    if (aspectThin <= 0.12) {
+      if (p.material === 'C') radMult = 38.0;
+      else if (p.material === 'SiC') radMult = 20.0;
+      else if (p.material === 'Fe') radMult = 6.0;
+    }
+    radiatorAreaM2 += geomTwoSided * radMult;
 
     // Lorentz / electrothermal propulsion from real coil currents and refractory nozzles
     const iCoil = Math.abs(Number(p.coilCurrentA) || 0);
@@ -510,6 +554,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   const miningRateKgS = Math.max(120, 180 + (miningPowerW * 0.025) + (powerW * 0.002));
   const cargoCapacityKg = Math.max(40_000, Math.round(25_000 + cargoVolM3 * 2_800));
   const sensorRangeM = Math.max(2e11, 4e11 + sensorVolM3 * 2.5e11);
+  sunlitAreaM2 = Math.max(12, sunlitAreaM2);
   radiatorAreaM2 = Math.max(12, radiatorAreaM2);
 
   return Object.freeze({
@@ -526,6 +571,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     miningRateKgS,
     cargoCapacityKg,
     sensorRangeM,
+    sunlitAreaM2,
     radiatorAreaM2,
     bom
   });
