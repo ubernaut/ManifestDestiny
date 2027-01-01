@@ -1365,6 +1365,38 @@ async function boot() {
     } else if (e.code === 'Escape') {
       hud.setHelpVisible(false);
       hud.setMeshPopoverVisible?.(false);
+    } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
+        e.preventDefault();
+        const res = workshopBridge.tryUndo();
+        if (res.ok) {
+          if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
+          else workshopUi.render();
+          hud.showToast('Undid Workshop edit', 'success', 1800);
+        } else if (res.deficits?.length) {
+          hud.showToast('Cannot undo: insufficient elements', 'error', 3000);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) {
+        e.preventDefault();
+        const res = workshopBridge.tryRedo();
+        if (res.ok) {
+          if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
+          else workshopUi.render();
+          hud.showToast('Redid Workshop edit', 'success', 1800);
+        } else if (res.deficits?.length) {
+          hud.showToast('Cannot redo: insufficient elements', 'error', 3000);
+        }
+      } else if ((e.code === 'Delete' || e.code === 'Backspace') && workshopUi.getSelectedPartIndex() >= 0) {
+        e.preventDefault();
+        const idx = workshopUi.getSelectedPartIndex();
+        const res = workshopBridge.tryDeletePart(idx);
+        if (res.ok) {
+          workshopUi.selectPart(-1);
+          hud.showToast(`Recycled part (+${formatMassKg(res.refundedKg || 0)})`, 'success', 2200);
+        } else {
+          hud.showToast(res.reason || 'Cannot remove part', 'error', 2400);
+        }
+      }
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));

@@ -16,6 +16,7 @@ import {
   formatFleetReadout,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
+  formatIsotopeLine,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
   formatProbePowerLine,
@@ -46,6 +47,7 @@ export {
   formatFleetReadout,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
+  formatIsotopeLine,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
   formatProbePowerLine,
@@ -76,15 +78,14 @@ function el(tag, className = '', text = '') {
 }
 
 function appendIsotopeLine(parentEl, inventorySnap) {
-  const isoEntries = Object.entries(inventorySnap?.isotopesKg || {})
-    .filter(([, kg]) => Number(kg) > 1e-6)
-    .sort((a, b) => b[1] - a[1]);
-  if (isoEntries.length === 0) return;
-  const fullText = isoEntries.map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ');
-  const line = el('div', 'item-sub', `Isotopes: ${isoEntries.slice(0, 3).map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ')}`);
+  const iso = formatIsotopeLine(inventorySnap);
+  if (!iso) return;
+  const line = el('div', 'item-sub', iso.text);
   line.style.fontSize = '9.5px';
   line.style.whiteSpace = 'nowrap';
-  line.title = `Isotopes: ${fullText}`;
+  line.style.overflow = 'hidden';
+  line.style.textOverflow = 'ellipsis';
+  line.title = iso.title;
   line.dataset.testid = 'cargo-isotopes';
   parentEl.append(line);
 }
@@ -1447,7 +1448,7 @@ export function createHudController({
     } else if (phase === GAME_PHASES.PLANET_SURFACE) {
       hint.textContent = 'WASD: Traverse · Space/C: Hover/Descend · L: Touchdown · H: Core Drill · B: Field Workshop';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      hint.textContent = 'Drag: Orbit 4 m VNProbe · Wheel: Zoom · Resource-Gated ULG2 Workshop PBR Overlay';
+      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Ctrl+Z/Y: Undo/Redo · Del: Recycle';
     }
 
     const nowHudMs = performance.now();

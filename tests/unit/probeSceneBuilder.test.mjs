@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPlanetaryUmbraConeSegmentsM } from '../../src/core/orbitalTrajectories.js';
 import { buildProbeFlightSceneOverlays } from '../../src/render/probeSceneBuilder.js';
-import { formatSurfaceActivityLine, formatSurfacePressureLine, formatSurfaceStatusLine } from '../../src/ui/hudController.js';
+import { formatIsotopeLine, formatSurfaceActivityLine, formatSurfacePressureLine, formatSurfaceStatusLine } from '../../src/ui/hudController.js';
 import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
 
 test('buildPlanetaryUmbraConeSegmentsM computes exact converging apex and tapering rings', () => {
@@ -161,4 +161,17 @@ test('formatSurfaceStatusLine and formatSurfacePressureLine stay single-line (<=
   assert.equal(idleAct.text, 'Outcrops: 3 nearby · Beacons: 1');
 
   assert.equal(formatSurfacePressureLine({ pressurePa: 0 }, null), 'P = 0.000 atm · Vacuum');
+});
+
+test('formatIsotopeLine returns null when empty and formats top 3 compactly with full title', () => {
+  assert.equal(formatIsotopeLine(null), null);
+  assert.equal(formatIsotopeLine({ isotopesKg: { 'H-2': 0 } }), null);
+
+  const iso = formatIsotopeLine({
+    isotopesKg: { 'U-235': 12.7, 'H-2': 0.458, 'He-3': 0.170, 'Li-6': 0.025 }
+  });
+  assert.ok(iso);
+  assert.equal(iso.text, 'Iso: U-235 12.7 kg · H-2 458 g · He-3 170 g');
+  assert.ok(iso.text.length <= 45, `Expected <= 45 chars, got ${iso.text.length}: ${iso.text}`);
+  assert.match(iso.title, /^Isotopes: U-235 12\.7 kg .* Li-6 25 g$/);
 });

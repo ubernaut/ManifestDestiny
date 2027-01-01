@@ -387,6 +387,19 @@ export function formatProbeTargetTooltip(hohmannTransfer) {
   return `Hohmann (${hohmannTransfer.frame || 'heliocentric'}) · Δv ${dv1}+${dv2} km/s · TOF ${tofStr} · T_syn ${synStr} · Phase ${nowStr} (Opt ${optStr}${hohmannTransfer.launchWindowOpen ? ' · WINDOW OPEN' : ''})`;
 }
 
+export function formatIsotopeLine(inventorySnap) {
+  const isoEntries = Object.entries(inventorySnap?.isotopesKg || {})
+    .filter(([, kg]) => Number(kg) > 1e-6)
+    .sort((a, b) => b[1] - a[1]);
+  if (isoEntries.length === 0) return null;
+  const full = isoEntries.map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ');
+  const compact = isoEntries.slice(0, 3).map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ');
+  return {
+    text: `Iso: ${compact}`,
+    title: `Isotopes: ${full}`
+  };
+}
+
 export function formatCompactAu(au) {
   const v = Math.max(0, Number(au) || 0);
   if (v < 0.1) return v.toFixed(3);

@@ -829,6 +829,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **154/154 passing** (`1.96s`); `npm run build:pages` OK (`docs/` verified, `1.36s`, `7654.7 KiB`, `index-DU2QQvg0.js` `382.92 kB` / `125.63 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.3m`, `0` errors); visually audited **`09-workshop-built.png`** (razor-sharp inline `↶ Undo | ↷ Redo` beside `INSTALLED PARTS (10)`!), **`15-planet-surface-landed.png`**, and **`08b`/`08c`** (spotted final `g` clipped ~10 px on `Isotopes: U-235 12.7 kg · H-2 458 g · He-3 170` because of `nowrap` — shorten prefix to `'Iso: '` in Milestone 74!).
 - **Next (Milestone 74 candidates):** Shorten `Isotopes:` -> `Iso:` (and add `overflow: hidden; textOverflow: ellipsis` with tooltip) fixing right-edge `g` clip in `08b`/`08c`, verify **mobile `390×844` `.mesh-popover`** layout + screenshot, or extract **pure state-snapshot / debug bridge helpers** from `src/main.js` (`~2,624` lines).
 
+## Milestone 74 — Zero-Clip Isotopes Formatter, Workshop CAD Hotkeys & Surface Radar Wind Vane (Deploy #71)
+- **Changes:**
+  - `src/ui/hudFormatters.js`, `src/ui/hudController.js`: Exported pure `formatIsotopeLine(inventorySnap)` (`'Iso: '` prefix, top 3 sorted descending, full `Isotopes: ...` tooltip) and added `overflow: hidden; textOverflow: ellipsis` in `appendIsotopeLine`, fixing the right-edge `'g'` clip in `08b` & `08c`.
+  - `src/main.js`, `src/ui/hudController.js`: Added `WORKSHOP_BUILD` keyboard shortcuts (`Ctrl/Cmd+Z` Undo, `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z` Redo, `Delete`/`Backspace` Recycle selected part) with selection clamping and toast feedback; updated the `WORKSHOP_BUILD` bottom hint.
+  - `src/ui/reticleOverlay.js`: Added an amber directional wind vane on the circular `120m` Surface Radar rim aligned to `Math.cos(yaw)/Math.sin(yaw)` + `120m · XXm/s` footer label on atmospheric worlds (vacuum worlds stay plain `120m`).
+  - `tests/unit/probeSceneBuilder.test.mjs`: Added `formatIsotopeLine` null/empty, top-3 compact length (`<= 45` chars), and full tooltip assertions.
+- **Verification:** `npm test` **155/155 passing** (`1.37s`); `npm run build:pages` OK (`docs/` verified, `1.20s`, `7656.2 KiB`, `index-L5E3WSKw.js` `384.44 kB` / `126.08 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`08b-gas-giant-ram-scoop.png`** (`Iso: U-235 12.7 kg · H-2 668 g · He-3 249 g` spotless!), **`08c-star-corona-scoop.png`** (`Iso: U-235 12.7 kg · H-2 1.6 kg · He-3 647 g` spotless!), **`15e-carbon-asteroid-surface.png`** (plain `120m`), and **`15d-atmospheric-surface-landing.png`** (amber wind vane clean at 3 o'clock; flagged `radarCy` `heightCss - 112 -> heightCss - 132` so `120m · 13m/s` clears active bottom toasts in Milestone 75!).
+- **Next (Milestone 75 candidates):** Lift desktop `radarCy` from `heightCss - 112` to `heightCss - 132` in `reticleOverlay.js` (clears bottom toasts!), verify **mobile `390×844` `.mesh-popover`** layout + screenshot, and extract **pure debug/mission/snapshot helpers** from `src/main.js` (`~2,656` lines).
+
 
 
 
