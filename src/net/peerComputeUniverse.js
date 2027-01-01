@@ -205,6 +205,8 @@ export function createPeerComputeUniverse({
     depletions: {},
     blueprints: {}
   };
+  const comms = [];
+  const seenCommsIds = new Set();
 
   let kernel = null;
   let stateManager = null;
@@ -252,6 +254,18 @@ export function createPeerComputeUniverse({
     notify();
   }
 
+  function applyIncomingComms(entry) {
+    if (!entry || !entry.id || seenCommsIds.has(entry.id)) return false;
+    seenCommsIds.add(entry.id);
+    comms.push(entry);
+    if (comms.length > 24) {
+      const removed = comms.shift();
+      if (removed?.id) seenCommsIds.delete(removed.id);
+    }
+    notify();
+    return true;
+  }
+
   function handleBusMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.fromPeerId === peerId) return;
@@ -259,6 +273,8 @@ export function createPeerComputeUniverse({
       applyIncomingPresence(msg.entry);
     } else if (msg.type === 'crdt-write') {
       applyIncomingCrdt(msg.ns, msg.key, msg.val);
+    } else if (msg.type === 'comms-event') {
+      applyIncomingComms(msg.entry);
     } else if (msg.type === 'sync-request') {
       // Reply with current presence & CRDT state so late-joining tabs/peers catch up immediately
       fanoutMessage({ type: 'presence-beacon', entry: localPresence });
@@ -372,6 +388,36 @@ export function createPeerComputeUniverse({
     return writeCrdt('blueprints', String(blueprintId), record);
   }
 
+  function publishComms({
+    text = '',
+    kind = 'chat',
+    galaxyId = localPresence.galaxyId,
+    systemId = localPresence.systemId,
+    posM = localPresence.probePosM
+  } = {}) {
+    const cleanText = String(text || '').trim().slice(0, 140);
+    if (!cleanText && kind === 'chat') return null;
+    const entry = {
+      id: `${peerId}-${nowFn()}-${Math.random().toString(36).slice(2, 6)}`,
+      peerId,
+      callsign: displayCallsign,
+      kind: kind === 'ping' ? 'ping' : 'chat',
+      text: cleanText || 'Radar ping flare!',
+      galaxyId: galaxyId || null,
+      systemId: systemId || null,
+      posM: Array.isArray(posM) ? [Number(posM[0]) || 0, Number(posM[1]) || 0, Number(posM[2]) || 0] : [0, 0, 0],
+      ts: nowFn()
+    };
+    applyIncomingComms(entry);
+    if (networkManager?.publishTopic) {
+      try {
+        networkManager.publishTopic(UNIVERSE_EVENTS_TOPIC, { type: 'comms-event', entry });
+      } catch { /* non-fatal */ }
+    }
+    fanoutMessage({ type: 'comms-event', entry });
+    return entry;
+  }
+
   function getDepletionsMap() {
     const out = {};
     for (const [bodyId, rec] of Object.entries(state.depletions)) {
@@ -408,7 +454,8 @@ export function createPeerComputeUniverse({
       claims: Object.freeze({ ...state.claims }),
       structures: Object.freeze({ ...state.structures }),
       depletions: Object.freeze(getDepletionsMap()),
-      blueprints: Object.freeze({ ...state.blueprints })
+      blueprints: Object.freeze({ ...state.blueprints }),
+      comms: Object.freeze([...comms])
     });
   }
 
@@ -477,6 +524,9 @@ export function createPeerComputeUniverse({
           networkManager.subscribeTopic?.(UNIVERSE_PRESENCE_TOPIC, (_topic, msg) => {
             if (msg?.type === 'presence-beacon') applyIncomingPresence(msg.entry);
           });
+          networkManager.subscribeTopic?.(UNIVERSE_EVENTS_TOPIC, (_topic, msg) => {
+            if (msg?.type === 'comms-event') applyIncomingComms(msg.entry);
+          });
           networkManager.registerStateProvider?.(() => localPresence, { id: 'vnprobe' });
           networkManager.addSnapshotHandler?.((remotePeerId, msg) => {
             if (remotePeerId && msg?.data?.vnprobe) {
@@ -539,6 +589,7 @@ export function createPeerComputeUniverse({
     publishStructure,
     publishDepletion,
     publishBlueprint,
+    publishComms,
     getDepletionsMap,
     getLivePresenceMap,
     chooseMostPopulatedSpiralGalaxy,

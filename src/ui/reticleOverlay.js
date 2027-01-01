@@ -104,6 +104,7 @@ export function createReticleOverlay(canvasEl) {
     probeMarker = null,
     childMarkers = [],
     peerMarkers = [],
+    pingFlares = [],
     miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
@@ -336,6 +337,32 @@ export function createReticleOverlay(canvasEl) {
         ctx.lineWidth = 1.4;
         ctx.strokeRect(pt.x - 5, pt.y - 5, 10, 10);
         drawTag(pm.label || 'Peer', pt.x + 10, pt.y, '#86efac', 'rgba(74,222,128,0.45)');
+      }
+      ctx.restore();
+    }
+
+    // 3b. Expanding PeerCompute radar ping flares
+    if (pingFlares.length > 0) {
+      ctx.save();
+      for (const pf of pingFlares) {
+        const pt = toScreen(vp, pf.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const frac = Math.max(0, Math.min(1, (pf.ageS || 0) / 3.5));
+        const alpha = 1.0 - frac;
+        const r = 10 + (pf.ageS || 0) * 32;
+        ctx.strokeStyle = `rgba(74, 222, 128, ${alpha * 0.9})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(78, 200, 255, ${alpha * 0.65})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        if (pf.callsign && alpha > 0.25) {
+          drawTag(`PING · ${pf.callsign}`, pt.x + 14, pt.y - 16, '#86efac', 'rgba(74,222,128,0.55)');
+        }
       }
       ctx.restore();
     }

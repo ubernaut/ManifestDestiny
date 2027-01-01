@@ -470,7 +470,52 @@ export function createHudController({
     }
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera }) {
+  function makeCommsCard(commsList = []) {
+    const card = el('div', 'ws-card');
+    card.append(el('h3', '', 'Mesh Comms & Ping'));
+    const log = el('div', 'list-scroll');
+    log.dataset.testid = 'comms-log';
+    log.style.maxHeight = '66px';
+    const tail = (commsList || []).slice(-4);
+    if (tail.length === 0) {
+      log.append(el('div', 'item-sub', 'No messages yet on this mesh.'));
+    } else {
+      for (const m of tail) {
+        log.append(el('div', 'item-sub', `[${m.callsign || 'peer'}] ${m.kind === 'ping' ? 'PING: ' : ''}${m.text}`));
+      }
+    }
+    const row = el('div', 'field-row');
+    row.style.gridTemplateColumns = '1fr auto auto';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Hail mesh...';
+    input.maxLength = 120;
+    input.dataset.testid = 'comms-input';
+    const sendBtn = el('button', 'btn', 'Send');
+    sendBtn.dataset.testid = 'comms-send';
+    sendBtn.style.padding = '3px 7px';
+    sendBtn.style.fontSize = '10px';
+    const doSend = () => {
+      const txt = input.value.trim();
+      if (!txt) return;
+      callbacks.onSendComms?.(txt);
+      input.value = '';
+    };
+    sendBtn.addEventListener('click', doSend);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') doSend();
+    });
+    const pingBtn = el('button', 'btn primary', 'Ping');
+    pingBtn.dataset.testid = 'send-ping';
+    pingBtn.style.padding = '3px 7px';
+    pingBtn.style.fontSize = '10px';
+    pingBtn.addEventListener('click', () => callbacks.onSendPing?.());
+    row.append(input, sendBtn, pingBtn);
+    card.append(log, row);
+    return card;
+  }
+
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -535,7 +580,7 @@ export function createHudController({
     const backBtn = el('button', 'btn', '← Back to Galaxy');
     backBtn.dataset.testid = 'probe-back-galaxy';
     backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
-    leftPanel.append(backBtn);
+    leftPanel.append(backBtn, makeCommsCard(comms));
 
     rightPanel.replaceChildren();
     rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
@@ -631,7 +676,7 @@ export function createHudController({
       hint.textContent = 'Drag: Orbit 4 m VNProbe · Wheel: Zoom · Resource-Gated ULG2 Workshop PBR Overlay';
     }
 
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     if (forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey)) {
       lastRenderedPhase = phase;
       lastSelectionKey = selKey;
@@ -667,7 +712,8 @@ export function createHudController({
           peerCount: (netSnap.countsBySystem?.[ctx.systemSummary?.systemId] || 1),
           remotePeers,
           fleetSummary: ctx.fleetSummary,
-          followProbeCamera: ctx.followProbeCamera
+          followProbeCamera: ctx.followProbeCamera,
+          comms: netSnap.comms || []
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
         rightPanel.replaceChildren(workshopMountEl);

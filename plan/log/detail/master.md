@@ -120,11 +120,23 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run test:e2e`: **3/3 passing** (`cycleStability.e2e.mjs` 9.0 s, `fullGameFlow.e2e.mjs` 39.9 s picking live GPU mote `#4893` `Hydrae-188 M5V` + Cosmic Web halos + Help modal + `16×` speed, `multiplayerTwoTabs.e2e.mjs` 6.1 s; 0 console/page errors).
 - `node scripts/verify-live-pages.mjs`: **ALL LIVE ASSETS OK** (`https://ubernaut.github.io/ManifestDestiny/`).
 
-### Next (Milestone 9 candidates)
+### Milestone 9 (Live GH Pages Deploy #8)
 
-- Live production headless Chromium smoke check against `https://ubernaut.github.io/ManifestDestiny/` (confirming zero runtime/WebGPU errors directly on GitHub Pages!).
-- Add **direct Cosmic Web halo click** test inside E2E when pulled out to `13-cosmic-web-halos.png`.
-- Add **planetary ring shadow / crescent eclipse shading** & richer **gas-giant storm band vortices** in `SPHERE_WGSL`.
-- Add **custom orbital beacon / structure naming** + **PeerCompute chat/ping flare** inside a star system so explorers can message/signal each other directly!
+- **Photorealistic Planetary, Stellar & Ring Shaders:** Added ACES filmic tone mapping (`acesFilmic`) in `SPHERE_WGSL`, domain-warped turbulent Jovian zonal jets + anticyclonic storm ovals, finer multi-octave stellar granulation, and planet-cast ring shadows in `RING_WGSL` (expanded `ringInstBuf` to 12 floats/instance with `lightDir` and `planetRadiusRatio`).
+- **Live PeerCompute System Comms & Radar Ping Flares:** Added rolling 24-message `comms` log & `publishComms({ text, kind })` over `UNIVERSE_EVENTS_TOPIC` / `BroadcastChannel` / `testBus`, compact **Mesh Comms & Ping** card inside `PROBE_PLAY`, expanding cyan-emerald radar ripple rings (`pingFlares`) in `src/ui/reticleOverlay.js`, and automatic `onBeaconBuilt` structure publishing when fabricating `orbital-beacon-relay`.
+- **Expanded E2E Coverage:** Added direct Cosmic Web halo click verification (`getProjectedHaloScreenPos`) in `fullGameFlow.e2e.mjs` and live two-tab PeerCompute chat verification (`"Hello from Peer A"`) in `multiplayerTwoTabs.e2e.mjs`.
+
+### Verification (Milestone 9)
+
+- `npm test`: **33/33 passing** (including `tests/unit/commsAndRings.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7170.0 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 8.5 s, `fullGameFlow` 38.4 s picking live GPU mote `#7267` `Draco-553 K8V` + direct Cosmic Web halo click, `multiplayerTwoTabs` 5.8 s with live comms; 0 console/page errors; `05`, `06`, `08` screenshots audited visually).
+
+### Next (Milestone 10 candidates)
+
+- Live headless Chromium smoke test against `https://ubernaut.github.io/ManifestDestiny/` verifying zero runtime/WebGPU errors directly on GitHub Pages.
+- Add **procedural planetary cloud layer / specular glint** on ocean/terrestrial worlds (`SPHERE_WGSL`) and subtle **volumetric lens corona flare** on stars at AU scale.
+- Add **active quest / onboarding checklist** pill for first-time players (Big Bang → Pick Mote → Coalesce → Inspect World → Deploy Probe → Harvest → Build Upgrade → Replicate!).
+- Add **README.md** documenting live URL, controls, 40-OOM ULG2 architecture, PeerCompute multiplayer, and build/test commands.
 
 

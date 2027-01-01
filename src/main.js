@@ -185,6 +185,8 @@ async function boot() {
   let trackFrameCounter = 0;
   let lastProjectedBodies = [];
   let lastProjectedHalos = [];
+  let activePingFlares = [];
+  let lastSeenCommsCount = 0;
   let systemTimeScale = 1.0;
   let touchThrustVec = [0, 0, 0];
   let touchBoost = false;
@@ -222,6 +224,18 @@ async function boot() {
         posM: [...probeState.posM],
         massKg: bom.totalMassKg
       });
+    },
+    onBeaconBuilt: ({ bom }) => {
+      const sys = systemSim?.getSystemSummary();
+      const id = `beacon-${Date.now().toString(36)}`;
+      net.publishStructure(id, {
+        systemId: sys?.systemId || 'unknown',
+        galaxyId: activeGalaxy?.id || 'gal-spiral-0',
+        name: `${workshopBridge.getAssembly().name || 'VNProbe'} Beacon`,
+        posM: [...probeState.posM],
+        massKg: bom?.totalMassKg || 0
+      });
+      hudRef?.showToast('Orbital Beacon published to PeerCompute mesh!', 'success');
     }
   });
 
@@ -739,6 +753,16 @@ async function boot() {
         } else if (peer.galaxyId) {
           enterGalaxySelect(peer.galaxyId);
         }
+      },
+      onSendComms: (text) => {
+        const sysId = systemSim?.getSystemSummary()?.systemId || null;
+        net.publishComms({ text, kind: 'chat', galaxyId: activeGalaxy?.id || null, systemId: sysId, posM: [...probeState.posM] });
+      },
+      onSendPing: () => {
+        const sysId = systemSim?.getSystemSummary()?.systemId || null;
+        net.publishComms({ text: `Signal from ${workshopBridge.getAssembly().name || 'VNProbe'}`, kind: 'ping', galaxyId: activeGalaxy?.id || null, systemId: sysId, posM: [...probeState.posM] });
+        activePingFlares.push({ posM: [...probeState.posM], callsign: net.callsign, bornMs: performance.now() });
+        audio.playMoteSelectPing();
       }
     }
   });
@@ -1003,6 +1027,15 @@ async function boot() {
 
   net.subscribe((snap) => {
     workshopUi.setSharedBlueprints(Object.values(snap.blueprints || {}));
+    const list = snap.comms || [];
+    if (list.length > lastSeenCommsCount) {
+      const latest = list[list.length - 1];
+      if (latest && latest.peerId !== net.peerId && latest.kind === 'ping' && Array.isArray(latest.posM)) {
+        activePingFlares.push({ posM: [...latest.posM], callsign: latest.callsign, bornMs: performance.now() });
+        audio.playMoteSelectPing();
+      }
+      lastSeenCommsCount = list.length;
+    }
   });
   net.start().catch(() => {});
 
@@ -1065,6 +1098,19 @@ async function boot() {
         x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
         y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight,
         projectedRadiusPx: pb.projectedRadiusPx
+      };
+    },
+    getProjectedHaloScreenPos: (galaxyId = null) => {
+      if (!lastRenderFrame || lastProjectedHalos.length === 0) return null;
+      const h = galaxyId ? lastProjectedHalos.find((x) => x.id === galaxyId) : lastProjectedHalos.find((x) => !x.isActive) || lastProjectedHalos[0];
+      if (!h) return null;
+      const ndc = projectWorldToNdc(lastRenderFrame.vp, h.posChart);
+      if (!ndc) return null;
+      return {
+        id: h.id,
+        name: h.name,
+        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
+        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight
       };
     },
     skipBigBang: async () => { await cosmologySim.skipTo16Gyr(); enterGalaxySelect(); },
@@ -1496,11 +1542,14 @@ async function boot() {
         }
         if (b.ringed && projectedRadiusPx >= 0.3) {
           const outerM = Math.max(b.radiusM * 2.2, (Number(b.ringOuterKm) || 0) * 1000 || b.radiusM * 2.45);
+          const outerChart = (outerM / cam.chartScaleM) * proj.shellScale;
           rings.push({
             pos: proj.posChart,
-            outerRadius: (outerM / cam.chartScaleM) * proj.shellScale,
+            outerRadius: outerChart,
             innerRatio: 0.56,
-            color: b.ringColor || [0.80, 0.72, 0.58]
+            color: b.ringColor || [0.80, 0.72, 0.58],
+            lightDir: proj.lightDir,
+            planetRadiusRatio: proj.radiusChart / Math.max(1e-6, outerChart)
           });
         }
       }
@@ -1748,6 +1797,17 @@ async function boot() {
       workshopOverlay
     });
 
+    const nowMs = performance.now();
+    activePingFlares = activePingFlares.filter((pf) => nowMs - pf.bornMs < 3500);
+    const pingFlares = activePingFlares.map((pf) => {
+      const proj = projectTrueScaleBodyToChart(pf.posM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM);
+      return {
+        posChart: proj.posChart,
+        ageS: (nowMs - pf.bornMs) * 0.001,
+        callsign: pf.callsign
+      };
+    });
+
     // Crisp 2D tactical reticle & optical pinpoint glint overlay
     reticles.render({
       vp: lastRenderFrame.vp,
@@ -1767,6 +1827,7 @@ async function boot() {
       probeMarker,
       childMarkers,
       peerMarkers,
+      pingFlares,
       miningBeamOverlay,
       nebulaAlpha: currentWeights.nebula
     });

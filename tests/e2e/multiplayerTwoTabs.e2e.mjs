@@ -49,6 +49,7 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   await pageB.goto(url, { waitUntil: 'domcontentloaded' });
   await pageB.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
   await pageB.waitForFunction(() => window.__manifestDestiny.getState().net.countsByGalaxy['gal-spiral-1'] >= 1, { timeout: 20_000 });
+  await pageA.evaluate(() => window.__manifestDestiny.net.publishComms({ text: 'Hello from Peer A', kind: 'chat' }));
   await pageB.evaluate(() => window.__manifestDestiny.skipBigBang());
   await pageB.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
   await pageB.waitForTimeout(1000);
@@ -58,6 +59,7 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   expect(stateB.net.activePeerCount).toBeGreaterThanOrEqual(2);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Orbital Relay')).toBe(true);
   expect(Object.values(stateB.net.depletions).some((kg) => kg > 0)).toBe(true);
+  expect((stateB.net.comms || []).some((m) => m.text === 'Hello from Peer A')).toBe(true);
   await pageB.screenshot({ path: `${shotDir}/10-multiplayer-two-tabs.png` });
 
   await pageA.close();

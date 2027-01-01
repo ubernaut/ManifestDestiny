@@ -36,7 +36,8 @@ export function createWorkshopCoreBridge({
   inventory,
   initialAssembly = createStarterVnProbeAssembly(),
   onAssemblyChanged = null,
-  onReplicaBuilt = null
+  onReplicaBuilt = null,
+  onBeaconBuilt = null
 } = {}) {
   let assembly = normalizeWorkshopAssembly(initialAssembly);
   let compiled = compileWorkshopAssembly(assembly);
@@ -128,7 +129,11 @@ export function createWorkshopCoreBridge({
       return { ok: true, isReplica: true, bom, deficits: [] };
     }
     const candidate = appendBlueprintToAssembly(assembly, blueprintId);
-    return commitCandidate(candidate);
+    const res = commitCandidate(candidate);
+    if (res.ok && blueprintId === 'orbital-beacon-relay' && typeof onBeaconBuilt === 'function') {
+      onBeaconBuilt({ blueprintId, bom: computeBlueprintBom(blueprintId) });
+    }
+    return res;
   }
 
   function tryAddPrimitive({

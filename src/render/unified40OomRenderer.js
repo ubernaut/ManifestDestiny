@@ -366,6 +366,10 @@ fn fbm(p : vec3<f32>) -> f32 {
   return sum;
 }
 
+fn acesFilmic(x : vec3<f32>) -> vec3<f32> {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let inst = insts[in.idx];
@@ -381,10 +385,11 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let t = uFrame.cosmo.y;
 
   if (kind == 0u || emissive > 0.85) {
-    let gran = fbm(n * 5.2 + vec3<f32>(t * 0.25, seed, 0.0));
-    let limb = pow(max(0.0, dot(n, vDir)), 0.45);
-    let col = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(gran * 0.9 + limb * 0.55, 0.0, 1.0));
-    return vec4<f32>(col * (1.2 + emissive * 0.45), 1.0);
+    let gran1 = fbm(n * 6.5 + vec3<f32>(t * 0.22, seed, 0.0));
+    let gran2 = fbm(n * 14.0 - vec3<f32>(t * 0.15, 0.0, seed));
+    let limb = pow(max(0.0, dot(n, vDir)), 0.35);
+    let col = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(gran1 * 0.65 + gran2 * 0.35 + limb * 0.55, 0.0, 1.0));
+    return vec4<f32>(acesFilmic(col * (1.28 + emissive * 0.55)), 1.0);
   }
 
   var albedo = inst.c0Kind.rgb;
@@ -419,10 +424,23 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     }
     crackGlow = max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65);
   } else if (kind == 2u) {
-    let swirl = fbm(n * 3.8 + vec3<f32>(seed, t * 0.03, 0.0));
-    let band = sin((n.y * 14.0 + swirl * 3.2)) * 0.5 + 0.5;
-    albedo = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, band);
-    specAmt = 0.04;
+    let warp = fbm(n * 3.1 + vec3<f32>(seed * 0.7, t * 0.02, 0.0));
+    let swirl = fbm(n * 5.6 + vec3<f32>(warp * 2.1, seed, -t * 0.03));
+    let jet = sin(n.y * 18.0 + swirl * 3.8 + warp * 1.6) * 0.5 + 0.5;
+    let fineBand = sin(n.y * 38.0 + swirl * 2.1) * 0.5 + 0.5;
+    let bandMix = clamp(jet * 0.74 + fineBand * 0.26, 0.0, 1.0);
+    albedo = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, bandMix);
+    // Deterministic anticyclonic storm oval vortex
+    let lon = atan2(n.z, n.x);
+    let dLon = sin((lon - seed * 1.37) * 0.5) * 2.0;
+    let dLat = (n.y + 0.32) * 2.8;
+    let vDist = length(vec2<f32>(dLon * 0.55, dLat));
+    if (vDist < 0.55) {
+      let eyeMix = smoothstep(0.55, 0.08, vDist);
+      let stormCol = mix(inst.c0Kind.rgb, vec3<f32>(0.90, 0.44, 0.24), 0.58);
+      albedo = mix(albedo, stormCol, eyeMix * 0.78);
+    }
+    specAmt = 0.05;
   } else {
     let elev = fbm(n * 3.6 + vec3<f32>(seed * 3.1, seed * 1.7, 0.0));
     let lat = abs(n.y);
@@ -450,8 +468,8 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let rayleigh = pow(1.0 - ndv, 3.6) * (0.28 + 0.72 * ndv) * 2.1;
   let rimCol = mix(inst.c0Kind.rgb, vec3<f32>(0.42, 0.74, 1.0), 0.65) * rayleigh * atm * dayMask * 0.92;
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
-  let lit = albedo * (0.09 + 1.12 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
-  return vec4<f32>(lit, 1.0);
+  let lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
+  return vec4<f32>(acesFilmic(lit * 1.12), 1.0);
 }
 `;
 
@@ -553,6 +571,7 @@ struct FrameU {
 struct RingInst {
   posOuter : vec4<f32>,
   colInner : vec4<f32>,
+  lightPlanetR : vec4<f32>, // xyz = unit lightDir toward star, w = planetRadius / ringOuterRadius
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 @group(0) @binding(1) var<storage, read> rings : array<RingInst>;
@@ -588,7 +607,20 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let u = (r - inner) / max(0.01, 1.0 - inner);
   let band = 0.55 + 0.45 * sin(u * 46.0) * cos(u * 19.0);
   let edgeFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.88, u);
-  return vec4<f32>(rInst.colInner.rgb * band, edgeFade * 0.52);
+  // Planet-cast shadow across the rings
+  var shadow = 1.0;
+  let lRaw = rInst.lightPlanetR.xyz;
+  let rP = rInst.lightPlanetR.w;
+  if (length(lRaw) > 0.1 && rP > 0.05) {
+    let lDir = normalize(lRaw);
+    let p = vec3<f32>(in.local.x, 0.0, in.local.y);
+    let proj = dot(p, lDir);
+    if (proj < 0.0) {
+      let perp = length(p - lDir * proj);
+      shadow = mix(0.14, 1.0, smoothstep(rP * 0.94, rP * 1.06, perp));
+    }
+  }
+  return vec4<f32>(rInst.colInner.rgb * band * shadow, edgeFade * 0.58);
 }
 `;
 
@@ -728,7 +760,7 @@ export function createUnified40OomRenderer(device, canvas) {
 
   const ringInstBuf = device.createBuffer({
     label: 'md-ring-instances',
-    size: MAX_RING_INSTANCES * 8 * 4,
+    size: MAX_RING_INSTANCES * 12 * 4,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
   });
 
@@ -1105,12 +1137,14 @@ export function createUnified40OomRenderer(device, canvas) {
 
     const rCount = Math.min(MAX_RING_INSTANCES, rings.length);
     if (rCount > 0) {
-      const rData = new Float32Array(rCount * 8);
+      const rData = new Float32Array(rCount * 12);
       for (let i = 0; i < rCount; i += 1) {
         const r = rings[i];
-        const o = i * 8;
+        const o = i * 12;
+        const ld = Array.isArray(r.lightDir) ? r.lightDir : [0, 0, 0];
         rData[o + 0] = r.pos[0]; rData[o + 1] = r.pos[1]; rData[o + 2] = r.pos[2]; rData[o + 3] = r.outerRadius;
         rData[o + 4] = r.color[0]; rData[o + 5] = r.color[1]; rData[o + 6] = r.color[2]; rData[o + 7] = r.innerRatio;
+        rData[o + 8] = ld[0] || 0; rData[o + 9] = ld[1] || 0; rData[o + 10] = ld[2] || 0; rData[o + 11] = r.planetRadiusRatio || 0;
       }
       device.queue.writeBuffer(ringInstBuf, 0, rData);
     }

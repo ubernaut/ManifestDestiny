@@ -48,11 +48,23 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(galState.cosmology.ageGyr).toBeCloseTo(16.0, 2);
   await page.screenshot({ path: `${shotDir}/02-galaxy-select.png` });
 
-  // 2b. Pull smoothly out to Cosmic Web scale via Scale Ladder -> verify 16 Gyr spiral halo reticles!
+  // 2b. Pull smoothly out to Cosmic Web scale via Scale Ladder -> verify 16 Gyr spiral halo reticles + direct click!
   await page.getByTestId('scale-stop-web').click();
   await page.waitForFunction(() => window.__manifestDestiny.getCameraState().log10SpanM > 23.8, { timeout: 15_000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${shotDir}/13-cosmic-web-halos.png` });
+  const haloTarget = await page.evaluate(() => {
+    const md = window.__manifestDestiny;
+    const h = md.getProjectedHaloScreenPos();
+    if (!h) return null;
+    const el = document.elementFromPoint(h.x, h.y);
+    return { ...h, hitId: el?.id || el?.tagName };
+  });
+  if (haloTarget && haloTarget.hitId === 'md-canvas' && haloTarget.x > 300 && haloTarget.x < 980) {
+    await page.mouse.click(haloTarget.x, haloTarget.y);
+    await page.waitForFunction((id) => window.__manifestDestiny.getState().activeGalaxy === id, haloTarget.id, { timeout: 15_000 });
+    await page.evaluate(() => window.__manifestDestiny.selectGalaxy('gal-spiral-0'));
+  }
   await page.getByTestId('scale-stop-galaxy').click();
   await page.waitForFunction(() => window.__manifestDestiny.getCameraState().log10SpanM < 21.6, { timeout: 15_000 });
   await page.waitForTimeout(300);
