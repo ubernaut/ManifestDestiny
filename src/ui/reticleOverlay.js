@@ -653,7 +653,31 @@ export function createReticleOverlay(canvasEl) {
     if (surfaceMarkers.length > 0) {
       for (const sm of surfaceMarkers) {
         const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
-        if (!pt) continue;
+        if (!pt) {
+          if (!rightPanelWide && sm.isNavTarget && sm.posChart) {
+            const ind = computeOffscreenEdgeIndicator(vp, sm.posChart, { widthCss, heightCss, rightPanelWide });
+            if (ind) {
+              const navCol = sm.color || '#38e0ff';
+              ctx.save();
+              ctx.translate(ind.x, ind.y);
+              ctx.rotate(ind.angleRad);
+              ctx.fillStyle = 'rgba(56, 224, 255, 0.28)';
+              ctx.strokeStyle = navCol;
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(11, 0);
+              ctx.lineTo(-6, -7);
+              ctx.lineTo(-3, 0);
+              ctx.lineTo(-6, 7);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+              drawTag(sm.label || 'Waypoint', ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', navCol, true);
+            }
+          }
+          continue;
+        }
         if (sm.kind === 'sky') {
           ctx.fillStyle = sm.color || '#cfe5ff';
           ctx.beginPath();

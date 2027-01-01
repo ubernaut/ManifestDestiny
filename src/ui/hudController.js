@@ -80,7 +80,11 @@ function appendIsotopeLine(parentEl, inventorySnap) {
     .filter(([, kg]) => Number(kg) > 1e-6)
     .sort((a, b) => b[1] - a[1]);
   if (isoEntries.length === 0) return;
-  const line = el('div', 'item-sub', `Isotopes: ${isoEntries.slice(0, 4).map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ')}`);
+  const fullText = isoEntries.map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ');
+  const line = el('div', 'item-sub', `Isotopes: ${isoEntries.slice(0, 3).map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ')}`);
+  line.style.fontSize = '9.5px';
+  line.style.whiteSpace = 'nowrap';
+  line.title = `Isotopes: ${fullText}`;
   line.dataset.testid = 'cargo-isotopes';
   parentEl.append(line);
 }

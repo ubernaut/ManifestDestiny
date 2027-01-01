@@ -611,8 +611,67 @@ export function createWorkshopUiController({
     customCard.append(row1, row2, sizeLabel, sizeRange, previewBox, addRow);
     root.append(customCard);
 
-    // Installed Parts List (with 85% recycle refund & 3D gizmo highlight)
-    root.append(el('h3', '', `Installed Parts (${assembly.parts.length})`));
+    // Installed Parts List (with 85% recycle refund, Undo/Redo & 3D gizmo highlight)
+    const hist = bridge.getHistoryState?.() || { canUndo: false, canRedo: false, undoCount: 0, redoCount: 0 };
+    const partsHead = el('div', '');
+    partsHead.style.display = 'flex';
+    partsHead.style.justifyContent = 'space-between';
+    partsHead.style.alignItems = 'center';
+    partsHead.style.gap = '6px';
+    const partsTitle = el('h3', '', `Installed Parts (${assembly.parts.length})`);
+    partsTitle.style.margin = '0';
+    const histBtns = el('div', '');
+    histBtns.style.display = 'flex';
+    histBtns.style.gap = '4px';
+    const undoBtn = el('button', 'btn', '↶ Undo');
+    undoBtn.dataset.testid = 'ws-undo';
+    undoBtn.disabled = !hist.canUndo;
+    undoBtn.style.padding = '2px 6px';
+    undoBtn.style.fontSize = '9.5px';
+    undoBtn.addEventListener('click', () => {
+      const res = bridge.tryUndo?.();
+      if (!res?.ok) {
+        if (res?.deficits?.length) {
+          lastDeficits = res.deficits;
+          lastActionLabel = 'Undo edit';
+          onBuildBlocked?.();
+          showToast(`Blocked (Undo): ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          showToast(res?.reason || 'Nothing to undo', 'info', 1800);
+        }
+      } else {
+        lastDeficits = [];
+        if (selectedPartIdx >= bridge.getAssembly().parts.length) selectedPartIdx = -1;
+        showToast('Undid Workshop edit', 'success', 1800);
+      }
+      render();
+    });
+    const redoBtn = el('button', 'btn', '↷ Redo');
+    redoBtn.dataset.testid = 'ws-redo';
+    redoBtn.disabled = !hist.canRedo;
+    redoBtn.style.padding = '2px 6px';
+    redoBtn.style.fontSize = '9.5px';
+    redoBtn.addEventListener('click', () => {
+      const res = bridge.tryRedo?.();
+      if (!res?.ok) {
+        if (res?.deficits?.length) {
+          lastDeficits = res.deficits;
+          lastActionLabel = 'Redo edit';
+          onBuildBlocked?.();
+          showToast(`Blocked (Redo): ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          showToast(res?.reason || 'Nothing to redo', 'info', 1800);
+        }
+      } else {
+        lastDeficits = [];
+        if (selectedPartIdx >= bridge.getAssembly().parts.length) selectedPartIdx = -1;
+        showToast('Redid Workshop edit', 'success', 1800);
+      }
+      render();
+    });
+    histBtns.append(undoBtn, redoBtn);
+    partsHead.append(partsTitle, histBtns);
+    root.append(partsHead);
     const pList = el('div', 'list-scroll');
     pList.style.maxHeight = '120px';
     assembly.parts.forEach((p, idx) => {

@@ -74,7 +74,8 @@ export function buildSurfaceSceneOverlays({
       kind: 'outcrop',
       label: `${oc.shortLabel} · ${Math.round(oc.distM)} m`,
       color: `rgb(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)})`,
-      posChart: [oc.x, oc.y + 2.4, oc.z]
+      posChart: [oc.x, oc.y + 2.4, oc.z],
+      isNavTarget: Boolean(sState?.autopilotOutcropId && sState.autopilotOutcropId === oc.id)
     });
   }
 
@@ -131,7 +132,8 @@ export function buildSurfaceSceneOverlays({
       kind: 'outcrop',
       label: `${wp.label} · ${wDist} m`,
       color: '#38e0ff',
-      posChart: [wp.x, wp.y + 3.1, wp.z]
+      posChart: [wp.x, wp.y + 3.1, wp.z],
+      isNavTarget: true
     });
   }
 

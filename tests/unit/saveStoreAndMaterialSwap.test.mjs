@@ -152,3 +152,47 @@ test('workshopCoreBridge tryClonePart enforces stoichiometry, mirrors X/rotDeg/P
   bridge.getAssembly().parts[wcIdx].customMesh.verts[0][0] = origVertX + 9.99;
   assert.equal(bridge.getAssembly().parts[wIdx].customMesh.verts[0][0], origVertX, 'CustomMesh verts must be deep-copied');
 });
+
+test('workshopCoreBridge tryUndo/tryRedo preserves stoichiometry and blocks unaffordable redo', () => {
+  const inv = createElementalInventory({}, { maxCapacityKg: 200_000 });
+  const bridge = createWorkshopCoreBridge({ inventory: inv });
+
+  assert.equal(bridge.getHistoryState().canUndo, false);
+  assert.equal(bridge.getHistoryState().canRedo, false);
+  assert.equal(bridge.tryUndo().ok, false);
+
+  // Zero-mass nudge undoes/redoes at 0 kg cost
+  const origPos = [...(bridge.getAssembly().parts[0].pos || [0, 0, 0])];
+  assert.equal(bridge.tryEditPart(0, { pos: [0.3, 0, 0] }).ok, true);
+  assert.equal(bridge.getHistoryState().canUndo, true);
+  assert.equal(bridge.tryUndo().ok, true);
+  assert.deepEqual(bridge.getAssembly().parts[0].pos, origPos);
+  assert.equal(bridge.getHistoryState().canRedo, true);
+  assert.equal(bridge.tryRedo().ok, true);
+  assert.deepEqual(bridge.getAssembly().parts[0].pos, [0.3, 0, 0]);
+
+  // Mass-adding primitive: undo refunds strictly 85% (zero duplication exploit)
+  inv.addResources({ Ti: 50_000 });
+  const tiStart = inv.snapshot().elementsKg.Ti || 0;
+  const addRes = bridge.tryAddPrimitive({ shape: 'Box', material: 'Ti', scale: [0.2, 0.2, 0.2] });
+  assert.equal(addRes.ok, true);
+  const tiAfterAdd = inv.snapshot().elementsKg.Ti || 0;
+  const spentTi = tiStart - tiAfterAdd;
+  assert.ok(spentTi > 100);
+
+  const countBeforeUndo = bridge.getAssembly().parts.length;
+  const undoRes = bridge.tryUndo();
+  assert.equal(undoRes.ok, true);
+  assert.equal(bridge.getAssembly().parts.length, countBeforeUndo - 1);
+  const tiAfterUndo = inv.snapshot().elementsKg.Ti || 0;
+  assert.ok(Math.abs((tiAfterUndo - tiAfterAdd) - spentTi * 0.85) < 1e-3, 'Undo must refund strictly 85%');
+
+  // Empty Ti below cost -> Redo MUST be blocked and preserve redoCount
+  inv.consumeForBom({ elementsKg: { Ti: tiAfterUndo } });
+  const redoCountBefore = bridge.getHistoryState().redoCount;
+  const blockedRedo = bridge.tryRedo();
+  assert.equal(blockedRedo.ok, false);
+  assert.ok(blockedRedo.deficits.some((d) => d.symbol === 'Ti'));
+  assert.equal(bridge.getHistoryState().redoCount, redoCountBefore);
+  assert.equal(bridge.getAssembly().parts.length, countBeforeUndo - 1);
+});

@@ -157,8 +157,30 @@ test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, f
   assert.equal(res.radarBeacons[0].remote, false);
   assert.equal(res.radarBeacons[1].remote, true);
   assert.equal(res.surfaceMarkers.filter((m) => m.kind === 'sky').length, 2);
+  const wpMarker = res.surfaceMarkers.find((m) => m.label.startsWith('WP-1'));
+  const ocMarker = res.surfaceMarkers.find((m) => m.label.startsWith('SiC Vein'));
+  assert.equal(wpMarker?.isNavTarget, true);
+  assert.equal(ocMarker?.isNavTarget, false);
   assert.ok(res.sunCorona && res.sunCorona.posChart[0] === 100);
   assert.ok(res.groundShadow.radiusPx >= 14 && res.groundShadow.radiusPx <= 72);
+
+  // Verify autopilotOutcropId marks targeted outcrop as isNavTarget
+  const apRes = buildSurfaceSceneOverlays({
+    sState: {
+      probeWorldPos: [0, 5, 0],
+      groundHeightM: 0,
+      altitudeAglM: 5,
+      autopilotOutcropId: 'oc-target',
+      outcrops: [
+        { id: 'oc-other', shortLabel: 'Other Vein', x: 5, y: 0, z: 0, distM: 5, color: [0.3, 0.8, 1.0] },
+        { id: 'oc-target', shortLabel: 'Target Vein', x: -12, y: 0, z: -8, distM: 14, color: [1.0, 0.8, 0.2] }
+      ]
+    },
+    eyeSurf: [0, 6, 12],
+    distSurf: 12
+  });
+  assert.equal(apRes.surfaceMarkers.find((m) => m.label.startsWith('Other Vein'))?.isNavTarget, false);
+  assert.equal(apRes.surfaceMarkers.find((m) => m.label.startsWith('Target Vein'))?.isNavTarget, true);
 
   // Auto-landing dust motes stay muted instead of neon blocks
   const dustRes = buildSurfaceSceneOverlays({

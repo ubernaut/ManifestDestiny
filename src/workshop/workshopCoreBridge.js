@@ -47,6 +47,9 @@ export function createWorkshopCoreBridge({
   let physFrameCount = 0;
   let lastPhysTelemetry = null;
   let lastMutationResult = null;
+  const MAX_HISTORY = 20;
+  const undoStack = [];
+  const redoStack = [];
 
   function syncInventoryCapacity() {
     const caps = deriveProbeCapabilitiesFromAssembly(assembly);
@@ -61,13 +64,25 @@ export function createWorkshopCoreBridge({
     }
   }
 
-  function commitCandidate(nextAssemblyRaw) {
+  function commitCandidate(nextAssemblyRaw, { historyMode = 'record' } = {}) {
+    const prevAssembly = assembly;
     const res = commitResourceGatedAssemblyMutation(inventory, assembly, nextAssemblyRaw, {
       recycleEfficiency: 0.85
     });
     lastMutationResult = res;
     if (!res.ok) {
       return res;
+    }
+    if (historyMode === 'record') {
+      undoStack.push(prevAssembly);
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack.length = 0;
+    } else if (historyMode === 'undo') {
+      redoStack.push(prevAssembly);
+      if (redoStack.length > MAX_HISTORY) redoStack.shift();
+    } else if (historyMode === 'redo') {
+      undoStack.push(prevAssembly);
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
     }
     assembly = res.assembly;
     compiled = compileWorkshopAssembly(assembly);
@@ -76,6 +91,31 @@ export function createWorkshopCoreBridge({
     }
     notify();
     return res;
+  }
+
+  function tryUndo() {
+    if (undoStack.length === 0) return { ok: false, deficits: [], reason: 'nothing-to-undo' };
+    const target = undoStack.pop();
+    const res = commitCandidate(target, { historyMode: 'undo' });
+    if (!res.ok) undoStack.push(target);
+    return res;
+  }
+
+  function tryRedo() {
+    if (redoStack.length === 0) return { ok: false, deficits: [], reason: 'nothing-to-redo' };
+    const target = redoStack.pop();
+    const res = commitCandidate(target, { historyMode: 'redo' });
+    if (!res.ok) redoStack.push(target);
+    return res;
+  }
+
+  function getHistoryState() {
+    return Object.freeze({
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0,
+      undoCount: undoStack.length,
+      redoCount: redoStack.length
+    });
   }
 
   function previewCandidateCost(nextAssemblyRaw) {
@@ -424,6 +464,8 @@ export function createWorkshopCoreBridge({
     }
     assembly = normalizeWorkshopAssembly(savedAssembly);
     compiled = compileWorkshopAssembly(assembly);
+    undoStack.length = 0;
+    redoStack.length = 0;
     syncInventoryCapacity();
     if (physicsSession) stopLivePhysicsTest();
     if (!silent) notify();
@@ -448,6 +490,9 @@ export function createWorkshopCoreBridge({
     tryEditPart,
     tryClonePart,
     tryDeletePart,
+    tryUndo,
+    tryRedo,
+    getHistoryState,
     tryApplyWingsOp,
     setAssemblyName,
     tryAdoptBlueprintAssembly,
