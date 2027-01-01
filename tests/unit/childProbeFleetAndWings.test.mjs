@@ -171,3 +171,45 @@ test('createWorkshopCoreBridge syncs inventory maxCapacityKg even without onAsse
   assert.equal(undoRes.ok, true, `Expected undo to succeed, got ${undoRes.reason}`);
   assert.equal(inv.snapshot().maxCapacityKg, initialCap);
 });
+
+test('childProbeFleet advances seq after restored ID, skips unprofiled bodies, and updates velMS cleanly', () => {
+  const fleet = createChildProbeFleet();
+  const restored = fleet.spawnChildProbe({ id: 'child-7', systemId: 'sys-v', posM: [0, 0, 0], miningRateKgS: 200 });
+  const fresh = fleet.spawnChildProbe({ systemId: 'sys-other', posM: [0, 0, 0], miningRateKgS: 200 });
+  assert.equal(restored.id, 'child-7');
+  assert.equal(fresh.id, 'child-8');
+
+  const inv = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const bodies = [
+    { id: 'ghost-no-profile', isStar: false, isCluster: true, massKg: 1e18, radiusM: 5e4, posM: [1e9, 0, 0] },
+    {
+      id: 'real-ore',
+      isStar: false,
+      isCluster: true,
+      massKg: 2e18,
+      radiusM: 5e4,
+      posM: [1e10, 0, 0],
+      elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'iron-world', tempK: 200 })
+    }
+  ];
+
+  // Transit step: locks onto real-ore (skipping ghost-no-profile) and populates velMS
+  fleet.stepFleet('sys-v', bodies, inv, {}, 1.0, { transferSpeedMS: 2e9 });
+  assert.equal(restored.targetBodyId, 'real-ore');
+  assert.ok(restored.velMS[0] > 1e9, `Expected positive +X transit velMS, got ${restored.velMS}`);
+  assert.deepEqual(fresh.velMS, [0, 0, 0]);
+  assert.equal(fresh.lastHarvestRateKgS, 0);
+
+  // Arrival step reaches standOff and starts mining; parked step clears transit velMS to [0, 0, 0]
+  fleet.stepFleet('sys-v', bodies, inv, {}, 1.0, { transferSpeedMS: 2e10 });
+  assert.equal(restored.beamActive, true);
+  fleet.stepFleet('sys-v', bodies, inv, {}, 1.0, { transferSpeedMS: 2e10 });
+  assert.deepEqual(restored.velMS, [0, 0, 0]);
+  assert.equal(restored.beamActive, true);
+
+  // No harvestable bodies left in system: clears beamActive, lastHarvestRateKgS, and velMS
+  fleet.stepFleet('sys-v', [{ id: 'ghost-no-profile', isStar: false, massKg: 1e18, radiusM: 5e4, posM: [0, 0, 0] }], inv, {}, 1.0);
+  assert.equal(restored.beamActive, false);
+  assert.equal(restored.lastHarvestRateKgS, 0);
+  assert.deepEqual(restored.velMS, [0, 0, 0]);
+});

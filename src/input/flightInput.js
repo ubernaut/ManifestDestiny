@@ -10,6 +10,11 @@ function hasKey(keys, code) {
   return false;
 }
 
+function finiteOrZero(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
 /**
  * Combines keyboard keys, touch pad thrust vector, and optional gamepad state
  * into a unified space-flight control snapshot for PROBE_PLAY.
@@ -20,9 +25,9 @@ export function computeSpaceFlightInput({
   touchBoost = false,
   gamepad = null
 } = {}) {
-  let tx = Number(touchThrustVec?.[0]) || 0;
-  let ty = Number(touchThrustVec?.[1]) || 0;
-  let tz = Number(touchThrustVec?.[2]) || 0;
+  let tx = finiteOrZero(touchThrustVec?.[0]);
+  let ty = finiteOrZero(touchThrustVec?.[1]);
+  let tz = finiteOrZero(touchThrustVec?.[2]);
   if (hasKey(keys, 'KeyW') || hasKey(keys, 'ArrowUp')) tz -= 1;
   if (hasKey(keys, 'KeyS') || hasKey(keys, 'ArrowDown')) tz += 1;
   if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) tx -= 1;
@@ -30,9 +35,9 @@ export function computeSpaceFlightInput({
   if (hasKey(keys, 'Space')) ty += 1;
   if (hasKey(keys, 'KeyC')) ty -= 1;
   if (gamepad?.connected) {
-    tx += Number(gamepad.strafe) || 0;
-    tz -= Number(gamepad.thrust) || 0;
-    ty += Number(gamepad.ascend) || 0;
+    tx += finiteOrZero(gamepad.strafe);
+    tz -= finiteOrZero(gamepad.thrust);
+    ty += finiteOrZero(gamepad.ascend);
   }
   const braking = Boolean(hasKey(keys, 'ControlLeft') || (gamepad?.brake > 0.3));
   const boost = Boolean(
@@ -59,9 +64,9 @@ export function computeSurfaceDriveInput({
   touchThrustVec = [0, 0, 0],
   touchBoost = false
 } = {}) {
-  let strafe = Number(touchThrustVec?.[0]) || 0;
-  let throttle = -(Number(touchThrustVec?.[2]) || 0);
-  let ascend = Number(touchThrustVec?.[1]) || 0;
+  let strafe = finiteOrZero(touchThrustVec?.[0]);
+  let throttle = -finiteOrZero(touchThrustVec?.[2]);
+  let ascend = finiteOrZero(touchThrustVec?.[1]);
   if (hasKey(keys, 'KeyA') || hasKey(keys, 'ArrowLeft')) strafe -= 1;
   if (hasKey(keys, 'KeyD') || hasKey(keys, 'ArrowRight')) strafe += 1;
   if (hasKey(keys, 'KeyW') || hasKey(keys, 'ArrowUp')) throttle += 1;
@@ -112,16 +117,19 @@ export function computeWorkshopCameraTarget(viewportWidthPx, workshopMode) {
  */
 export function computeWorkshopCameraMatrices(camNow, aspect, target = [0, 0, 0]) {
   const dist = clamp(Number(camNow?.workshopCamDistM) || 8.0, 2.5, 450.0);
-  const cy = Math.cos(Number(camNow?.yaw) || 0);
-  const sy = Math.sin(Number(camNow?.yaw) || 0);
-  const cp = Math.cos(Number(camNow?.pitch) || 0);
-  const sp = Math.sin(Number(camNow?.pitch) || 0);
-  const tx = Number(target?.[0]) || 0;
-  const ty = Number(target?.[1]) || 0;
-  const tz = Number(target?.[2]) || 0;
+  const yaw = finiteOrZero(camNow?.yaw);
+  const pitch = finiteOrZero(camNow?.pitch);
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const tx = finiteOrZero(target?.[0]);
+  const ty = finiteOrZero(target?.[1]);
+  const tz = finiteOrZero(target?.[2]);
   const safeTarget = [tx, ty, tz];
+  const safeAspect = Number.isFinite(Number(aspect)) && Number(aspect) > 0.05 ? Number(aspect) : 16 / 9;
   const eye = [tx + dist * cp * sy, ty + dist * sp, tz + dist * cp * cy];
-  const proj = mat4Perspective(Number(camNow?.fovYRad) || 0.84, aspect, 0.05, 500.0);
+  const proj = mat4Perspective(Number(camNow?.fovYRad) || 0.84, safeAspect, 0.05, 500.0);
   const view = mat4LookAt(eye, safeTarget, [0, 1, 0]);
   const vp = mat4Mul(proj, view);
   return { eye, target: safeTarget, vp };

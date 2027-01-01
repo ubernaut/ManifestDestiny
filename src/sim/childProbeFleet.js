@@ -23,6 +23,10 @@ export function createChildProbeFleet() {
     miningRateKgS = 165,
     harvestedTotalKg = 0
   } = {}) {
+    if (typeof id === 'string') {
+      const m = /^child-(\d+)$/.exec(id);
+      if (m) seq = Math.max(seq, Number(m[1]) + 1);
+    }
     const unit = {
       id: id || `child-${seq++}`,
       systemId,
@@ -42,11 +46,12 @@ export function createChildProbeFleet() {
 
   function pickTargetBody(probe, bodies, depletionsKg = null) {
     if (!Array.isArray(bodies) || bodies.length === 0) return null;
+    const isHarvestable = (b) => Boolean(b && !b.isStar && b.elementalProfile);
     if (probe.targetBodyId) {
-      const existing = bodies.find((b) => b.id === probe.targetBodyId && !b.isStar);
+      const existing = bodies.find((b) => b.id === probe.targetBodyId && isHarvestable(b));
       if (existing && !isNodeDepleted(existing, depletionsKg)) return existing;
     }
-    const nonStars = bodies.filter((b) => !b.isStar);
+    const nonStars = bodies.filter(isHarvestable);
     if (nonStars.length === 0) return null;
     const activeClusters = nonStars.filter((b) => b.isCluster && !isNodeDepleted(b, depletionsKg));
     const activeAny = nonStars.filter((b) => !isNodeDepleted(b, depletionsKg));
@@ -74,11 +79,15 @@ export function createChildProbeFleet() {
     for (const p of probes) {
       if (p.systemId !== systemId) {
         p.beamActive = false;
+        p.lastHarvestRateKgS = 0;
+        p.velMS = [0, 0, 0];
         continue;
       }
       const target = pickTargetBody(p, bodies, depletionsKg);
       if (!target) {
         p.beamActive = false;
+        p.lastHarvestRateKgS = 0;
+        p.velMS = [0, 0, 0];
         continue;
       }
       const tp = bodyPositionM(target);
@@ -91,9 +100,13 @@ export function createChildProbeFleet() {
       if (dist > standOff) {
         const move = Math.min(dist - standOff, transferSpeedMS * dt);
         const inv = 1.0 / Math.max(1e-6, dist);
+        const speedStep = move / dt;
         p.posM[0] += dx * inv * move;
         p.posM[1] += dy * inv * move;
         p.posM[2] += dz * inv * move;
+        p.velMS = [dx * inv * speedStep, dy * inv * speedStep, dz * inv * speedStep];
+      } else {
+        p.velMS = [0, 0, 0];
       }
 
       const surfDist = Math.max(0, Math.hypot(tp[0] - p.posM[0], tp[1] - p.posM[1], tp[2] - p.posM[2]) - bodyRadiusM(target));
@@ -110,6 +123,7 @@ export function createChildProbeFleet() {
           { harvestRangeM, depletionsKg }
         );
         p.beamActive = res.ok;
+        if (!res.ok) p.lastHarvestRateKgS = 0;
         extractedTotal += res.extractedKg;
         if (res.reason === 'node-depleted') {
           p.targetBodyId = null;
@@ -119,6 +133,7 @@ export function createChildProbeFleet() {
         }
       } else {
         p.beamActive = false;
+        p.lastHarvestRateKgS = 0;
       }
     }
     return extractedTotal;

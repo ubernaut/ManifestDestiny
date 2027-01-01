@@ -251,3 +251,48 @@ test('workshopCoreBridge material swap clears stale actinide isotope tag so Tita
   assert.equal(bridge.getAssembly().parts[coreIdx].isotope, 'U-235');
   assert.ok(bridge.getCapabilities().nuclearPowerW >= 50_000);
 });
+
+test('saveStore sanitizes tampered coreAssays and clamps non-positive or NaN part scales', () => {
+  const storage = createMemoryStorage();
+  storage.setItem(SAVE_KEY, JSON.stringify({
+    version: 1,
+    coreAssays: [
+      null,
+      'invalid-string',
+      42,
+      { id: 'a-1', mineralName: '', formula: '', workshopMaterials: 'not-an-array', biome: '', tempK: 'nan' },
+      { id: 'a-2', mineralName: 'Ilmenite', formula: 'FeTiO3', workshopMaterials: ['Fe', 'Ti', 'O', 'Mg', 'Si', 'Al', 'Cr'], biome: 'Mare', coordsLabel: 'Site', tempK: 120.7 }
+    ],
+    assembly: {
+      id: 'tampered',
+      parts: [
+        { id: 'p1', name: 'Hull', shape: 'Box', material: 'Ti', scale: [-2, 0, NaN] },
+        { id: 'p2', name: 'Tiny', shape: 'Box', material: 'Al', scale: [0.001, 0.5, 'bad'] }
+      ]
+    }
+  }));
+
+  const loaded = loadGameState(storage);
+  assert.ok(loaded);
+  assert.equal(loaded.coreAssays.length, 2);
+  assert.deepEqual(loaded.coreAssays[0], {
+    id: 'a-1',
+    mineralName: 'Regolith',
+    formula: 'SiO2',
+    workshopMaterials: [],
+    biome: 'Regolith',
+    coordsLabel: '',
+    tempK: 288
+  });
+  assert.deepEqual(loaded.coreAssays[1], {
+    id: 'a-2',
+    mineralName: 'Ilmenite',
+    formula: 'FeTiO3',
+    workshopMaterials: ['Fe', 'Ti', 'O', 'Mg', 'Si', 'Al'],
+    biome: 'Mare',
+    coordsLabel: 'Site',
+    tempK: 121
+  });
+  assert.deepEqual(loaded.assembly.parts[0].scale, [0.2, 0.2, 0.2]);
+  assert.deepEqual(loaded.assembly.parts[1].scale, [0.02, 0.5, 0.2]);
+});

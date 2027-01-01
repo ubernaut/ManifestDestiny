@@ -1395,10 +1395,14 @@ export function createHudController({
       if (surfaceState?.geology?.minerals?.length) {
         const mCard = el('div', 'ws-card');
         mCard.append(el('h3', '', 'Local SPH Mineral Matrix'));
-        mCard.append(el('div', 'item-sub', `${surfaceState.geology.tectonicRegime}`));
+        const tec = formatTectonicsSummaryLine(surfaceState.geology);
+        const tecLine = el('div', 'item-sub', tec.text);
+        tecLine.title = tec.title;
+        mCard.append(tecLine);
         const mGrid = el('div', 'elem-grid');
         for (const m of surfaceState.geology.minerals.slice(0, 4)) {
           const chip = el('div', 'elem-chip');
+          chip.title = `${m.name}${m.formula ? ` (${m.formula})` : ''} · ${Math.round(m.fraction * 100)}%`;
           chip.append(el('span', '', m.name.split(' ')[0]), el('span', '', `${Math.round(m.fraction * 100)}%`));
           mGrid.append(chip);
         }

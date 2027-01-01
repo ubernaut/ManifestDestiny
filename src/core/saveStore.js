@@ -27,6 +27,30 @@ function sanitizeChildProbes(list) {
   }));
 }
 
+function positiveScale(v, fallback = 0.2) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.max(0.02, n) : fallback;
+}
+
+function sanitizeCoreAssays(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const a of list) {
+    if (!a || typeof a !== 'object') continue;
+    out.push({
+      id: String(a.id || 'assay'),
+      mineralName: String(a.mineralName || 'Regolith'),
+      formula: String(a.formula || 'SiO2'),
+      workshopMaterials: Array.isArray(a.workshopMaterials) ? a.workshopMaterials.slice(0, 6).map(String) : [],
+      biome: String(a.biome || 'Regolith'),
+      coordsLabel: String(a.coordsLabel || ''),
+      tempK: Math.round(Number(a.tempK) || 288)
+    });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
 function cloneCustomMeshCompact(mesh) {
   if (!mesh || typeof mesh !== 'object') return null;
   const verts = Array.isArray(mesh.verts) ? mesh.verts : null;
@@ -58,7 +82,7 @@ function sanitizeAssembly(assembly) {
         isotope: p.isotope ? String(p.isotope) : null,
         pos: Array.isArray(p.pos) ? [Number(p.pos[0]) || 0, Number(p.pos[1]) || 0, Number(p.pos[2]) || 0] : [0, 0, 0],
         rotDeg: Array.isArray(p.rotDeg) ? [Number(p.rotDeg[0]) || 0, Number(p.rotDeg[1]) || 0, Number(p.rotDeg[2]) || 0] : [0, 0, 0],
-        scale: Array.isArray(p.scale) ? [Number(p.scale[0]) || 0.2, Number(p.scale[1]) || 0.2, Number(p.scale[2]) || 0.2] : [0.2, 0.2, 0.2],
+        scale: Array.isArray(p.scale) ? [positiveScale(p.scale[0]), positiveScale(p.scale[1]), positiveScale(p.scale[2])] : [0.2, 0.2, 0.2],
         innerRadiusRatio: p.innerRadiusRatio !== undefined ? Number(p.innerRadiusRatio) : undefined,
         coilCurrentA: p.coilCurrentA ? Number(p.coilCurrentA) : 0,
         magnetizationT: Array.isArray(p.magnetizationT) ? [...p.magnetizationT] : undefined,
@@ -101,17 +125,7 @@ export function serializeSaveState({
     } : null,
     assembly: sanitizeAssembly(assembly),
     childProbes: sanitizeChildProbes(childProbes),
-    coreAssays: Array.isArray(coreAssays)
-      ? coreAssays.slice(0, 24).map((a) => ({
-        id: String(a.id || 'assay'),
-        mineralName: String(a.mineralName || 'Regolith'),
-        formula: String(a.formula || 'SiO2'),
-        workshopMaterials: Array.isArray(a.workshopMaterials) ? a.workshopMaterials.slice(0, 6).map(String) : [],
-        biome: String(a.biome || 'Regolith'),
-        coordsLabel: String(a.coordsLabel || ''),
-        tempK: Math.round(Number(a.tempK) || 288)
-      }))
-      : [],
+    coreAssays: sanitizeCoreAssays(coreAssays),
     exploredBodyKeys: Array.isArray(exploredBodyKeys) ? exploredBodyKeys.slice(0, 128).map(String) : [],
     landedBodyKeys: Array.isArray(landedBodyKeys) ? landedBodyKeys.slice(0, 64).map(String) : [],
     callsign: callsign ? String(callsign).trim().slice(0, 24) : null
@@ -152,7 +166,7 @@ export function loadGameState(storage = globalThis.localStorage) {
       } : null,
       assembly: sanitizeAssembly(parsed.assembly),
       childProbes: sanitizeChildProbes(parsed.childProbes),
-      coreAssays: Array.isArray(parsed.coreAssays) ? parsed.coreAssays : [],
+      coreAssays: sanitizeCoreAssays(parsed.coreAssays),
       exploredBodyKeys: Array.isArray(parsed.exploredBodyKeys) ? parsed.exploredBodyKeys.slice(0, 128).map(String) : [],
       landedBodyKeys: Array.isArray(parsed.landedBodyKeys) ? parsed.landedBodyKeys.slice(0, 64).map(String) : [],
       callsign: parsed.callsign ? String(parsed.callsign).trim().slice(0, 24) : null

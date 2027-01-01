@@ -86,3 +86,30 @@ test('computePinchZoomDelta and computeWorkshopCameraTarget behave accurately fo
   assert.deepEqual(computeWorkshopCameraTarget(1280, true), [0, 0, 0]);
   assert.deepEqual(computeWorkshopCameraTarget(390, false), [0, 0, 0]);
 });
+
+test('flightInput ignores non-finite touch/gamepad values and guards Workshop camera aspect/angles', () => {
+  const space = computeSpaceFlightInput({
+    keys: new Set(['KeyD']),
+    touchThrustVec: [Infinity, NaN, -Infinity],
+    gamepad: { connected: true, strafe: Infinity, thrust: NaN, ascend: -Infinity }
+  });
+  assert.deepEqual(space.thrustVec, [1, 0, 0]);
+  assert.ok(space.thrustVec.every((v) => Number.isFinite(v)));
+
+  const surf = computeSurfaceDriveInput({
+    keys: new Set(['KeyW']),
+    touchThrustVec: [NaN, Infinity, -Infinity]
+  });
+  assert.deepEqual([surf.strafe, surf.throttle, surf.ascend], [0, 1, 0]);
+
+  for (const badAspect of [0, -1, NaN, Infinity]) {
+    const cam = computeWorkshopCameraMatrices(
+      { workshopCamDistM: 10, yaw: NaN, pitch: Infinity, fovYRad: 0.84 },
+      badAspect,
+      [NaN, -Infinity, 2]
+    );
+    assert.ok(cam.eye.every((v) => Number.isFinite(v)), `Non-finite eye for aspect=${badAspect}`);
+    assert.ok(cam.target.every((v) => Number.isFinite(v)), `Non-finite target for aspect=${badAspect}`);
+    assert.ok(cam.vp.every((v) => Number.isFinite(v)), `Non-finite vp for aspect=${badAspect}`);
+  }
+});
