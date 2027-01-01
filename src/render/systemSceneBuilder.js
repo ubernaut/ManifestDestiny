@@ -63,6 +63,7 @@ export function buildSystemBodyScenePrimitives({
   formatBodyOrbitLabelFn = (b) => b?.isStar ? 'Star' : `${(Number(b?.aAu) || 0).toFixed(2)} AU`
 } = {}) {
   const starBodies = bodies.filter((b) => b.isStar);
+  const primaryStarId = starBodies[0]?.id || null;
   const projectedBodies = [];
   const projectedById = new Map();
   const orbitLineVerts = [];
@@ -72,11 +73,13 @@ export function buildSystemBodyScenePrimitives({
   let sphBodyInstanceIdx = -1;
   let sphXrayBodyRecord = null;
 
-  const starCenterChart = [
-    (starPosM[0] - cam.focusWorldM[0]) / cam.chartScaleM,
-    (starPosM[1] - cam.focusWorldM[1]) / cam.chartScaleM,
-    (starPosM[2] - cam.focusWorldM[2]) / cam.chartScaleM
+  const posMToChart = (posM) => [
+    ((posM?.[0] || 0) - cam.focusWorldM[0]) / cam.chartScaleM,
+    ((posM?.[1] || 0) - cam.focusWorldM[1]) / cam.chartScaleM,
+    ((posM?.[2] || 0) - cam.focusWorldM[2]) / cam.chartScaleM
   ];
+
+  const starCenterChart = posMToChart(starPosM);
 
   const habitableZone = computeHabitableZoneAu(bodies);
   if (habitableZone && phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode) {
@@ -139,16 +142,45 @@ export function buildSystemBodyScenePrimitives({
     });
     projectedById.set(b.id, proj);
 
-    // True-scale orbital ellipse ring around host star when visible in chart
-    if (!b.isStar && !b.isMinorBody && b.aAu > 0) {
+    // True-scale hierarchical orbital ellipse rings (companion star -> parent star,
+    // moon -> parent planet only when un-shelled, planet -> host star).
+    const parentIdx = Number.isInteger(b.parent) && b.parent >= 0 && b.parent < bodies.length ? b.parent : -1;
+    const parentBody = parentIdx >= 0 ? bodies[parentIdx] : null;
+    const isMoonBody = Boolean(!b.isStar && parentBody && !parentBody.isStar);
+    const isSel = b.id === selId;
+    if (b.isStar && b.id !== primaryStarId && b.aAu > 0) {
       const orbitR = b.aAu * auToChart;
       if (orbitR > 0.15 && orbitR < 260.0) {
-        const isSel = b.id === selId;
+        const center = parentBody ? posMToChart(bodyPositionM(parentBody)) : starCenterChart;
+        const ringVerts = buildTrueScaleOrbitRingVerts(
+          orbitR,
+          isSel ? [1.0, 0.90, 0.56, 0.78] : [1.0, 0.74, 0.34, 0.48],
+          128,
+          center
+        );
+        for (let k = 0; k < ringVerts.length; k += 1) orbitLineVerts.push(ringVerts[k]);
+      }
+    } else if (isMoonBody && !b.isMinorBody && b.aAu > 0) {
+      const parentRec = bodyRecords[parentIdx];
+      const orbitR = b.aAu * auToChart;
+      if (parentRec && (parentRec.proj.shellScale ?? 1) >= 0.99 && orbitR > 0.25 && orbitR < 260.0) {
+        const ringVerts = buildTrueScaleOrbitRingVerts(
+          orbitR,
+          isSel ? [0.46, 0.92, 1.0, 0.74] : [0.54, 0.66, 0.96, 0.36],
+          96,
+          parentRec.proj.posChart
+        );
+        for (let k = 0; k < ringVerts.length; k += 1) orbitLineVerts.push(ringVerts[k]);
+      }
+    } else if (!b.isStar && !isMoonBody && !b.isMinorBody && b.aAu > 0) {
+      const orbitR = b.aAu * auToChart;
+      if (orbitR > 0.15 && orbitR < 260.0) {
+        const center = parentBody?.isStar ? posMToChart(bodyPositionM(parentBody)) : starCenterChart;
         const ringVerts = buildTrueScaleOrbitRingVerts(
           orbitR,
           isSel ? [0.38, 0.90, 1.0, 0.62] : [0.32, 0.48, 0.78, 0.28],
           128,
-          starCenterChart
+          center
         );
         for (let k = 0; k < ringVerts.length; k += 1) orbitLineVerts.push(ringVerts[k]);
       }

@@ -95,6 +95,28 @@ export function formatWorkshopThermalSummary(caps, fluxWM2 = 1361) {
   };
 }
 
+export function formatWorkshopMassBreakdown(massBreakdown) {
+  const sKg = Math.max(0, Number(massBreakdown?.structureKg) || 0);
+  const prKg = Math.max(0, Number(massBreakdown?.propulsionKg) || 0);
+  const pwKg = Math.max(0, Number(massBreakdown?.powerThermalKg) || 0);
+  const paKg = Math.max(0, Number(massBreakdown?.payloadKg) || 0);
+  const totalKg = Math.max(1e-6, Number(massBreakdown?.totalKg) || (sKg + prKg + pwKg + paKg));
+  const structPct = Math.round((sKg / totalKg) * 100);
+  const propPct = Math.round((prKg / totalKg) * 100);
+  const pwrPct = Math.round((pwKg / totalKg) * 100);
+  const payPct = Math.round((paKg / totalKg) * 100);
+  return {
+    legend: `Struct ${structPct}% · Prop ${propPct}% · Pwr ${pwrPct}% · Pay ${payPct}%`,
+    title: `Structure ${structPct}% (${formatMassKg(sKg)}) · Propulsion ${propPct}% (${formatMassKg(prKg)}) · Power/Rad ${pwrPct}% (${formatMassKg(pwKg)}) · Payload ${payPct}% (${formatMassKg(paKg)})`,
+    segments: [
+      { key: 'structure', label: 'Struct', kg: sKg, pct: structPct, color: '#818cf8' },
+      { key: 'propulsion', label: 'Prop', kg: prKg, pct: propPct, color: '#38bdf8' },
+      { key: 'powerThermal', label: 'Pwr', kg: pwKg, pct: pwrPct, color: '#fbbf24' },
+      { key: 'payload', label: 'Pay', kg: paKg, pct: payPct, color: '#4ade80' }
+    ]
+  };
+}
+
 export function formatWorkshopCargoSummary(invSnap, propBudget) {
   const total = Math.max(0, Number(invSnap?.totalMassKg) || 0);
   const cap = Math.max(1, Number(invSnap?.maxCapacityKg) || 1);
@@ -218,9 +240,24 @@ export function createWorkshopUiController({
     cargoSummaryEl.dataset.testid = 'ws-cargo-summary';
     if (cargoSummary.color) cargoSummaryEl.style.color = cargoSummary.color;
     if (cargoSummary.title) cargoSummaryEl.title = cargoSummary.title;
+    const mb = formatWorkshopMassBreakdown(caps.massBreakdown);
+    const mbBar = el('div', 'ws-mass-bar');
+    mbBar.dataset.testid = 'ws-mass-breakdown';
+    mbBar.title = mb.title;
+    for (const seg of mb.segments) {
+      if (!(seg.kg > 0)) continue;
+      const segEl = el('span', '');
+      segEl.style.flexGrow = String(seg.kg);
+      segEl.style.background = seg.color;
+      mbBar.append(segEl);
+    }
+    const mbLegend = el('div', 'item-sub ws-mass-legend', mb.legend);
+    mbLegend.title = mb.title;
     summary.append(
       nameRow,
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
+      mbBar,
+      mbLegend,
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
       powerSummaryEl,
       thermSummaryEl,

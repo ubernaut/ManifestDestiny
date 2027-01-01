@@ -516,6 +516,10 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   let sensorVolM3 = 0;
   let sunlitAreaM2 = 0;
   let radiatorAreaM2 = 0;
+  let structureKg = 0;
+  let propulsionKg = 0;
+  let powerThermalKg = 0;
+  let payloadKg = 0;
   let totalParts = normalized.parts.length;
 
   for (let i = 0; i < normalized.parts.length; i += 1) {
@@ -572,6 +576,21 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     if (p.material === 'Au' || p.material === 'Si') {
       sensorVolM3 += vol + faceAreaM2 * 0.05;
     }
+
+    // Mutually exclusive 4-bucket subsystem mass breakdown (sums exactly to bom.totalMassKg)
+    const isPropulsion = Math.abs(Number(p.coilCurrentA) || 0) > 1
+      || ((p.shape === 'Cone' || p.shape === 'Tube') && ((mat.meltTempK || mat.meltingPointK || 0) > 2500 || p.material === 'W'));
+    const isPowerThermal = p.material === 'UO2' || p.material === 'U' || p.material === 'Pu'
+      || p.isotope === 'U-235' || p.isotope === 'Pu-239'
+      || p.material === 'Si' || p.material === 'GaAs'
+      || (aspectThin <= 0.12 && (p.material === 'C' || p.material === 'SiC' || p.material === 'Fe'));
+    const isPayload = p.material === 'SiO2' || p.material === 'LiF' || p.material === 'Au' || p.material === 'AlON'
+      || (p.material === 'SiC' && (p.shape === 'Cone' || p.shape === 'Cylinder'))
+      || (p.material === 'Al' && (p.shape === 'Cylinder' || p.shape === 'Tube'));
+    if (isPropulsion) propulsionKg += mass;
+    else if (isPowerThermal) powerThermalKg += mass;
+    else if (isPayload) payloadKg += mass;
+    else structureKg += mass;
   }
 
   const totalMassKg = Math.max(50, bom.totalMassKg);
@@ -602,6 +621,13 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     sensorRangeM,
     sunlitAreaM2,
     radiatorAreaM2,
+    massBreakdown: Object.freeze({
+      structureKg,
+      propulsionKg,
+      powerThermalKg,
+      payloadKg,
+      totalKg: bom.totalMassKg
+    }),
     bom
   });
 }

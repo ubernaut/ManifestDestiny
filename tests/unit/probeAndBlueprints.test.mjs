@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
 import {
   VNPROBE_MODULE_BLUEPRINTS,
+  VNPROBE_SHIP_PRESETS,
   appendBlueprintToAssembly,
   computeAssemblyAftNozzleOffsetM,
   computeAssemblyBowOffsetM,
@@ -11,6 +12,8 @@ import {
   createStarterVnProbeAssembly,
   deriveProbeCapabilitiesFromAssembly
 } from '../../src/workshop/vnProbeBlueprints.js';
+import { computeAssemblyElementalBom } from '../../src/sim/resourceEconomy.js';
+import { formatWorkshopMassBreakdown } from '../../src/workshop/workshopUiController.js';
 import {
   createElementalInventory,
   derivePlanetaryElementalProfile
@@ -214,4 +217,30 @@ test('stepProbeHeadingYaw wraps shortest arc, Hohmann flips 180°, and mining bo
   probe.headingInitialized = false;
   stepProbePhysics(probe, bodies, caps, { inertialDamper: true }, 0.05);
   assert.ok(Math.cos(probe.headingYaw - Math.atan2(-2e7, 0)) > 0.99, 'Expected bow to aim straight at mining target');
+});
+
+test('deriveProbeCapabilitiesFromAssembly massBreakdown conserves mass across starter and all 4 ship presets', () => {
+  const specs = [
+    ['starter', createStarterVnProbeAssembly(), false],
+    ...VNPROBE_SHIP_PRESETS.map((p) => [p.id, createPresetShipAssembly(p.id), p.id !== 'fusion-tug'])
+  ];
+  for (const [label, asm, expectPayload] of specs) {
+    const bom = computeAssemblyElementalBom(asm);
+    const caps = deriveProbeCapabilitiesFromAssembly(asm);
+    const mb = caps.massBreakdown;
+    assert.ok(mb, `Missing massBreakdown for ${label}`);
+    const sumKg = mb.structureKg + mb.propulsionKg + mb.powerThermalKg + mb.payloadKg;
+    assert.ok(Math.abs(sumKg - bom.totalMassKg) < 1e-6, `${label} mass sum ${sumKg} != ${bom.totalMassKg}`);
+    assert.ok(Math.abs(mb.totalKg - bom.totalMassKg) < 1e-6, `${label} totalKg mismatch`);
+    assert.ok(mb.structureKg > 0, `${label} expected structureKg > 0`);
+    assert.ok(mb.propulsionKg > 0, `${label} expected propulsionKg > 0`);
+    assert.ok(mb.powerThermalKg > 0, `${label} expected powerThermalKg > 0`);
+    if (expectPayload) {
+      assert.ok(mb.payloadKg > 0, `${label} expected payloadKg > 0`);
+    }
+    const fmt = formatWorkshopMassBreakdown(mb);
+    assert.ok(fmt.legend.length <= 44, `${label} legend too long (${fmt.legend.length}): ${fmt.legend}`);
+    assert.equal(fmt.segments.length, 4);
+    assert.ok(fmt.title.includes('Structure') && fmt.title.includes('Propulsion') && fmt.title.includes('Power/Rad') && fmt.title.includes('Payload'));
+  }
 });

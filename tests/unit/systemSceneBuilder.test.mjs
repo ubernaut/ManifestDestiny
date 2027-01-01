@@ -237,3 +237,63 @@ test('buildSystemBodyScenePrimitives emits dashed emerald HZ rings in overview o
   assert.equal(formatHabitableZoneRange({ innerAu: 0.0724, outerAu: 0.1412 }), '0.072–0.14 AU');
   assert.equal(formatHabitableZoneRange({ innerAu: 0.952, outerAu: 1.676 }), '0.95–1.68 AU');
 });
+
+test('buildSystemBodyScenePrimitives draws golden companion-star ring and parent-centered moon ring without phantom host-star rings', () => {
+  const starPos = [0, 0, 0];
+  const compPos = [0.3 * AU_M, 0, 0];
+  const giantPos = [4.0 * AU_M, 0, 0];
+  const moonPos = [4.002 * AU_M, 0, 0];
+  const bodies = [
+    { id: 'star-a', name: 'Alpha', isStar: true, parent: -1, radiusM: 6.96e8, posM: starPos, aAu: 0 },
+    { id: 'star-b', name: 'Beta', isStar: true, parent: 0, radiusM: 4.0e8, posM: compPos, aAu: 0.3 },
+    { id: 'giant-c', name: 'Jupiteria', isStar: false, parent: -2, planetClass: 'gas-giant', radiusM: 5.8e7, posM: giantPos, aAu: 4.0 },
+    { id: 'moon-c1', name: 'Europa-1', isStar: false, parent: 2, planetClass: 'icy-moon', radiusM: 2.0e6, posM: moonPos, aAu: 0.002 }
+  ];
+
+  // System overview (chartScaleM = 1e10): golden companion ring present; moon ring NOT drawn around star center
+  const overview = buildSystemBodyScenePrimitives({
+    bodies,
+    cam: { focusWorldM: [0, 0, 0], eyeChart: [0, 50, 90], chartScaleM: 1e10, fovYRad: 0.9 },
+    viewportHeight: 720,
+    starPosM: starPos,
+    auToChart: AU_M / 1e10,
+    phase: 'SYSTEM_PREVIEW'
+  });
+  let goldenVerts = 0;
+  let moonVertsOverview = 0;
+  for (let i = 0; i < overview.orbitLineVerts.length; i += 7) {
+    const r = overview.orbitLineVerts[i + 3];
+    const g = overview.orbitLineVerts[i + 4];
+    const b = overview.orbitLineVerts[i + 5];
+    if (r > 0.95 && g > 0.70 && b < 0.60) goldenVerts += 1;
+    if (r > 0.50 && r < 0.60 && g > 0.60 && g < 0.72 && b > 0.90) moonVertsOverview += 1;
+  }
+  assert.ok(goldenVerts > 0, 'Expected golden-amber companion star orbit ring in system overview');
+  assert.equal(moonVertsOverview, 0, 'Expected no phantom moon orbit ring around host star in system overview');
+
+  // Planet-moon close-up (chartScaleM = 1e7, focused on giant-c): moon ring centered on giant-c ([0,0,0]) at r = 0.002 AU * auToChart ≈ 29.92 chart units
+  const auToChartClose = AU_M / 1e7;
+  const close = buildSystemBodyScenePrimitives({
+    bodies,
+    cam: { focusWorldM: giantPos, eyeChart: [0, 30, 55], chartScaleM: 1e7, fovYRad: 0.9 },
+    viewportHeight: 720,
+    starPosM: starPos,
+    auToChart: auToChartClose,
+    phase: 'SYSTEM_PREVIEW',
+    planetFocusMode: true
+  });
+  const expectedMoonR = 0.002 * auToChartClose;
+  let moonVertsClose = 0;
+  for (let i = 0; i < close.orbitLineVerts.length; i += 7) {
+    const x = close.orbitLineVerts[i];
+    const z = close.orbitLineVerts[i + 2];
+    const r = close.orbitLineVerts[i + 3];
+    const g = close.orbitLineVerts[i + 4];
+    const b = close.orbitLineVerts[i + 5];
+    if (r > 0.50 && r < 0.60 && g > 0.60 && g < 0.72 && b > 0.90) {
+      moonVertsClose += 1;
+      assert.ok(Math.abs(Math.hypot(x, z) - expectedMoonR) < 0.1, `Expected moon ring radius ~${expectedMoonR}, got ${Math.hypot(x, z)}`);
+    }
+  }
+  assert.equal(moonVertsClose, 96 * 2, 'Expected 96-segment moon orbit ring centered on parent giant');
+});

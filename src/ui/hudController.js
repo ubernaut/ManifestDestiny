@@ -1102,7 +1102,7 @@ export function createHudController({
       if (surfaceState?.outcrops?.length) {
         leftPanel.append(el('h3', '', 'Nearby Mineral Outcrops'));
         const ocList = el('div', 'list-scroll');
-        ocList.style.maxHeight = '98px';
+        ocList.style.maxHeight = '80px';
         for (const oc of surfaceState.outcrops) {
           const isAp = surfaceState.autopilotOutcropId === oc.id;
           const isActive = surfaceState.activeOutcrop?.id === oc.id;
