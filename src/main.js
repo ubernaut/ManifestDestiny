@@ -33,7 +33,11 @@ import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
 import { isCryoWorldEffective, latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
-import { computeSurfaceTransitionVeil, createPlanetSurfaceSim } from './sim/planetSurfaceSim.js';
+import {
+  computeSurfaceTransitionVeil,
+  createPlanetSurfaceSim,
+  raycastTerrainHeight
+} from './sim/planetSurfaceSim.js';
 import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
   bodyPositionM,
@@ -880,6 +884,21 @@ async function boot() {
           hudRef?.update(buildHudContext(true));
         }
       },
+      onTakeCoreSample: () => {
+        if (!surfaceSim) return;
+        const assay = surfaceSim.recordCoreAssay();
+        const sysId = systemSim?.getSystemSummary()?.systemId || null;
+        net.publishComms({
+          text: `Core Assay: ${assay.mineralName} (${assay.formula}) at ${assay.coordsLabel}`,
+          kind: 'chat',
+          galaxyId: activeGalaxy?.id || null,
+          systemId: sysId,
+          posM: [...probeState.posM]
+        });
+        audio.playBuildSuccess();
+        hudRef?.showToast(`Core Assay: ${assay.mineralName} (${assay.formula})`, 'success', 3200);
+        hudRef?.update(buildHudContext(true));
+      },
       onLandOnPlanet: (bodyId, siteId) => {
         landProbeOnBody(bodyId, siteId);
       },
@@ -1258,6 +1277,37 @@ async function boot() {
       if (hit) {
         workshopUi.selectPart(hit.index);
         audio.playMoteSelectPing();
+      }
+      return;
+    }
+    if (phase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = canvas.width / Math.max(1, rect.width);
+      const sx = (clientX - rect.left) * dpr;
+      const sy = (clientY - rect.top) * dpr;
+      const ndcX = (sx / canvas.width) * 2 - 1;
+      const ndcY = 1 - (sy / canvas.height) * 2;
+      const camNow = continuousCam.getSnapshot();
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      const ray = rayFromCameraScreen(lastRenderFrame.eye, lastRenderFrame.target, [0, 1, 0], camNow.fovYRad, aspect, ndcX, ndcY);
+      const sNow = surfaceSim.getSurfaceRenderState();
+      const ocCands = (sNow.outcrops || []).map((oc) => ({ id: oc.id, pos: [oc.x, oc.y + 1.0, oc.z], radius: 1.6 }));
+      const ocHit = pickNearestCandidate(ocCands, ray, lastRenderFrame.vp, canvas.width, canvas.height, sx, sy, { screenPickRadiusPx: 30 * dpr });
+      if (ocHit) {
+        const picked = surfaceSim.setTargetOutcrop(ocHit.id);
+        if (picked) {
+          audio.playMoteSelectPing();
+          hud.showToast(`Autopilot cruising to ${picked.name} (2.5× bonus)`, 'info', 2600);
+          hud.update(buildHudContext(true));
+        }
+        return;
+      }
+      const gHit = raycastTerrainHeight(lastRenderFrame.eye, ray.dir, surfaceSim.evalHeightAt);
+      if (gHit) {
+        surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
+        audio.playMoteSelectPing();
+        hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
+        hud.update(buildHudContext(true));
       }
       return;
     }
@@ -2374,6 +2424,20 @@ async function boot() {
         });
         radarBeacons.push({ posXZ: [bx, bz], remote: true });
       }
+      if (sState.customWaypoint) {
+        const wp = sState.customWaypoint;
+        surfBoxes.push(
+          { pos: [wp.x, wp.y + 1.2, wp.z], scale: [0.12, 1.2, 0.12], color: [0.24, 0.90, 1.0], emissive: 0.75 },
+          { pos: [wp.x, wp.y + 2.6, wp.z], scale: [0.28, 0.28, 0.28], color: [0.68, 0.96, 1.0], emissive: 0.95 }
+        );
+        const wDist = Math.round(Math.hypot(wp.x - pPos[0], wp.z - pPos[2]));
+        surfaceMarkers.push({
+          kind: 'outcrop',
+          label: `${wp.label} · ${wDist} m`,
+          color: '#38e0ff',
+          posChart: [wp.x, wp.y + 3.1, wp.z]
+        });
+      }
       if (sState.drillActive || (sState.autoLanding && sState.altitudeAglM < 10.0)) {
         for (let k = 0; k < 6; k += 1) {
           const ang = timeS * 3.8 + (k / 6) * Math.PI * 2;
@@ -2435,7 +2499,8 @@ async function boot() {
           probeXZ: [pPos[0], pPos[2]],
           yawRad: cam.yaw,
           outcrops: sState.outcrops || [],
-          beacons: radarBeacons
+          beacons: radarBeacons,
+          waypoint: sState.customWaypoint || null
         },
         entryVeil,
         miningBeamOverlay: surfMiningOverlay

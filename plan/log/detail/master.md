@@ -241,6 +241,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **58/58 passing** (added `colonyProgression.test.mjs`); `npm run build:pages` OK (`docs/` verified, `7538.4 KiB`); `npm run test:e2e` **3/3 passing** (including two-tab `surfacePosXZ` + `bodyId` surface beacon sync); visually audited `11-rocky-sph-true-scale.png`, `02-galaxy-select.png` (showing live `Kardashev K=0.107 · 11.82 MW · Claims: 4 · Beacons: 4`), and `12-mobile-layout.png`.
 - **Next (Milestone 18 candidates):** Soften `nLit` bump-slope strength in `SPHERE_WGSL` (`2.8` → `1.1–1.4`, clamped `dU`/`dV`) to eliminate dark self-shadow crevices on volcanic calderas; multi-biome visual verification (ocean world + icy cryo-plume moon); mobile `390×844` `PLANET_SURFACE` screenshot check; PeerCompute colony leaderboard/stats polish.
 
+### Milestone 18 — Softened SPH Bump Relief, Terrain Click-to-Navigate Waypoints, Core Sample Assays & Icy Moon Audit (Deploy #17)
+
+- **Refined `SPHERE_WGSL` bilinear relief shading (`src/render/unified40OomRenderer.js`):**
+  - Clamped central-difference slopes (`dU`, `dV` in `[-0.35, 0.35]`), softened tangent-space perturbation (`2.8` → `1.15`), toned micro-relief (`0.90 + micro * 0.20`), and blended diffuse lighting (`mix(dot(n, l), dot(nLit, l), 0.72)`) to eliminate dark self-shadow blotches while keeping sculpted volcanic ridges and icy impact craters crisp.
+- **Direct 3D terrain raycast waypoints & Core Sample mineral assays (`src/sim/planetSurfaceSim.js`, `src/main.js`, `src/ui/hudController.js`, `src/ui/reticleOverlay.js`):**
+  - Exported pure `raycastTerrainHeight` (ray-march + 6-step bisection) and `buildCoreAssayRecord`.
+  - Wired `PLANET_SURFACE` clicks to outcrops (`setTargetOutcrop`) or arbitrary curved terrain (`setTargetWaypoint` with cyan marker & pulsing circle on the `120m` `surfaceRadar`).
+  - Added `Core Sample` button (`surface-core-sample`) beside `Deploy Beacon`, `CORE SAMPLE ASSAY` card (`surface-assay-card`), and PeerCompute `comms` discovery broadcast.
+- **Verification:** `npm test` **60/60 passing**; `npm run build:pages` OK (`docs/` verified, `7542.7 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`11-rocky-sph-true-scale.png`** (Io-like golden sulfur volcanic moon), **`11c-icy-moon-sph.png`** (same-temp `160 K` cratered frost moon `Norma-367 b-II`, `Water 46% · Methane 20%`), and **`15-planet-surface-landed.png`** (`p2p-mesh · 2 online`, probe drilled on `Ilmenite Vein · 0 m`, Core Assay recorded, zero radar overlap).
+- **Next (Milestone 19 candidates):** Compact `PLANET_SURFACE` left panel (`CORE SAMPLE ASSAY` scrolled cleanly above fold alongside comms); mobile `390×844` `PLANET_SURFACE` E2E screenshot verification; colony discovery log / PeerCompute assay feed across players; Earth-like ocean world screenshot audit.
+
+
 
 
 

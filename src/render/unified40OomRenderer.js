@@ -527,9 +527,9 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let eR = sampleSphGeoBilinear(u + du, v, mw, mh).x;
     let eU = sampleSphGeoBilinear(u, v - dv, mw, mh).x;
     let eD = sampleSphGeoBilinear(u, v + dv, mw, mh).x;
-    let dU = eR - eL;
-    let dV = eD - eU;
-    let ridgeSlope = clamp(length(vec2<f32>(dU, dV)) * 2.6, 0.0, 1.0);
+    let dU = clamp(eR - eL, -0.35, 0.35);
+    let dV = clamp(eD - eU, -0.35, 0.35);
+    let ridgeSlope = clamp(length(vec2<f32>(dU, dV)) * 2.2, 0.0, 1.0);
     let isWater = inst.extra.w > 0.5 && elev < seaLvl;
     if (isWater) {
       let depthF = clamp(elev / max(0.05, seaLvl), 0.0, 1.0);
@@ -551,13 +551,13 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
         );
         albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), capAmt);
       }
-      // Subtle micro-relief grain + tangent-space bump normal on solid land (keeps ocean smooth!)
+      // Subtle micro-relief grain + softened tangent-space bump normal on solid land (keeps ocean smooth!)
       let micro = fbm(n * 18.0 + vec3<f32>(seed, 0.0, seed * 0.7));
-      albedo = albedo * (0.86 + micro * 0.28);
+      albedo = albedo * (0.90 + micro * 0.20);
       let upAxis = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.94);
       let tEast = normalize(cross(n, upAxis));
       let tSouth = normalize(cross(n, tEast));
-      nLit = normalize(n - tEast * (dU * 2.8) - tSouth * (dV * 2.8));
+      nLit = normalize(n - tEast * (dU * 1.15) - tSouth * (dV * 1.15));
     }
     // Active SPH volcanic hotspots & tectonic rifts glow even on cooled planets!
     crackGlow = max(max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65), smoothstep(0.58, 0.85, therm) * 1.45);
@@ -614,7 +614,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     specAmt = specAmt * (1.0 - cloudAlpha * 0.85);
   }
 
-  let ndl = max(0.0, dot(nLit, lDir));
+  let ndl = max(0.0, mix(dot(n, lDir), dot(nLit, lDir), 0.72));
   let hVec = normalize(lDir + vDir);
   let spec = pow(max(0.0, dot(nLit, hVec)), 28.0) * specAmt * ndl;
   let specTight = pow(max(0.0, dot(nLit, hVec)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl;
@@ -629,7 +629,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let l2Dir = normalize(inst.aux2.xyz);
     let l2Int = inst.aux2.w;
     let l2Col = inst.light2Col.rgb;
-    let ndl2 = max(0.0, dot(nLit, l2Dir));
+    let ndl2 = max(0.0, mix(dot(n, l2Dir), dot(nLit, l2Dir), 0.72));
     let h2 = normalize(l2Dir + vDir);
     let spec2 = pow(max(0.0, dot(nLit, h2)), 28.0) * specAmt * ndl2;
     let spec2Tight = pow(max(0.0, dot(nLit, h2)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl2;

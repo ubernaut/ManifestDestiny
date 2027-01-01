@@ -804,14 +804,33 @@ export function createHudController({
       row1.append(drillBtn, tdBtn);
       leftPanel.append(row1);
 
-      const beaconBtn = el('button', 'btn', 'Deploy Surface Beacon');
+      const row2 = el('div', 'btn-row');
+      const beaconBtn = el('button', 'btn', 'Deploy Beacon');
       beaconBtn.dataset.testid = 'deploy-surface-beacon';
       beaconBtn.addEventListener('click', () => callbacks.onDeploySurfaceBeacon?.());
+      const assayBtn = el('button', 'btn', 'Core Sample');
+      assayBtn.dataset.testid = 'surface-core-sample';
+      assayBtn.addEventListener('click', () => callbacks.onTakeCoreSample?.());
+      row2.append(beaconBtn, assayBtn);
 
       const launchBtn = el('button', 'btn', '↑ Launch to Orbit');
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
-      leftPanel.append(beaconBtn, launchBtn, makeCommsCard(comms));
+      leftPanel.append(row2, launchBtn);
+
+      if (surfaceState?.coreAssays?.length) {
+        const latest = surfaceState.coreAssays[0];
+        const aCard = el('div', 'ws-card');
+        aCard.dataset.testid = 'surface-assay-card';
+        aCard.append(
+          el('h3', '', `Core Sample Assay (${surfaceState.coreAssays.length})`),
+          el('div', 'item-top', latest.mineralName),
+          el('div', 'item-sub', `${latest.formula} · ${latest.biome}`),
+          el('div', 'item-sub', `Workshop: ${(latest.workshopMaterials || []).slice(0, 4).join(', ')} · ${latest.coordsLabel}`)
+        );
+        leftPanel.append(aCard);
+      }
+      leftPanel.append(makeCommsCard(comms));
     }
 
     if (rebuildRight) {
@@ -941,7 +960,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));

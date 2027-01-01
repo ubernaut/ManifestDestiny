@@ -75,6 +75,72 @@ export function computeOutcropAutopilotStep(probeXZ = [0, 0], targetXZ = [0, 0],
   };
 }
 
+export function raycastTerrainHeight(origin, dir, evalHeightFn = () => 0, { maxDistM = 240, stepM = 2.0 } = {}) {
+  if (!Array.isArray(origin) || !Array.isArray(dir)) return null;
+  const dLen = Math.hypot(dir[0] || 0, dir[1] || 0, dir[2] || 0);
+  if (dLen < 1e-6) return null;
+  const dx = dir[0] / dLen;
+  const dy = dir[1] / dLen;
+  const dz = dir[2] / dLen;
+  const ox = Number(origin[0]) || 0;
+  const oy = Number(origin[1]) || 0;
+  const oz = Number(origin[2]) || 0;
+
+  let prevT = 0;
+  let prevDiff = oy - (Number(evalHeightFn(ox, oz)) || 0);
+  const step = Math.max(0.25, Number(stepM) || 2.0);
+  const maxD = Math.max(step, Number(maxDistM) || 240);
+
+  for (let t = step; t <= maxD; t += step) {
+    const px = ox + dx * t;
+    const py = oy + dy * t;
+    const pz = oz + dz * t;
+    const diff = py - (Number(evalHeightFn(px, pz)) || 0);
+    if (diff <= 0) {
+      let lo = prevT;
+      let hi = t;
+      for (let k = 0; k < 6; k += 1) {
+        const mid = (lo + hi) * 0.5;
+        const mDiff = (oy + dy * mid) - (Number(evalHeightFn(ox + dx * mid, oz + dz * mid)) || 0);
+        if (mDiff <= 0) hi = mid;
+        else lo = mid;
+      }
+      const fx = ox + dx * hi;
+      const fz = oz + dz * hi;
+      const fy = Number(evalHeightFn(fx, fz)) || 0;
+      return { x: fx, y: fy, z: fz, distM: hi };
+    }
+    prevT = t;
+    prevDiff = diff;
+    if (prevDiff > maxD && dy > 0.15) break;
+  }
+  return null;
+}
+
+export function buildCoreAssayRecord({
+  bodySpec = {},
+  landingSite = null,
+  activeOutcrop = null,
+  geology = null,
+  probeXZ = [0, 0],
+  localSample = null,
+  tempK = 288
+} = {}) {
+  const lead = geology?.minerals?.[0] || { name: 'Silicate Regolith', formula: 'SiO2', workshopMaterials: ['Si'] };
+  const px = Math.round(Number(probeXZ?.[0]) || 0);
+  const pz = Math.round(Number(probeXZ?.[1]) || 0);
+  return Object.freeze({
+    id: `assay-${Date.now().toString(36)}-${Math.abs(px * 31 + pz)}`,
+    mineralName: activeOutcrop ? activeOutcrop.name : lead.name,
+    formula: activeOutcrop ? 'Vein Enrichment 2.5×' : (lead.formula || 'SiO2'),
+    workshopMaterials: Object.freeze([...(lead.workshopMaterials || ['Si'])]),
+    biome: localSample?.shortLabel || landingSite?.biome || 'Regolith',
+    outcropLabel: activeOutcrop?.shortLabel || null,
+    coordsLabel: `${bodySpec?.name || 'World'} (${px}m, ${pz}m)`,
+    tempK: Math.round(Number(tempK) || 288)
+  });
+}
+
 export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 'entry' } = {}) {
   const u = clamp(Number(progress) || 0, 0, 1);
   const alpha = Math.sin(u * Math.PI) * 0.68;
@@ -118,6 +184,8 @@ export function createPlanetSurfaceSim(device, {
   let ascentActive = false;
   let drillRequested = false;
   let autopilotOutcropId = null;
+  let customWaypoint = null;
+  let coreAssays = [];
   let stepInFlight = false;
   let disposed = false;
   let lastGroundH = env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(0, 0, env) : 0;
@@ -140,6 +208,7 @@ export function createPlanetSurfaceSim(device, {
     if (ascentActive) {
       autoLanding = false;
       autopilotOutcropId = null;
+      customWaypoint = null;
       landed = false;
       drillRequested = false;
       velY = Math.min(85.0, velY + (g * 2.2 + 42.0) * dt);
@@ -150,14 +219,19 @@ export function createPlanetSurfaceSim(device, {
     } else if (moveX !== 0 || moveZ !== 0 || thrustUp > 0.1) {
       autoLanding = false;
       autopilotOutcropId = null;
-    } else if (autopilotOutcropId) {
-      const targetOc = outcrops.find((oc) => oc.id === autopilotOutcropId);
+      customWaypoint = null;
+    } else if (autopilotOutcropId || customWaypoint) {
+      const targetOc = autopilotOutcropId
+        ? outcrops.find((oc) => oc.id === autopilotOutcropId)
+        : customWaypoint;
       if (!targetOc) {
         autopilotOutcropId = null;
+        customWaypoint = null;
       } else {
         const ap = computeOutcropAutopilotStep([posX, posZ], [targetOc.x, targetOc.z], altitudeAglM);
         if (ap.arrived) {
           autopilotOutcropId = null;
+          customWaypoint = null;
           autoLanding = true;
         } else {
           autoLanding = false;
@@ -173,7 +247,7 @@ export function createPlanetSurfaceSim(device, {
       }
     }
 
-    if (ascentActive || autopilotOutcropId) {
+    if (ascentActive || autopilotOutcropId || customWaypoint) {
       // Ascent climb or hover cruise altitude already regulated above
     } else if (autoLanding) {
       // Soft powered retro-burn from 48 m -> 0 m touchdown
@@ -249,16 +323,53 @@ export function createPlanetSurfaceSim(device, {
     const found = outcrops.find((oc) => oc.id === outcropId) || null;
     if (!found) return null;
     autopilotOutcropId = found.id;
+    customWaypoint = null;
     autoLanding = false;
     landed = false;
     if (altitudeAglM < 2.0) altitudeAglM = 2.0;
     return found;
   }
 
+  function setTargetWaypoint(x, z, label = 'Survey Waypoint') {
+    const wx = Number(x) || 0;
+    const wz = Number(z) || 0;
+    const wy = evalH(wx, wz);
+    customWaypoint = Object.freeze({ x: wx, z: wz, y: wy, label: String(label || 'Survey Waypoint').slice(0, 28) });
+    autopilotOutcropId = null;
+    autoLanding = false;
+    landed = false;
+    if (altitudeAglM < 2.0) altitudeAglM = 2.0;
+    return customWaypoint;
+  }
+
+  function recordCoreAssay() {
+    let activeOutcrop = null;
+    let nearestDist = Infinity;
+    for (const oc of outcrops) {
+      const distM = Math.hypot(oc.x - posX, oc.z - posZ);
+      if (distM <= 24.0 && distM < nearestDist) {
+        nearestDist = distM;
+        activeOutcrop = oc;
+      }
+    }
+    const rec = buildCoreAssayRecord({
+      bodySpec,
+      landingSite,
+      activeOutcrop,
+      geology,
+      probeXZ: [posX, posZ],
+      localSample: session.getLocalSample?.() || null,
+      tempK: Number(env.tempK) || 288
+    });
+    coreAssays = [rec, ...coreAssays].slice(0, 5);
+    return rec;
+  }
+
   function triggerAscentBurn() {
     ascentActive = true;
     autoLanding = false;
     autopilotOutcropId = null;
+    customWaypoint = null;
     landed = false;
     drillRequested = false;
     velY = Math.max(velY, 18.0);
@@ -341,6 +452,8 @@ export function createPlanetSurfaceSim(device, {
       landed,
       autoLanding,
       autopilotOutcropId,
+      customWaypoint,
+      coreAssays: [...coreAssays],
       drillRequested,
       drillActive: drillFiring,
       drillBeamWorld: drillFiring ? { start: probeWorldPos, end: groundPt } : null,
@@ -373,6 +486,8 @@ export function createPlanetSurfaceSim(device, {
     triggerAscentBurn,
     toggleTouchdown,
     setTargetOutcrop,
+    setTargetWaypoint,
+    recordCoreAssay,
     setDrillActive,
     deploySurfaceBeacon,
     evalHeightAt: evalH,

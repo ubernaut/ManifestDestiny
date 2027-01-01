@@ -168,6 +168,31 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
   }
 
+  // 5b-ii. Contrast audit: icy cryo-moon SPH shading (`isCryo`)
+  const icyBodyId = await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('[data-testid^="body-"]'));
+    for (const b of btns) {
+      const txt = b.textContent?.toLowerCase() || '';
+      if (txt.includes('icy-moon') || txt.includes('cryo')) {
+        return b.dataset.testid.replace(/^body-/, '');
+      }
+    }
+    return null;
+  });
+  if (icyBodyId && icyBodyId !== rockyBodyId) {
+    await page.getByTestId(`body-${icyBodyId}`).click();
+    await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${shotDir}/11c-icy-moon-sph.png` });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    if (rockyBodyId) {
+      await page.getByTestId(`body-${rockyBodyId}`).click();
+    }
+  }
+
   // 5c. Jagged triaxial asteroid belt cluster close-up screenshot (`kind == 3u`)
   const hasAsteroidCluster = await page.locator('[data-testid="body-asteroid-cluster-1"]').count();
   if (hasAsteroidCluster > 0) {
@@ -213,6 +238,8 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForTimeout(600);
     await page.getByTestId('surface-drill').click();
     await page.getByTestId('deploy-surface-beacon').click();
+    await page.getByTestId('surface-core-sample').click();
+    await expect(page.getByTestId('surface-assay-card')).toBeVisible({ timeout: 5_000 });
     await page.waitForFunction(() => window.__manifestDestiny.getState().inventory.totalMassKg > 200, { timeout: 25_000 });
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${shotDir}/15-planet-surface-landed.png` });

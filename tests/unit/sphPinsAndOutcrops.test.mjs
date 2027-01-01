@@ -7,9 +7,11 @@ import {
   latLonDegToUnitNormal
 } from '../../src/sim/planetaryGeologyEngine.js';
 import {
+  buildCoreAssayRecord,
   computeOutcropAutopilotStep,
   computeSurfaceTransitionVeil,
-  generateSurfaceOutcrops
+  generateSurfaceOutcrops,
+  raycastTerrainHeight
 } from '../../src/sim/planetSurfaceSim.js';
 import { buildSphereMesh } from '../../src/render/unified40OomRenderer.js';
 
@@ -121,4 +123,35 @@ test('computeSurfaceTransitionVeil fades smoothly from 0 -> peak -> 0 for atmosp
   const vMid = computeSurfaceTransitionVeil(0.5, { pressurePa: 0, mode: 'launch' });
   assert.match(vMid.label, /POWERED ORBITAL ASCENT/);
   assert.ok(vMid.colorRgb[2] > vMid.colorRgb[0]); // cool cyan retro-burn
+});
+
+test('raycastTerrainHeight hits curved heightfields precisely and returns null for upward sky rays', () => {
+  const flat = () => 2.0;
+  const hitFlat = raycastTerrainHeight([0, 12, 0], [1, -1, 0], flat);
+  assert.ok(hitFlat !== null);
+  assert.ok(Math.abs(hitFlat.y - 2.0) < 1e-4);
+  assert.ok(Math.abs(hitFlat.x - 10.0) < 0.25);
+
+  const hill = (x, z) => 2.0 + Math.sin(x * 0.08) * 1.5 + Math.cos(z * 0.08) * 1.5;
+  const hitHill = raycastTerrainHeight([0, 16, 0], [0.6, -0.5, 0.4], hill);
+  assert.ok(hitHill !== null);
+  assert.ok(Math.abs(hitHill.y - hill(hitHill.x, hitHill.z)) < 1e-4);
+
+  const miss = raycastTerrainHeight([0, 12, 0], [0, 1, 0], flat);
+  assert.equal(miss, null);
+});
+
+test('buildCoreAssayRecord summarizes active outcrop enrichment and mineral metadata', () => {
+  const assay = buildCoreAssayRecord({
+    bodySpec: { name: 'Norma-367 b-I' },
+    landingSite: { biome: 'Volcanic Rift Caldera' },
+    activeOutcrop: { name: 'Ilmenite Oxide Vein', shortLabel: 'Ilmenite Vein' },
+    geology: { minerals: [{ name: 'Forsterite Olivine', formula: '(Mg,Fe)2SiO4', workshopMaterials: ['Mg', 'Fe', 'Si'] }] },
+    probeXZ: [14.6, -8.2],
+    tempK: 178
+  });
+  assert.equal(assay.mineralName, 'Ilmenite Oxide Vein');
+  assert.equal(assay.formula, 'Vein Enrichment 2.5×');
+  assert.match(assay.coordsLabel, /Norma-367 b-I \(15m, -8m\)/);
+  assert.ok(assay.workshopMaterials.includes('Mg'));
 });

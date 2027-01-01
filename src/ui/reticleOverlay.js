@@ -644,6 +644,18 @@ export function createReticleOverlay(canvasEl) {
         }
       }
 
+      // Custom click-to-navigate terrain waypoint (pulsing cyan circle)
+      if (surfaceRadar.waypoint && Number.isFinite(surfaceRadar.waypoint.x)) {
+        const [wx, wy] = toRadar(surfaceRadar.waypoint.x, surfaceRadar.waypoint.z);
+        ctx.strokeStyle = '#38e0ff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(56, 224, 255, 0.35)';
+        ctx.fill();
+      }
+
       // Probe chevron at center pointing camera-forward
       ctx.fillStyle = '#e8f7ff';
       ctx.strokeStyle = '#38e0ff';
