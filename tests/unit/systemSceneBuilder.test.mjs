@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSystemBodyScenePrimitives } from '../../src/render/systemSceneBuilder.js';
-import { reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
+import { isSolidLandableBody, reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
 import { AU_M, M_EARTH_KG, M_SUN_KG } from '../../src/core/universeConstants.js';
 
 test('buildSystemBodyScenePrimitives builds binary lighting, rings, SPH index, asteroid kind=3, and focus pins', () => {
@@ -175,4 +175,18 @@ test('reconcileBodyPhysicalTaxonomy upgrades mislabeled oversized giants while p
     auToChart: AU_M / 1e6
   });
   assert.equal(giantParity.spheres.filter((s) => s.kind === 2).length, 3);
+});
+
+test('isSolidLandableBody excludes stars, giants >= 16,000 km, and sub-16,000 km envelope worlds', () => {
+  assert.equal(isSolidLandableBody(null), false);
+  assert.equal(isSolidLandableBody({ isStar: true, radiusM: 6.96e8 }), false);
+  assert.equal(isSolidLandableBody({ planetClass: 'gas-giant', radiusKm: 55_000 }), false);
+  assert.equal(isSolidLandableBody({ planetClass: 'rocky-arid', radiusKm: 16_500 }), false);
+  assert.equal(isSolidLandableBody({ planetClass: 'sub-neptune', radiusKm: 13_500 }), false);
+  assert.equal(isSolidLandableBody({ planetClass: 'hycean', radiusKm: 12_800 }), false);
+  assert.equal(isSolidLandableBody({ planetClass: 'ice-giant', radiusKm: 15_000 }), false);
+
+  for (const cls of ['terrestrial', 'super-earth', 'ocean-world', 'greenhouse', 'volcanic-moon', 'icy-dwarf', 'carbon-asteroid', 'metallic-asteroid']) {
+    assert.equal(isSolidLandableBody({ planetClass: cls, radiusKm: 6_371 }), true, `Expected ${cls} to be landable`);
+  }
 });

@@ -440,6 +440,42 @@ export function instantiateBlueprintParts(blueprint, anchorPos = [0, 0, 0], idPr
 }
 
 /**
+ * Computes the next non-overlapping anchor offset for an appended blueprint.
+ * Wide thin wing/fin blueprints (solar arrays, thermal radiators) mount in exact
+ * Port/Starboard mirror pairs (±1.52 m) cleanly clear of the core hull/torus.
+ */
+export function computeNextBlueprintAnchorPos(baseAssembly, blueprint) {
+  const parts = Array.isArray(baseAssembly?.parts) ? baseAssembly.parts : [];
+  const bp = typeof blueprint === 'string' ? getBlueprintById(blueprint) : blueprint;
+  const scale = Array.isArray(bp?.part?.scale) ? bp.part.scale : [0.2, 0.2, 0.2];
+  const maxSpan = Math.max(Number(scale[0]) || 0, Number(scale[2]) || 0);
+  const minThick = Math.min(Number(scale[0]) || 1, Number(scale[1]) || 1, Number(scale[2]) || 1);
+  if (bp?.id && maxSpan >= 0.75 && minThick <= 0.05) {
+    const prefix = `${bp.id}-`;
+    let wingIdx = 0;
+    for (const p of parts) {
+      const pid = String(p?.id || '');
+      if (pid.startsWith(prefix) && pid.endsWith('-0')) wingIdx += 1;
+    }
+    const side = wingIdx % 2 === 0 ? -1 : 1;
+    const pair = Math.floor(wingIdx / 2);
+    return [
+      side * (1.52 + pair * 0.35),
+      0.24 + (pair % 2) * 0.36,
+      -0.58 - pair * 0.42
+    ];
+  }
+  const count = parts.length;
+  const side = count % 2 === 0 ? 1 : -1;
+  const slot = Math.floor(count / 2);
+  return [
+    side * (0.9 + (slot % 3) * 0.45),
+    (slot % 2) * 0.55 - 0.15,
+    -0.55 - Math.floor(slot / 3) * 0.55
+  ];
+}
+
+/**
  * Returns an updated assembly with the chosen blueprint attached at an outward
  * non-overlapping offset relative to the current assembly.
  */
@@ -447,14 +483,7 @@ export function appendBlueprintToAssembly(assembly, blueprintId, anchorPos = nul
   const base = normalizeWorkshopAssembly(assembly);
   const bp = getBlueprintById(blueprintId);
   if (!bp) throw new Error(`Unknown blueprint: ${blueprintId}`);
-  const count = base.parts.length;
-  const side = count % 2 === 0 ? 1 : -1;
-  const slot = Math.floor(count / 2);
-  const pos = anchorPos || [
-    side * (0.9 + (slot % 3) * 0.45),
-    (slot % 2) * 0.55 - 0.15,
-    -0.55 - Math.floor(slot / 3) * 0.55
-  ];
+  const pos = anchorPos || computeNextBlueprintAnchorPos(base, bp);
   const added = instantiateBlueprintParts(bp, pos);
   return normalizeWorkshopAssembly({
     ...base,

@@ -4,6 +4,7 @@
 import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
+import { isSolidLandableBody } from '../sim/solarSystemSim.js';
 import { formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
@@ -726,7 +727,7 @@ export function createHudController({
           sphRow.append(xrayBtn, replayBtn);
           gCard.append(sphRow);
         }
-        if (geo.landingSites?.length && !sel.isStar && (Number(sel.radiusM) || 0) < 1.6e7) {
+        if (geo.landingSites?.length && isSolidLandableBody(sel)) {
           gCard.append(el('h3', '', 'SPH Landing Sites'));
           for (const site of geo.landingSites) {
             const active = selectedLandingSiteId === site.id || (!selectedLandingSiteId && site === geo.landingSites[0]);
@@ -749,7 +750,7 @@ export function createHudController({
         rightPanel.append(el('p', 'muted', `Claimed by ${claim.ownerCallsign || claim.ownerPeerId}`));
       }
 
-      const isSolidWorld = !sel.isStar && (Number(sel.radiusM) || 0) < 1.6e7;
+      const isSolidWorld = isSolidLandableBody(sel);
       const deployBtn = el('button', 'btn primary', 'Deploy VNProbe Here');
       deployBtn.id = 'btn-deploy-probe';
       deployBtn.dataset.testid = 'deploy-probe';
@@ -933,7 +934,7 @@ export function createHudController({
       leftPanel.append(fleetBtn);
     }
 
-    const tgtSolid = Boolean(selBody && !selBody.isStar && (Number(selBody.radiusM) || 0) < 1.6e7);
+    const tgtSolid = isSolidLandableBody(selBody);
     const tgtCls = String(selBody?.planetClass || '').toLowerCase();
     const nonSolidLabel = tgtCls.includes('ice-giant')
       ? 'No Solid Crust (Ice Giant)'

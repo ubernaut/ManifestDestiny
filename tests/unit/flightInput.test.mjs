@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
+import {
+  computeSpaceFlightInput,
+  computeSurfaceDriveInput,
+  computeWorkshopCameraMatrices,
+  getWheelZoomBoundsForPhase
+} from '../../src/input/flightInput.js';
+
+test('computeSpaceFlightInput merges keyboard, touch pad, and gamepad inputs cleanly', () => {
+  const idle = computeSpaceFlightInput({ keys: new Set() });
+  assert.deepEqual(idle.thrustVec, [0, 0, 0]);
+  assert.equal(idle.hasManualThrust, false);
+  assert.equal(idle.braking, false);
+  assert.equal(idle.boost, false);
+  assert.equal(idle.tractorActive, false);
+
+  const kb = computeSpaceFlightInput({
+    keys: new Set(['KeyW', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft']),
+    touchThrustVec: [0.25, 0, -0.5]
+  });
+  assert.deepEqual(kb.thrustVec, [1.25, 1, -1.5]);
+  assert.equal(kb.hasManualThrust, true);
+  assert.equal(kb.braking, true);
+  assert.equal(kb.boost, true);
+
+  const gp = computeSpaceFlightInput({
+    keys: new Set(['KeyS']),
+    gamepad: { connected: true, strafe: -0.5, thrust: 0.8, ascend: 0.3, brake: 0.6, warpBoost: 0.9, tractor: true }
+  });
+  assert.ok(Math.abs(gp.thrustVec[0] - -0.5) < 1e-9);
+  assert.ok(Math.abs(gp.thrustVec[1] - 0.3) < 1e-9);
+  assert.ok(Math.abs(gp.thrustVec[2] - 0.2) < 1e-9);
+  assert.equal(gp.braking, true);
+  assert.equal(gp.boost, true);
+  assert.equal(gp.tractorActive, true);
+});
+
+test('computeSurfaceDriveInput preserves forward throttle sign parity and boost flags', () => {
+  const drive = computeSurfaceDriveInput({
+    keys: new Set(['KeyW', 'KeyA', 'Space']),
+    touchThrustVec: [0.2, 0.1, -0.4],
+    touchBoost: true
+  });
+  assert.ok(Math.abs(drive.strafe - -0.8) < 1e-9);
+  assert.ok(Math.abs(drive.throttle - 1.4) < 1e-9);
+  assert.ok(Math.abs(drive.ascend - 1.1) < 1e-9);
+  assert.equal(drive.boost, true);
+});
+
+test('getWheelZoomBoundsForPhase returns expected logarithmic ranges per phase', () => {
+  assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.GALAXY_SELECT), { minLog10: 17.5, maxLog10: 25.4 });
+  assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.WORKSHOP_BUILD), { minLog10: 0.45, maxLog10: 2.2 });
+  assert.deepEqual(getWheelZoomBoundsForPhase(GAME_PHASES.PROBE_PLAY), { minLog10: 0.65, maxLog10: 17.2 });
+});
+
+test('computeWorkshopCameraMatrices clamps eye distance and emits finite 16-float VP', () => {
+  const near = computeWorkshopCameraMatrices({ workshopCamDistM: 0.2, yaw: 0, pitch: 0, fovYRad: 0.84 }, 16 / 9);
+  assert.ok(Math.abs(Math.hypot(...near.eye) - 2.5) < 1e-6);
+  assert.equal(near.vp.length, 16);
+  assert.ok(near.vp.every((v) => Number.isFinite(v)));
+
+  const far = computeWorkshopCameraMatrices({ workshopCamDistM: 9000, yaw: Math.PI / 2, pitch: 0, fovYRad: 0.84 }, 1.5);
+  assert.ok(Math.abs(Math.hypot(...far.eye) - 450.0) < 1e-6);
+  assert.deepEqual(far.target, [0, 0, 0]);
+});

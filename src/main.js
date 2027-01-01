@@ -34,7 +34,7 @@ import { createWorkshopUiController } from './workshop/workshopUiController.js';
 import { createCosmologySim } from './sim/cosmologySim.js';
 import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
-import { createSolarSystemSim } from './sim/solarSystemSim.js';
+import { createSolarSystemSim, isSolidLandableBody } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
 import { isCryoWorldEffective, latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
 import {
@@ -67,14 +67,17 @@ import { buildSystemBodyScenePrimitives } from './render/systemSceneBuilder.js';
 import { buildCosmicAndGalaxySceneOverlays } from './render/cosmicSceneBuilder.js';
 import { buildNebularSceneOverlays } from './render/nebularSceneBuilder.js';
 import {
-  mat4LookAt,
-  mat4Mul,
-  mat4Perspective,
   pickNearestCandidate,
   pickWorkshopPartRay,
   projectWorldToNdc,
   rayFromCameraScreen
 } from './render/picking.js';
+import {
+  computeSpaceFlightInput,
+  computeSurfaceDriveInput,
+  computeWorkshopCameraMatrices,
+  getWheelZoomBoundsForPhase
+} from './input/flightInput.js';
 import { computeSecondaryStarLight } from './core/multiStarLighting.js';
 import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } from './ui/hudController.js';
 import { createReticleOverlay } from './ui/reticleOverlay.js';
@@ -728,9 +731,9 @@ async function boot() {
 
   async function landProbeOnBody(bodyId, siteId = null) {
     if (!systemSim) return false;
-    const body = systemSim.getBodyById(bodyId || sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => !b.isStar && (Number(b.radiusM) || 0) < 1.6e7);
+    const body = systemSim.getBodyById(bodyId || sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => isSolidLandableBody(b));
     if (!body) return false;
-    if (body.isStar || (Number(body.radiusM) || 0) >= 1.6e7) {
+    if (!isSolidLandableBody(body)) {
       hudRef?.showToast('Gas/ice giant has no solid crust — choose a rocky planet, moon, or asteroid!', 'error', 4200);
       return false;
     }
@@ -1416,29 +1419,8 @@ async function boot() {
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const phase = sm.getState().phase;
-    if (phase === GAME_PHASES.GALAXY_SELECT) {
-      continuousCam.applyWheelDelta(e.deltaY, { minLog10: 17.5, maxLog10: 25.4 });
-    } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      continuousCam.applyWheelDelta(e.deltaY, { minLog10: 0.45, maxLog10: 2.2 });
-    } else {
-      continuousCam.applyWheelDelta(e.deltaY, { minLog10: 0.65, maxLog10: 17.2 });
-    }
+    continuousCam.applyWheelDelta(e.deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
   }, { passive: false });
-
-  function computeWorkshopCameraMatrices(camNow, aspect) {
-    const dist = clamp(camNow.workshopCamDistM, 2.5, 450.0);
-    const cy = Math.cos(camNow.yaw);
-    const sy = Math.sin(camNow.yaw);
-    const cp = Math.cos(camNow.pitch);
-    const sp = Math.sin(camNow.pitch);
-    const target = [0, 0, 0];
-    const eye = [dist * cp * sy, dist * sp, dist * cp * cy];
-    const proj = mat4Perspective(camNow.fovYRad, aspect, 0.05, 500.0);
-    const view = mat4LookAt(eye, target, [0, 1, 0]);
-    const vp = mat4Mul(proj, view);
-    return { eye, target, vp };
-  }
 
   async function handleCanvasClick(clientX, clientY) {
     if (!lastRenderFrame) return;
@@ -2036,30 +2018,13 @@ async function boot() {
         const depletions = net.getDepletionsMap();
 
         if (phase === GAME_PHASES.PROBE_PLAY) {
-          let tx = touchThrustVec[0], ty = touchThrustVec[1], tz = touchThrustVec[2];
-          if (keys.has('KeyW') || keys.has('ArrowUp')) tz -= 1;
-          if (keys.has('KeyS') || keys.has('ArrowDown')) tz += 1;
-          if (keys.has('KeyA') || keys.has('ArrowLeft')) tx -= 1;
-          if (keys.has('KeyD') || keys.has('ArrowRight')) tx += 1;
-          if (keys.has('Space')) ty += 1;
-          if (keys.has('KeyC')) ty -= 1;
           const gpRaw = typeof navigator.getGamepads === 'function' ? navigator.getGamepads()?.[0] : null;
           const gp = gpRaw ? readXboxGamepadInput(gpRaw) : null;
-          if (gp?.connected) {
-            tx += gp.strafe;
-            tz -= gp.thrust;
-            ty += gp.ascend;
-            if (gp.tractor) probeState.miningActive = true;
-          }
-          const braking = keys.has('ControlLeft') || Boolean(gp?.brake > 0.3);
-          if (tx !== 0 || ty !== 0 || tz !== 0) {
-            if (probeState.autopilotApproach) {
-              clampProbeSpeedRelativeToBody(probeState, systemSim.getBodyById(probeState.targetBodyId || selId));
-            }
-            probeState.autopilotApproach = false;
-            probeState.transferPlan = null;
-            probeState.freeOrbit = false;
-          } else if (braking) {
+          const fIn = computeSpaceFlightInput({ keys, touchThrustVec, touchBoost, gamepad: gp });
+          const [tx, ty, tz] = fIn.thrustVec;
+          if (fIn.tractorActive) probeState.miningActive = true;
+          const braking = fIn.braking;
+          if (fIn.hasManualThrust || braking) {
             if (probeState.autopilotApproach) {
               clampProbeSpeedRelativeToBody(probeState, systemSim.getBodyById(probeState.targetBodyId || selId));
             }
@@ -2077,7 +2042,7 @@ async function boot() {
           const wasTransferring = Boolean(probeState.autopilotApproach);
           stepProbePhysics(probeState, bodies, caps, {
             thrustVec: [tx, ty, tz],
-            boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
+            boost: fIn.boost,
             brake: braking,
             inertialDamper: !probeState.freeOrbit,
             coOrbitWithTarget: Boolean(probeState.freeOrbit),
@@ -2258,22 +2223,8 @@ async function boot() {
           });
         }
       }
-      let strafe = touchThrustVec[0];
-      let throttle = -touchThrustVec[2];
-      let ascend = touchThrustVec[1];
       if (phase === GAME_PHASES.PLANET_SURFACE) {
-        if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
-        if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
-        if (keys.has('KeyW') || keys.has('ArrowUp')) throttle += 1;
-        if (keys.has('KeyS') || keys.has('ArrowDown')) throttle -= 1;
-        if (keys.has('Space')) ascend += 1;
-        if (keys.has('KeyC')) ascend -= 1;
-        surfaceSim.step(dtS, {
-          strafe,
-          throttle,
-          ascend,
-          boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight')
-        });
+        surfaceSim.step(dtS, computeSurfaceDriveInput({ keys, touchThrustVec, touchBoost }));
       }
       const sState = surfaceSim.getSurfaceRenderState({ landingClearanceM: computeAssemblyBottomClearanceM(workshopBridge.getAssembly()) });
       const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());

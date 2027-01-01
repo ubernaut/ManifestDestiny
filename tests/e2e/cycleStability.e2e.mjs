@@ -43,8 +43,9 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
     visitedStars.add(st.sm.selectedSystemId);
 
     const bodies = st.bodiesSummary || [];
+    const isSolidClass = (b) => !b.isStar && b.radiusKm < 16_000 && !/gas|jupiter|neptune|hycean|ice-giant/i.test(b.planetClass || '');
     const atmoBody = !capturedAtmo
-      ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000 && b.surfacePressurePa >= 500)
+      ? bodies.find((b) => isSolidClass(b) && b.surfacePressurePa >= 500)
       : null;
     const carbonBody = !capturedCarbon
       ? bodies.find((b) => !b.isStar && /carbon/i.test(b.planetClass || ''))
@@ -52,7 +53,7 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
     if (carbonBody) sawCarbonBody = true;
     const landTarget = atmoBody
       || carbonBody
-      || ((cycle === 0 || cycle === 2) ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000) : null);
+      || ((cycle === 0 || cycle === 2) ? bodies.find((b) => isSolidClass(b)) : null);
 
     if (landTarget) {
       await page.getByTestId(`body-${landTarget.id}`).click();

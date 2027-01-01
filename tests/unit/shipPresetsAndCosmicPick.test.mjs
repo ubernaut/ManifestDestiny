@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   VNPROBE_SHIP_PRESETS,
   appendBlueprintToAssembly,
+  computeAssemblyAftNozzleOffsetM,
   computeAssemblyBottomClearanceM,
+  computeNextBlueprintAnchorPos,
   createPresetShipAssembly,
   createStarterVnProbeAssembly,
   deriveProbeCapabilitiesFromAssembly
@@ -101,6 +103,14 @@ test('thermal-radiator-fin boosts IR radiator area far above sunlit area and coo
   const oneFinAsm = appendBlueprintToAssembly(tugAsm, 'thermal-radiator-fin');
   const twoFinAsm = appendBlueprintToAssembly(oneFinAsm, 'thermal-radiator-fin');
   assert.ok(compileWorkshopAssembly(twoFinAsm).subCount >= twoFinAsm.parts.length);
+
+  // Confirm exact Port/Starboard mirror mounting clear of the Nb3Sn torus and forward of the W exhaust bell
+  const finPrimaries = twoFinAsm.parts.filter((p) => p.id.startsWith('thermal-radiator-fin-') && p.id.endsWith('-0'));
+  assert.equal(finPrimaries.length, 2);
+  assert.deepEqual(finPrimaries[0].pos, [-1.52, 0.24, -0.58]);
+  assert.deepEqual(finPrimaries[1].pos, [1.52, 0.24, -0.58]);
+  assert.deepEqual(computeNextBlueprintAnchorPos(tugAsm, 'thermal-radiator-fin'), [-1.52, 0.24, -0.58]);
+  assert.ok(Math.abs(computeAssemblyAftNozzleOffsetM(twoFinAsm) - 1.68) < 1e-6);
 
   const twoFinCaps = deriveProbeCapabilitiesFromAssembly(twoFinAsm, { localSolarFluxWM2: 0 });
   const radGain = twoFinCaps.radiatorAreaM2 - tugCaps.radiatorAreaM2;

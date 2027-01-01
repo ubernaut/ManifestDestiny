@@ -68,6 +68,19 @@ export function reconcileBodyPhysicalTaxonomy(spec) {
   return spec;
 }
 
+/**
+ * Determines whether a celestial body exposes a solid landable surface (rocky,
+ * ocean, volcanic, icy dwarf, or asteroid) rather than a star or gas/ice envelope.
+ */
+export function isSolidLandableBody(body) {
+  if (!body || body.isStar) return false;
+  const radiusM = Number(body.radiusM) || (Number(body.radiusKm) || 0) * 1000;
+  if (radiusM >= 1.6e7) return false;
+  const cls = String(body.planetClass || body.kind || '').toLowerCase();
+  if (/gas|jupiter|neptune|hycean|ice-giant/.test(cls)) return false;
+  return true;
+}
+
 export function createSolarSystemSim(device, synthesizedSystem, {
   asteroidCount = 512,
   coolingDurationS = COOLING_DURATION_S
