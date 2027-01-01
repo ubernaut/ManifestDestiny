@@ -3,6 +3,7 @@
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
 import { formatMassKg } from '../sim/resourceEconomy.js';
+import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);
@@ -252,6 +253,35 @@ export function createWorkshopUiController({
       bpList.append(card);
     }
     root.append(bpList);
+
+    // Complete Ship Class Refits (strictly resource-gated via tryAdoptBlueprintAssembly!)
+    root.append(el('h3', '', 'Ship Class Refits (Resource-Gated)'));
+    const presetList = el('div', 'list-scroll');
+    presetList.style.maxHeight = '145px';
+    for (const pr of VNPROBE_SHIP_PRESETS) {
+      const pCard = el('div', 'ws-card');
+      const top = el('div', 'item-top');
+      top.append(el('span', '', pr.name));
+      const pBtn = el('button', 'btn', 'Refit Craft');
+      pBtn.dataset.testid = `preset-${pr.id}`;
+      pBtn.addEventListener('click', () => {
+        const asm = createPresetShipAssembly(pr.id);
+        const res = bridge.tryAdoptBlueprintAssembly(asm);
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = pr.name;
+          onBuildBlocked?.();
+          showToast(`Blocked (${pr.name}): ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          showToast(`Refitted craft to ${pr.name}!`, 'success');
+        }
+        render();
+      });
+      pCard.append(top, el('p', 'muted', pr.description), pBtn);
+      presetList.append(pCard);
+    }
+    root.append(presetList);
 
     // Custom Primitive / Wings3D Part Builder with live BOM preview & Isotope selector
     root.append(el('h3', '', 'Custom Workshop Part'));

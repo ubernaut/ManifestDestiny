@@ -48,6 +48,21 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(galState.cosmology.ageGyr).toBeCloseTo(16.0, 2);
   await page.screenshot({ path: `${shotDir}/02-galaxy-select.png` });
 
+  // 2b. Pull smoothly out to Cosmic Web scale via Scale Ladder -> verify 16 Gyr spiral halo reticles!
+  await page.getByTestId('scale-stop-web').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getCameraState().log10SpanM > 23.8, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${shotDir}/13-cosmic-web-halos.png` });
+  await page.getByTestId('scale-stop-galaxy').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getCameraState().log10SpanM < 21.6, { timeout: 15_000 });
+  await page.waitForTimeout(300);
+
+  // 2c. Open & close `?` Help Manual modal
+  await page.getByTestId('open-help').click();
+  await expect(page.getByTestId('help-modal')).toBeVisible();
+  await page.getByTestId('close-help').click();
+  await expect(page.getByTestId('help-modal')).toHaveClass(/hidden/);
+
   // 3. CLICK AN ACTUAL LIVE GPU STAR MOTE ON #md-canvas!
   const beforeMote = await page.evaluate(() => window.__manifestDestiny.getLastPickedMote());
   const moteCandidates = await page.evaluate(() => {
@@ -92,6 +107,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(sysCam.log10SpanM).toBeLessThan(13.5);
   await expect(page.getByTestId('orbital-spectrograph')).toBeVisible();
   await expect(page.getByTestId('sph-status-card')).toBeVisible();
+  await page.getByTestId('sys-speed-16').click();
   await page.screenshot({ path: `${shotDir}/04-system-preview-true-scale.png` });
 
   // 6. Smoothly pull back to galaxy -> pick Star #3 -> simulate -> SPH geology -> true-scale planet close-up!

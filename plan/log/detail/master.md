@@ -105,11 +105,26 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7154.2 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability.e2e.mjs` 8.4 s across 4 distinct stars at `4×` nebular speed; `fullGameFlow.e2e.mjs` 36.1 s picking live GPU mote `#6567` `Kepler-677 M3V`; `multiplayerTwoTabs.e2e.mjs` 6.3 s; 0 console/page errors; `03` and `07` screenshots audited visually).
 
-### Next (Milestone 8 candidates)
+### Milestone 8 (Live GH Pages Deploy #7)
 
-- Live GH Pages production Playwright smoke check directly against `https://ubernaut.github.io/ManifestDestiny/` (verifying zero 404 assets, WebGPU boot, live `relay-config.json` WSS handshake, and `skip-bigbang` -> `GALAXY_SELECT`).
-- Deep `planetaryStructureGpu` solver telemetry (core temperature / pressure radial profile curve on `interiorCanvas.js`) for inspected worlds.
-- Sub-element **Wings3D crystal polytope & hollow-pipe/gear assembly presets** + **quick-build Blueprint Gallery** (Mining Rig, Deep-Space Relay, Heavy Cargo Barge, Fusion Tug) in Workshop Fabricator.
-- Keyboard shortcuts overlay modal (`?` hotkey) + **virtual touch thrust pad** on mobile viewports (`pointer: coarse` / `< 900px`) for mobile remote play!
+- **Cosmic Web Halo Reticles & Direct Picking:** Added golden/emerald halo reticles with population tags on 16 Gyr spiral halos in `src/ui/reticleOverlay.js` and canvas halo picking at `log10SpanM >= 22.0` in `src/main.js`, smoothly diving into any clicked spiral galaxy with zero hard cuts.
+- **Solar System Orbital Speed Controls:** Scaled `solarSystemSim.step` symplectic substepping up to `16×` and added `Pause / 1× / 4× / 16×` pills in `SYSTEM_PREVIEW`.
+- **3 Resource-Gated Ship Class Refit Presets:** Added `VNPROBE_SHIP_PRESETS` (`Deep-Core Harvester`, `Superconducting Fusion Tug`, `AlON Optical Recon Scout`) in `src/workshop/vnProbeBlueprints.js` and mounted `Refit Craft` buttons in `src/workshop/workshopUiController.js` routing strictly through `tryAdoptBlueprintAssembly`.
+- **Flight Manual Modal & Mobile Touch Pad:** Added `?` Help Manual modal (`open-help` / `help-modal` / `Escape` & `?` hotkeys) and a narrow-screen translucent touch flight pad (`touch-pad`) wired to `PROBE_PLAY` thrust/boost.
+- **Live GH Pages Production Verifier:** Added `scripts/verify-live-pages.mjs` asserting HTTP 200 and non-empty payloads for HTML, JS, CSS, and `relay-config.json`.
+
+### Verification (Milestone 8)
+
+- `npm test`: **31/31 passing** (including `tests/unit/shipPresetsAndCosmicPick.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7164.3 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability.e2e.mjs` 9.0 s, `fullGameFlow.e2e.mjs` 39.9 s picking live GPU mote `#4893` `Hydrae-188 M5V` + Cosmic Web halos + Help modal + `16×` speed, `multiplayerTwoTabs.e2e.mjs` 6.1 s; 0 console/page errors).
+- `node scripts/verify-live-pages.mjs`: **ALL LIVE ASSETS OK** (`https://ubernaut.github.io/ManifestDestiny/`).
+
+### Next (Milestone 9 candidates)
+
+- Live production headless Chromium smoke check against `https://ubernaut.github.io/ManifestDestiny/` (confirming zero runtime/WebGPU errors directly on GitHub Pages!).
+- Add **direct Cosmic Web halo click** test inside E2E when pulled out to `13-cosmic-web-halos.png`.
+- Add **planetary ring shadow / crescent eclipse shading** & richer **gas-giant storm band vortices** in `SPHERE_WGSL`.
+- Add **custom orbital beacon / structure naming** + **PeerCompute chat/ping flare** inside a star system so explorers can message/signal each other directly!
 
 

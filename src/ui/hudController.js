@@ -87,7 +87,13 @@ export function createHudController({
   resetBtn.style.padding = '3px 7px';
   resetBtn.style.fontSize = '10px';
   resetBtn.addEventListener('click', () => callbacks.onResetSave?.());
-  netPill.append(netDot, netText, inviteBtn, muteBtn, resetBtn);
+  const helpBtn = el('button', 'btn', '?');
+  helpBtn.dataset.testid = 'open-help';
+  helpBtn.style.padding = '3px 7px';
+  helpBtn.style.fontSize = '10px';
+  helpBtn.setAttribute('aria-label', 'Open controls and physics guide');
+  helpBtn.addEventListener('click', () => toggleHelpModal());
+  netPill.append(netDot, netText, inviteBtn, muteBtn, helpBtn, resetBtn);
   topbar.append(brand, telemetry, netPill);
 
   const middle = el('div', 'hud-middle');
@@ -185,7 +191,65 @@ export function createHudController({
   const toastEl = el('div', 'toast hidden', '');
   toastEl.id = 'md-toast';
   bottom.append(scaleLadder, hint, toastEl);
-  rootEl.append(topbar, middle, bottom);
+
+  // Mobile Touch Flight Pad (shown only in PROBE_PLAY on <=900px viewports)
+  const touchPad = el('div', 'touch-pad hud-interactive hidden');
+  touchPad.dataset.testid = 'touch-pad';
+  const touchDirs = [
+    { label: '▲', vec: [0, 0, -1], boost: false },
+    { label: '◀', vec: [-1, 0, 0], boost: false },
+    { label: '▼', vec: [0, 0, 1], boost: false },
+    { label: '▶', vec: [1, 0, 0], boost: false },
+    { label: 'Boost', vec: [0, 0, -1], boost: true }
+  ];
+  for (const td of touchDirs) {
+    const tb = el('button', 'btn', td.label);
+    tb.style.padding = '6px 9px';
+    tb.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      callbacks.onTouchThrust?.(td.vec, td.boost);
+    });
+    const stopTouch = () => callbacks.onTouchThrust?.([0, 0, 0], false);
+    tb.addEventListener('pointerup', stopTouch);
+    tb.addEventListener('pointerleave', stopTouch);
+    tb.addEventListener('pointercancel', stopTouch);
+    touchPad.append(tb);
+  }
+
+  // Help / Controls & Physics Manual Modal
+  const helpBackdrop = el('div', 'help-modal-backdrop hud-interactive hidden');
+  helpBackdrop.id = 'md-help-modal';
+  helpBackdrop.dataset.testid = 'help-modal';
+  const helpCard = el('div', 'help-modal');
+  const helpHead = el('h2', '', 'Manifest Destiny — Flight & Physics Manual');
+  const helpClose = el('button', 'btn', 'Close');
+  helpClose.dataset.testid = 'close-help';
+  helpClose.addEventListener('click', () => setHelpVisible(false));
+  helpHead.append(helpClose);
+  const sections = [
+    { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; click ANY live star mote (double-click to dive) in a spiral galaxy to collapse its nebula in realtime.' },
+    { title: 'VNProbe Flight & Resource Harvesting', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle mining laser, F follow/overview, G back to galaxy, B toggle Workshop. Xbox gamepads supported automatically. Harvest exact elemental mass before building.' },
+    { title: 'Resource-Gated ULG2 Workshop', text: '49 real ULG2 materials (including SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), isotopes, Wings3D B-rep primitives & Smooth/Hollow ops, live multiphysics DAG testing, material swaps (85% recycle refund), 3 Ship Class Refits, and PeerCompute blueprint sharing.' }
+  ];
+  helpCard.append(helpHead);
+  for (const sec of sections) {
+    const box = el('div', 'ws-card');
+    box.append(el('div', 'item-top', sec.title), el('p', 'muted', sec.text));
+    helpCard.append(box);
+  }
+  helpBackdrop.append(helpCard);
+  helpBackdrop.addEventListener('click', (ev) => {
+    if (ev.target === helpBackdrop) setHelpVisible(false);
+  });
+
+  function setHelpVisible(show) {
+    helpBackdrop.classList.toggle('hidden', !show);
+  }
+  function toggleHelpModal() {
+    helpBackdrop.classList.toggle('hidden');
+  }
+
+  rootEl.append(topbar, middle, touchPad, bottom, helpBackdrop);
 
   let toastTimer = null;
   function clearToast() {
@@ -207,6 +271,7 @@ export function createHudController({
 
   let lastRenderedPhase = null;
   let lastSelectionKey = '';
+  let lastSysSpeed = 1;
 
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem }) {
     leftPanel.replaceChildren();
@@ -297,6 +362,28 @@ export function createHudController({
     focusBtn.dataset.testid = 'toggle-planet-focus';
     focusBtn.addEventListener('click', () => callbacks.onTogglePlanetFocus?.());
     leftPanel.append(focusBtn);
+
+    const spdRow = el('div', 'btn-row');
+    const activeSpd = Number(lastSysSpeed) || 1;
+    for (const sp of [
+      { mult: 0, label: 'Pause' },
+      { mult: 1, label: '1×' },
+      { mult: 4, label: '4×' },
+      { mult: 16, label: '16×' }
+    ]) {
+      const sb = el('button', `btn${Math.abs(activeSpd - sp.mult) < 0.1 ? ' primary' : ''}`, sp.label);
+      sb.dataset.testid = `sys-speed-${sp.mult}`;
+      sb.style.padding = '4px 5px';
+      sb.style.fontSize = '10px';
+      sb.addEventListener('click', () => {
+        lastSysSpeed = sp.mult;
+        callbacks.onSetSystemSpeed?.(sp.mult);
+        for (const sib of spdRow.children) sib.classList.remove('primary');
+        sb.classList.add('primary');
+      });
+      spdRow.append(sb);
+    }
+    leftPanel.append(spdRow);
 
     const backBtn = el('button', 'btn warn', '← Back to Galaxy (Try Another Star)');
     backBtn.id = 'btn-back-galaxy';
@@ -515,6 +602,7 @@ export function createHudController({
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
+    touchPad.classList.toggle('hidden', phase !== GAME_PHASES.PROBE_PLAY);
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
     rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
     rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
@@ -590,6 +678,8 @@ export function createHudController({
   return Object.freeze({
     update,
     showToast,
-    clearToast
+    clearToast,
+    toggleHelpModal,
+    setHelpVisible
   });
 }

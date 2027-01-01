@@ -184,6 +184,10 @@ async function boot() {
   let activePickPromise = null;
   let trackFrameCounter = 0;
   let lastProjectedBodies = [];
+  let lastProjectedHalos = [];
+  let systemTimeScale = 1.0;
+  let touchThrustVec = [0, 0, 0];
+  let touchBoost = false;
   let planetFocusMode = false;
   let followProbeCamera = true;
   let selectedWorkshopGizmoPos = null;
@@ -599,6 +603,14 @@ async function boot() {
       onSetNebulaSpeed: (mult) => {
         nebularSim?.setTimeScale(mult);
       },
+      onSetSystemSpeed: (mult) => {
+        const v = Number(mult);
+        systemTimeScale = Number.isFinite(v) ? clamp(v, 0, 16) : 1.0;
+      },
+      onTouchThrust: (vec, boost) => {
+        touchThrustVec = Array.isArray(vec) ? [Number(vec[0]) || 0, Number(vec[1]) || 0, Number(vec[2]) || 0] : [0, 0, 0];
+        touchBoost = Boolean(boost);
+      },
       onBackToGalaxy: () => {
         backOutToGalaxySmooth();
       },
@@ -806,6 +818,10 @@ async function boot() {
       hud.update(buildHudContext(true));
     } else if (e.code === 'KeyG' && (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY)) {
       backOutToGalaxySmooth();
+    } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
+      hud.toggleHelpModal();
+    } else if (e.code === 'Escape') {
+      hud.setHelpVisible(false);
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -917,6 +933,31 @@ async function boot() {
     if (!lastRenderFrame) return;
     const phase = sm.getState().phase;
     if (phase === GAME_PHASES.GALAXY_SELECT && galaxySim) {
+      const camNow = continuousCam.getSnapshot();
+      // At Cosmic Web scale (>= 10^22 m), click golden/emerald galaxy halos directly!
+      if (camNow.log10SpanM >= 22.0 && lastProjectedHalos.length > 0) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = canvas.width / Math.max(1, rect.width);
+        const sx = (clientX - rect.left) * dpr;
+        const sy = (clientY - rect.top) * dpr;
+        const ndcX = (sx / canvas.width) * 2 - 1;
+        const ndcY = 1 - (sy / canvas.height) * 2;
+        const ray = rayFromCameraScreen(
+          lastRenderFrame.eye,
+          lastRenderFrame.target,
+          [0, 1, 0],
+          camNow.fovYRad,
+          canvas.width / Math.max(1, canvas.height),
+          ndcX,
+          ndcY
+        );
+        const hCands = lastProjectedHalos.map((h) => ({ id: h.id, pos: h.posChart, radius: 0.45 }));
+        const hHit = pickNearestCandidate(hCands, ray, lastRenderFrame.vp, canvas.width, canvas.height, sx, sy, { screenPickRadiusPx: 34 * dpr });
+        if (hHit) {
+          enterGalaxySelect(hHit.id);
+          return;
+        }
+      }
       const res = await pickGalaxyMoteAtClientPos(clientX, clientY, { isHover: false });
       if (res?.starSys) {
         selectStarMote(res.starSys, { announce: true });
@@ -1146,7 +1187,9 @@ async function boot() {
       }
     }
     if (systemSim) {
-      const orbitTimeScale = (phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD) ? 0.0 : (planetFocusMode ? 0.08 : 1.0);
+      const orbitTimeScale = (phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD)
+        ? 0.0
+        : (planetFocusMode ? Math.min(0.25, systemTimeScale * 0.15) : systemTimeScale);
       systemSim.step(dtS, { timeScale: orbitTimeScale });
     }
 
@@ -1179,17 +1222,38 @@ async function boot() {
     const peerMarkers = [];
 
     // 1. L0 Cosmic Web (true Mpc scale!)
+    lastProjectedHalos = [];
     if (currentWeights.cosmo > 0.01) {
+      const cosmoWs = MPC_M / cam.chartScaleM;
       particleClouds.push({
         buffer: cosmologySim.getResidentBuffer(),
         count: cosmologySim.getParticleCount(),
         mode: 0,
-        worldScale: MPC_M / cam.chartScaleM,
+        worldScale: cosmoWs,
         pointSize: clamp(0.18 * Math.pow(10, clamp(24.6 - cam.log10SpanM, -0.5, 0.5)), 0.06, 0.42),
         alphaGain: 0.72 * currentWeights.cosmo,
         offsetHi: cosmoFocusMpc,
         cmbNorm
       });
+      if (currentWeights.cosmo > 0.08 && cosmologySim.getState().reached16Gyr) {
+        const halfBox = cosmologySim.getBoxLengthMpc() * 0.5;
+        const popCounts = net.getSnapshot().countsByGalaxy || {};
+        for (const g of cosmologySim.getGalaxies()) {
+          if (!g.isSpiral && activeGalaxy?.id !== g.id) continue;
+          lastProjectedHalos.push({
+            id: g.id,
+            name: g.name,
+            isSpiral: g.isSpiral,
+            playerCount: popCounts[g.id] || 0,
+            isActive: activeGalaxy?.id === g.id,
+            posChart: [
+              (halfBox + (g.posMpc?.[0] || 0) - cosmoFocusMpc[0]) * cosmoWs,
+              (halfBox + (g.posMpc?.[1] || 0) - cosmoFocusMpc[1]) * cosmoWs,
+              (halfBox + (g.posMpc?.[2] || 0) - cosmoFocusMpc[2]) * cosmoWs
+            ]
+          });
+        }
+      }
     }
 
     // 2. L1 Spiral Galaxy (live 8,192-star GPU buffer — NO fake yellow spheres!)
@@ -1447,7 +1511,7 @@ async function boot() {
         const depletions = net.getDepletionsMap();
 
         if (phase === GAME_PHASES.PROBE_PLAY) {
-          let tx = 0, ty = 0, tz = 0;
+          let tx = touchThrustVec[0], ty = touchThrustVec[1], tz = touchThrustVec[2];
           if (keys.has('KeyW') || keys.has('ArrowUp')) tz -= 1;
           if (keys.has('KeyS') || keys.has('ArrowDown')) tz += 1;
           if (keys.has('KeyA') || keys.has('ArrowLeft')) tx -= 1;
@@ -1467,7 +1531,7 @@ async function boot() {
           const driveScale = clamp(cam.spanM * 1e-7, 4.0, 24_000);
           stepProbePhysics(probeState, bodies, caps, {
             thrustVec: [tx, ty, tz],
-            boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
+            boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
             brake: keys.has('ControlLeft') || Boolean(gp?.brake > 0.3),
             inertialDamper: true,
             driveScale
@@ -1692,6 +1756,8 @@ async function boot() {
       dpr: Math.min(window.devicePixelRatio || 1, 2),
       log10SpanM: cam.log10SpanM,
       rightPanelWide: workshopMode,
+      cosmoAlpha: currentWeights.cosmo,
+      galaxyHalos: lastProjectedHalos,
       galaxyAlpha: currentWeights.galaxy,
       selectedMote: selectedMoteMarker,
       hoverMote: hoverMoteMarker,

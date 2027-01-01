@@ -482,3 +482,87 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     bom
   });
 }
+
+export const VNPROBE_SHIP_PRESETS = Object.freeze([
+  Object.freeze({
+    id: 'deep-core-harvester',
+    name: 'Deep-Core Harvester',
+    description: 'Twin Cu/SiO2 mining beams, twin Al cargo canisters, wide Si solar wings.'
+  }),
+  Object.freeze({
+    id: 'fusion-tug',
+    name: 'Superconducting Fusion Tug',
+    description: 'Ti/W frame, Nb3Sn toroidal magnet, UO2 U-235 core, high-current Cu Lorentz coils.'
+  }),
+  Object.freeze({
+    id: 'alon-recon-scout',
+    name: 'AlON Optical Recon Scout',
+    description: 'Lightweight Ti chassis, transparent AlON spinel dome, SiC shields, Au relay.'
+  })
+]);
+
+export function createPresetShipAssembly(presetId) {
+  const baseEnv = {
+    schema: ULG_WORKSHOP_ASSEMBLY_SCHEMA,
+    environment: 'deep_space',
+    floorEnabled: false,
+    gravityEnabled: false,
+    workingScaleM: 4.0
+  };
+  if (presetId === 'deep-core-harvester') {
+    return normalizeWorkshopAssembly({
+      ...baseEnv,
+      id: 'preset-deep-core-harvester',
+      name: 'Deep-Core Harvester',
+      description: 'Heavy elemental mining & cargo hauling VNProbe refit.',
+      parts: [
+        { id: 'hull', name: 'Ti Core Chassis', shape: 'Box', material: 'Ti', pos: [0, 0, 0], rotDeg: [0, 0, 0], scale: [0.62, 0.45, 0.92], weldGroupId: 'vnprobe-frame', tempK: 280 },
+        { id: 'cargo-port', name: 'Al Ore Hopper Port', shape: 'Cylinder', material: 'Al', pos: [-0.72, 0.42, 0.0], rotDeg: [0, 0, 0], scale: [0.34, 0.42, 0.34], weldGroupId: 'vnprobe-frame', tempK: 270 },
+        { id: 'cargo-stbd', name: 'Al Ore Hopper Stbd', shape: 'Cylinder', material: 'Al', pos: [0.72, 0.42, 0.0], rotDeg: [0, 0, 0], scale: [0.34, 0.42, 0.34], weldGroupId: 'vnprobe-frame', tempK: 270 },
+        { id: 'mine-l', name: 'Cu Emitter Port', shape: 'Cylinder', material: 'Cu', pos: [-0.32, -0.1, 1.05], rotDeg: [90, 0, 0], scale: [0.16, 0.34, 0.16], coilCurrentA: 640, weldGroupId: 'vnprobe-frame', tempK: 310 },
+        { id: 'lens-l', name: 'SiO2 Optic Port', shape: 'Sphere', material: 'SiO2', pos: [-0.32, -0.1, 1.38], rotDeg: [0, 0, 0], scale: [0.12, 0.12, 0.12], weldGroupId: 'vnprobe-frame', tempK: 295 },
+        { id: 'mine-r', name: 'Cu Emitter Stbd', shape: 'Cylinder', material: 'Cu', pos: [0.32, -0.1, 1.05], rotDeg: [90, 0, 0], scale: [0.16, 0.34, 0.16], coilCurrentA: 640, weldGroupId: 'vnprobe-frame', tempK: 310 },
+        { id: 'lens-r', name: 'SiO2 Optic Stbd', shape: 'Sphere', material: 'SiO2', pos: [0.32, -0.1, 1.38], rotDeg: [0, 0, 0], scale: [0.12, 0.12, 0.12], weldGroupId: 'vnprobe-frame', tempK: 295 },
+        { id: 'wing-l', name: 'Si Array Port', shape: 'Box', material: 'Si', pos: [-1.45, 0, 0], rotDeg: [0, 0, 0], scale: [0.95, 0.03, 0.56], weldGroupId: 'vnprobe-frame', tempK: 290 },
+        { id: 'wing-r', name: 'Si Array Stbd', shape: 'Box', material: 'Si', pos: [1.45, 0, 0], rotDeg: [0, 0, 0], scale: [0.95, 0.03, 0.56], weldGroupId: 'vnprobe-frame', tempK: 290 },
+        { id: 'nozzle', name: 'W Main Nozzle', shape: 'Cone', material: 'W', pos: [0, 0, -1.16], rotDeg: [90, 0, 0], scale: [0.32, 0.28, 0.32], weldGroupId: 'vnprobe-frame', tempK: 420 }
+      ]
+    });
+  }
+  if (presetId === 'fusion-tug') {
+    return normalizeWorkshopAssembly({
+      ...baseEnv,
+      id: 'preset-fusion-tug',
+      name: 'Superconducting Fusion Tug',
+      description: 'High-thrust nuclear-electric deep-space pusher.',
+      parts: [
+        { id: 'hull', name: 'Ti Spine Truss', shape: 'Box', material: 'Ti', pos: [0, 0, 0.1], rotDeg: [0, 0, 0], scale: [0.50, 0.40, 1.05], weldGroupId: 'vnprobe-frame', tempK: 280 },
+        { id: 'core', name: 'UO2 Fissile Core', shape: 'Cylinder', material: 'UO2', isotope: 'U-235', pos: [0, 0, -0.35], rotDeg: [90, 0, 0], scale: [0.22, 0.28, 0.22], weldGroupId: 'vnprobe-frame', tempK: 680 },
+        { id: 'sc-coil', name: 'Nb3Sn Magnet Torus', shape: 'Torus', material: 'Nb3Sn', pos: [0, 0, -0.78], rotDeg: [90, 0, 0], scale: [0.62, 0.11, 0.62], coilCurrentA: 2400, weldGroupId: 'vnprobe-frame', tempK: 10 },
+        { id: 'cu-ring', name: 'Cu Lorentz Stator', shape: 'Torus', material: 'Cu', pos: [0, 0, -1.04], rotDeg: [90, 0, 0], scale: [0.54, 0.09, 0.54], coilCurrentA: 1800, weldGroupId: 'vnprobe-frame', tempK: 315 },
+        { id: 'nozzle', name: 'W Exhaust Bell', shape: 'Tube', material: 'W', pos: [0, 0, -1.32], rotDeg: [90, 0, 0], scale: [0.42, 0.36, 0.42], innerRadiusRatio: 0.68, weldGroupId: 'vnprobe-frame', tempK: 520 },
+        { id: 'rad-l', name: 'Fe Radiator Port', shape: 'Box', material: 'Fe', pos: [-1.05, 0, 0.2], rotDeg: [0, 0, 0], scale: [0.56, 0.04, 0.68], weldGroupId: 'vnprobe-frame', tempK: 340 },
+        { id: 'rad-r', name: 'Fe Radiator Stbd', shape: 'Box', material: 'Fe', pos: [1.05, 0, 0.2], rotDeg: [0, 0, 0], scale: [0.56, 0.04, 0.68], weldGroupId: 'vnprobe-frame', tempK: 340 }
+      ]
+    });
+  }
+  if (presetId === 'alon-recon-scout') {
+    return normalizeWorkshopAssembly({
+      ...baseEnv,
+      id: 'preset-alon-recon-scout',
+      name: 'AlON Optical Recon Scout',
+      description: 'Fast transparent-spinel optical surveyor with SiC heat shields.',
+      parts: [
+        { id: 'hull', name: 'Ti Scout Body', shape: 'Box', material: 'Ti', pos: [0, 0, 0], rotDeg: [0, 0, 0], scale: [0.40, 0.30, 0.68], weldGroupId: 'vnprobe-frame', tempK: 275 },
+        { id: 'dome', name: 'AlON Sensor Dome', shape: 'Sphere', material: 'AlON', pos: [0, 0.14, 0.72], rotDeg: [0, 0, 0], scale: [0.28, 0.24, 0.28], weldGroupId: 'vnprobe-frame', tempK: 265 },
+        { id: 'shield-l', name: 'SiC Heat Shield Port', shape: 'Box', material: 'SiC', pos: [-0.62, 0, 0.35], rotDeg: [0, 20, 0], scale: [0.34, 0.04, 0.45], weldGroupId: 'vnprobe-frame', tempK: 300 },
+        { id: 'shield-r', name: 'SiC Heat Shield Stbd', shape: 'Box', material: 'SiC', pos: [0.62, 0, 0.35], rotDeg: [0, -20, 0], scale: [0.34, 0.04, 0.45], weldGroupId: 'vnprobe-frame', tempK: 300 },
+        { id: 'dish', name: 'Au Telemetry Relay', shape: 'Sphere', material: 'Au', pos: [0, 0.48, -0.15], rotDeg: [0, 0, 0], scale: [0.16, 0.16, 0.16], weldGroupId: 'vnprobe-frame', tempK: 270 },
+        { id: 'wing-l', name: 'Si Wing Port', shape: 'Box', material: 'Si', pos: [-1.05, 0, -0.1], rotDeg: [0, 0, 0], scale: [0.58, 0.025, 0.38], weldGroupId: 'vnprobe-frame', tempK: 280 },
+        { id: 'wing-r', name: 'Si Wing Stbd', shape: 'Box', material: 'Si', pos: [1.05, 0, -0.1], rotDeg: [0, 0, 0], scale: [0.58, 0.025, 0.38], weldGroupId: 'vnprobe-frame', tempK: 280 },
+        { id: 'coil', name: 'Cu Micro-Drive', shape: 'Torus', material: 'Cu', pos: [0, 0, -0.78], rotDeg: [90, 0, 0], scale: [0.32, 0.06, 0.32], coilCurrentA: 800, weldGroupId: 'vnprobe-frame', tempK: 310 }
+      ]
+    });
+  }
+  return createStarterVnProbeAssembly();
+}

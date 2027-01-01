@@ -93,6 +93,8 @@ export function createReticleOverlay(canvasEl) {
     dpr = 1,
     log10SpanM = 20,
     rightPanelWide = false,
+    cosmoAlpha = 0,
+    galaxyHalos = [],
     galaxyAlpha = 0,
     selectedMote = null,
     hoverMote = null,
@@ -140,6 +142,26 @@ export function createReticleOverlay(canvasEl) {
       ctx.fillStyle = color;
       ctx.fillText(text, tx + padX, ty + h * 0.5 + 0.5);
       return true;
+    }
+
+    // 0. Cosmic Web 16 Gyr spiral galaxy halo reticles
+    if (cosmoAlpha > 0.12 && galaxyHalos.length > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, cosmoAlpha);
+      for (const h of galaxyHalos) {
+        const pt = toScreen(vp, h.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const isPop = (h.playerCount || 0) > 0;
+        const color = h.isActive || isPop ? '#4ade80' : '#ffb65c';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = h.isActive ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, h.isActive ? 12 : 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+        const tag = `${h.name}${isPop ? ` · ${h.playerCount} plyr` : ''}`;
+        drawTag(tag, pt.x + 14, pt.y, h.isActive ? '#d6fbe3' : '#ffebc4', h.isActive ? 'rgba(74,222,128,0.55)' : null, Boolean(h.isActive));
+      }
+      ctx.restore();
     }
 
     // 1. Galaxy live GPU star mote reticles (NO fake 3D spheres!)
