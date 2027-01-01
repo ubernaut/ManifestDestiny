@@ -53,12 +53,37 @@ function formatThermalTitle(probeThermal, solarRadiationAccel) {
   return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
 }
 
-function formatFleetReadout(fleetSummary) {
+export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel) {
+  const flux = Math.max(0, Number(localSolarFluxWM2) || 0);
+  let fluxStr;
+  if (flux >= 1e6) {
+    fluxStr = `${(flux / 1e6).toFixed(2)} MW/m²`;
+  } else if (flux >= 1000) {
+    fluxStr = `${(flux / 1000).toFixed(1)} kW/m²`;
+  } else {
+    fluxStr = `${Math.round(flux)} W/m²`;
+  }
+  const tK = Math.round(probeThermal?.equilibriumTempK || 275);
+  const status = probeThermal?.status || 'Nominal';
+  const color = status === 'Thermal Alert'
+    ? '#ff7b88'
+    : (status === 'Warm' ? '#fbbf24' : '');
+  return {
+    text: `${fluxStr} · ${tK} K (${status})`,
+    title: `T_hull ${tK} K · ${formatThermalTitle(probeThermal, solarRadiationAccel)}`,
+    color
+  };
+}
+
+export function formatFleetReadout(fleetSummary) {
   const count = fleetSummary?.count || 0;
   const activeMiners = fleetSummary?.activeMiners || 0;
   const mined = fleetSummary?.totalFleetHarvestedKg || 0;
   const rate = fleetSummary?.totalHarvestRateKgS || 0;
-  return `Child Probes: ${count} (${activeMiners} mining${mined > 10 ? ` · ${formatMassKg(mined)}` : ''}${rate > 1 ? ` · +${Math.round(rate)}/s` : ''})`;
+  if (count > 0 && activeMiners > 0 && mined > 10) {
+    return `Child Probes: ${count} · ${formatMassKg(mined)}${rate > 1 ? ` (+${Math.round(rate)}/s)` : ''}`;
+  }
+  return `Child Probes: ${count} (${activeMiners} mining${rate > 1 ? ` · +${Math.round(rate)}/s` : ''})`;
 }
 
 function appendIsotopeLine(parentEl, inventorySnap) {
@@ -735,15 +760,16 @@ export function createHudController({
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
     const selBody = (bodies || []).find((b) => b.id === (probeState?.targetBodyId || selectedBodyId));
-    const flux = Number(localSolarFluxWM2) || 0;
     const dvStr = propulsionBudget ? ` · Δv ${(propulsionBudget.deltaVMS / 1000).toFixed(1)} km/s` : '';
     const massLine = el('div', 'item-sub', `${formatMassKg(capabilities?.totalMassKg || 0)} · ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN${dvStr}`);
     massLine.id = 'md-probe-live-mass';
     const powerLine = el('div', 'item-sub', formatProbePowerLine(capabilities, probeState));
     powerLine.id = 'md-probe-live-power';
-    const thermalLine = el('div', 'item-sub', `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(probeThermal?.equilibriumTempK || 275)} K (${probeThermal?.status || 'Nominal'})`);
+    const thermalDisp = formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel);
+    const thermalLine = el('div', 'item-sub', thermalDisp.text);
     thermalLine.id = 'md-probe-live-thermal';
-    thermalLine.title = formatThermalTitle(probeThermal, solarRadiationAccel);
+    thermalLine.title = thermalDisp.title;
+    thermalLine.style.color = thermalDisp.color;
     thermalLine.dataset.testid = 'probe-thermal-readout';
     const selProf = selBody?.elementalProfile || null;
     const effMult = selProf?.orbitalRateMultiplier || 1;
@@ -1248,9 +1274,10 @@ export function createHudController({
       }
       const tEl = document.getElementById('md-probe-live-thermal');
       if (tEl) {
-        const flux = Number(ctx.localSolarFluxWM2) || 0;
-        tEl.textContent = `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(ctx.probeThermal?.equilibriumTempK || 275)} K (${ctx.probeThermal?.status || 'Nominal'})`;
-        tEl.title = formatThermalTitle(ctx.probeThermal, ctx.solarRadiationAccel);
+        const td = formatProbeThermalDisplay(ctx.localSolarFluxWM2, ctx.probeThermal, ctx.solarRadiationAccel);
+        tEl.textContent = td.text;
+        tEl.title = td.title;
+        tEl.style.color = td.color;
       }
       const tgEl = document.getElementById('md-probe-live-target');
       if (tgEl && ctx.targetRangeLabel) {

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSurfaceSceneOverlays } from '../../src/render/surfaceSceneBuilder.js';
+import {
+  WORKSHOP_OVERLAY_FOV_Y_RAD,
+  buildSurfaceSceneOverlays,
+  computeSurfaceWorkshopCamera
+} from '../../src/render/surfaceSceneBuilder.js';
 import {
   formatOrbitalDisplay,
   formatProbePowerLine,
@@ -96,4 +100,24 @@ test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, f
   assert.equal(dustRes.surfBoxes.length, 6);
   assert.ok(dustRes.surfBoxes[0].emissive <= 0.25);
   assert.deepEqual(dustRes.surfBoxes[0].scale, [0.055, 0.055, 0.055]);
+});
+
+test('computeSurfaceWorkshopCamera reproduces eyeSurf - pPos even with target offset and ground clamp', () => {
+  const pPos = [12, 3.65, -8];
+  const tgtSurf = [12, 4.30, -8]; // +0.65 m sky-framing target offset
+  const eyeSurf = [18.4, 5.80, 2.5]; // clamped above ground height
+  const wCam = computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf);
+  assert.equal(wCam.fovYRad, WORKSHOP_OVERLAY_FOV_Y_RAD);
+  assert.ok(Math.abs(wCam.target[1] - 0.65) < 1e-6);
+
+  const cp = Math.cos(wCam.pitch);
+  const sp = Math.sin(wCam.pitch);
+  const reconstructedEyeRel = [
+    wCam.target[0] + wCam.distance * cp * Math.sin(wCam.yaw),
+    wCam.target[1] + wCam.distance * sp,
+    wCam.target[2] + wCam.distance * cp * Math.cos(wCam.yaw)
+  ];
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(Math.abs(reconstructedEyeRel[i] - (eyeSurf[i] - pPos[i])) < 1e-6, `Axis ${i} mismatch`);
+  }
 });

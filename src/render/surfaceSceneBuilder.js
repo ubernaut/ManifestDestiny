@@ -2,6 +2,36 @@
 // probe ground shadow, and solar corona overlays.
 import { clamp } from '../core/deterministicRng.js';
 
+/** Matches hardcoded fovRad in ULG2 ulgWorkshopRenderer.js so terrain and Workshop PBR align pixel-for-pixel. */
+export const WORKSHOP_OVERLAY_FOV_Y_RAD = 0.72;
+
+/**
+ * Derives Workshop overlay camera parameters matching the exact surface terrain eyeSurf/tgtSurf
+ * view vector around probe origin `pPos`, preventing vertical float from target offset or ground clamp.
+ */
+export function computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf, fovYRad = WORKSHOP_OVERLAY_FOV_Y_RAD) {
+  const px = Number(pPos?.[0]) || 0;
+  const py = Number(pPos?.[1]) || 0;
+  const pz = Number(pPos?.[2]) || 0;
+  const ex = Number(eyeSurf?.[0]) || 0;
+  const ey = Number(eyeSurf?.[1]) || 0;
+  const ez = Number(eyeSurf?.[2]) || 0;
+  const tx = Number(tgtSurf?.[0]) || 0;
+  const ty = Number(tgtSurf?.[1]) || 0;
+  const tz = Number(tgtSurf?.[2]) || 0;
+  const dx = ex - tx;
+  const dy = ey - ty;
+  const dz = ez - tz;
+  const distance = Math.max(0.5, Math.hypot(dx, dy, dz));
+  return {
+    yaw: Math.atan2(dx, dz),
+    pitch: Math.asin(clamp(dy / distance, -0.99, 0.99)),
+    distance,
+    target: [tx - px, ty - py, tz - pz],
+    fovYRad
+  };
+}
+
 /**
  * Builds all surface-mode visual overlays from the current surface sim state,
  * PeerCompute structures, and sky ephemeris.

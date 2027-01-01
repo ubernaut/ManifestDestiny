@@ -76,10 +76,15 @@ export function createReticleOverlay(canvasEl) {
     return { x: sx, y: sy, depth: ndc[2] };
   }
 
-  function overlapsAny(box, placed) {
+  function overlapsAny(box, placed, padX = 4, padY = 3) {
     for (let i = 0; i < placed.length; i += 1) {
       const b = placed[i];
-      if (box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y) {
+      if (
+        box.x - padX < b.x + b.w
+        && box.x + box.w + padX > b.x
+        && box.y - padY < b.y + b.h
+        && box.y + box.h + padY > b.y
+      ) {
         return true;
       }
     }
