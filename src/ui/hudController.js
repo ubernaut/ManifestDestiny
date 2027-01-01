@@ -127,6 +127,27 @@ export function createHudController({
   nebTrack.append(nebFill);
   const nebStats = el('p', 'item-sub', '');
   nebStats.id = 'md-neb-stats';
+  const nebSpeedRow = el('div', 'btn-row');
+  const nebSpeedBtns = {};
+  for (const sp of [
+    { mult: 0, label: 'Pause' },
+    { mult: 1, label: '1×' },
+    { mult: 2, label: '2×' },
+    { mult: 4, label: '4×' }
+  ]) {
+    const sb = el('button', `btn${sp.mult === 1 ? ' primary' : ''}`, sp.label);
+    sb.dataset.testid = `neb-speed-${sp.mult}`;
+    sb.style.padding = '4px 6px';
+    sb.style.fontSize = '10.5px';
+    sb.addEventListener('click', () => {
+      callbacks.onSetNebulaSpeed?.(sp.mult);
+      for (const [m, node] of Object.entries(nebSpeedBtns)) {
+        node.classList.toggle('primary', Number(m) === sp.mult);
+      }
+    });
+    nebSpeedBtns[sp.mult] = sb;
+    nebSpeedRow.append(sb);
+  }
   const nebBtns = el('div', 'btn-row');
   const nebFast = el('button', 'btn primary', 'Complete Coalescence');
   nebFast.id = 'btn-neb-complete';
@@ -137,7 +158,7 @@ export function createHudController({
   nebBack.dataset.testid = 'neb-back-galaxy';
   nebBack.addEventListener('click', () => callbacks.onBackToGalaxy?.());
   nebBtns.append(nebFast, nebBack);
-  nebularCard.append(nebTitle, nebStage, nebTrack, nebStats, nebBtns);
+  nebularCard.append(nebTitle, nebStage, nebTrack, nebStats, nebSpeedRow, nebBtns);
 
   middle.append(bigBangCard, leftPanel, nebularCard, rightPanel);
 
@@ -507,7 +528,10 @@ export function createHudController({
       nebTitle.textContent = `Nebular Genesis: ${ctx.selectedStarName || 'Star System'}`;
       nebStage.textContent = nebularState.stageLabel;
       nebFill.style.width = `${(nebularState.progress * 100).toFixed(1)}%`;
-      nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} coalescing cores`;
+      nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} cores · ${nebularState.timeScale === 0 ? 'PAUSED' : `${nebularState.timeScale}×`}`;
+      for (const [m, node] of Object.entries(nebSpeedBtns)) {
+        node.classList.toggle('primary', Math.abs(Number(m) - nebularState.timeScale) < 0.05);
+      }
       hint.textContent = 'Drag: Orbit · Wheel: Zoom · Realtime GPU protoplanetary disk coalescence';
     } else if (phase === GAME_PHASES.GALAXY_SELECT) {
       hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom · Click any star mote · Double-click: Dive & Simulate';

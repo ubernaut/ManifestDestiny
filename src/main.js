@@ -44,7 +44,7 @@ import { pickNearestCandidate, projectWorldToNdc, rayFromCameraScreen } from './
 import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } from './ui/hudController.js';
 import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
-import { clearGameState, loadGameState, saveGameState } from './core/saveStore.js';
+import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -259,12 +259,25 @@ async function boot() {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
       sm.transition(GAME_PHASES.PROBE_PLAY);
+      audio.playWarpWhoosh();
       continuousCam.flyTo({ log10SpanM: 1.15, durationS: 0.9 });
       hudRef?.update(buildHudContext(true));
     },
     onSelectPart: (_idx, part) => {
       selectedWorkshopGizmoPos = part?.pos ? [...part.pos] : null;
     },
+    onShareBlueprint: (asm, massKg) => {
+      const compact = serializeSaveState({ assembly: asm }).assembly;
+      if (!compact) return;
+      const bpId = `${net.peerId.slice(-6)}-${Date.now().toString(36)}`;
+      net.publishBlueprint(bpId, {
+        name: compact.name,
+        assembly: compact,
+        massKg,
+        partCount: compact.parts.length
+      });
+    },
+    onBuildBlocked: () => audio.playBuildBlocked(),
     showToast: (msg, kind, ms) => hudRef?.showToast(msg, kind, ms)
   });
 
@@ -300,6 +313,7 @@ async function boot() {
     };
     sm.updateSelection({ selectedSystemId: starSys.id });
     if (announce) {
+      audio.playMoteSelectPing();
       hudRef?.showToast(`Selected GPU mote #${starSys.bodyIndex}: ${starSys.systemName} (${formatStarSpectralCode(starSys)})`, 'info', 2600);
     }
     hudRef?.update(buildHudContext(true));
@@ -413,6 +427,7 @@ async function boot() {
     });
 
     // Continuous 8-OOM dive right into the clicked star mote (`20.9 -> 12.6`) while galaxy fades into skybox!
+    audio.playWarpWhoosh();
     continuousCam.flyTo({
       log10SpanM: 12.6,
       pitch: 0.60,
@@ -580,6 +595,9 @@ async function boot() {
         if (!nebularSim) return;
         await nebularSim.completeNow();
         enterSystemPreview();
+      },
+      onSetNebulaSpeed: (mult) => {
+        nebularSim?.setTimeScale(mult);
       },
       onBackToGalaxy: () => {
         backOutToGalaxySmooth();
@@ -942,6 +960,9 @@ async function boot() {
     }
   }
 
+  net.subscribe((snap) => {
+    workshopUi.setSharedBlueprints(Object.values(snap.blueprints || {}));
+  });
   net.start().catch(() => {});
 
   window.__manifestDestiny = {
@@ -1538,10 +1559,19 @@ async function boot() {
           }
         }
         audio.setMiningHum(miningOkNow || fleetYield > 0);
+        audio.setThrustRumble(phase === GAME_PHASES.PROBE_PLAY && probeState.throttle > 0.05);
 
+        const meterToChart = 1.0 / cam.chartScaleM;
         for (const cp of childFleet.listProbes(sysIdNow)) {
           const cpProj = projectTrueScaleBodyToChart(cp.posM, 1.2, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
           childMarkers.push({ posChart: cpProj.posChart, label: 'Child Probe' });
+          if (cpProj.trueDistChart < 40.0) {
+            partBoxes.push(
+              { pos: cpProj.posChart, scale: [0.55 * meterToChart, 0.42 * meterToChart, 0.90 * meterToChart], color: [1.0, 0.82, 0.34], emissive: 0.45 },
+              { pos: [cpProj.posChart[0] + 1.15 * meterToChart, cpProj.posChart[1], cpProj.posChart[2]], scale: [0.65 * meterToChart, 0.04 * meterToChart, 0.40 * meterToChart], color: [0.95, 0.72, 0.26], emissive: 0.3 },
+              { pos: [cpProj.posChart[0] - 1.15 * meterToChart, cpProj.posChart[1], cpProj.posChart[2]], scale: [0.65 * meterToChart, 0.04 * meterToChart, 0.40 * meterToChart], color: [0.95, 0.72, 0.26], emissive: 0.3 }
+            );
+          }
           if (cp.beamActive && cp.targetBodyId) {
             const tp = projectedById.get(cp.targetBodyId);
             if (tp) {
@@ -1557,7 +1587,33 @@ async function boot() {
         for (const peer of Object.values(netSnap.presence)) {
           if (peer.peerId === net.peerId || peer.systemId !== sysIdNow) continue;
           const rProj = projectTrueScaleBodyToChart(peer.probePosM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
-          peerMarkers.push({ posChart: rProj.posChart, label: peer.callsign || 'Peer' });
+          peerMarkers.push({ posChart: rProj.posChart, label: peer.probeName || peer.callsign || 'Peer' });
+          if (rProj.trueDistChart < 40.0) {
+            partBoxes.push(
+              { pos: rProj.posChart, scale: [0.55 * meterToChart, 0.42 * meterToChart, 0.90 * meterToChart], color: [0.35, 1.0, 0.62], emissive: 0.45 },
+              { pos: [rProj.posChart[0] + 1.2 * meterToChart, rProj.posChart[1], rProj.posChart[2]], scale: [0.70 * meterToChart, 0.04 * meterToChart, 0.42 * meterToChart], color: [0.22, 0.85, 0.48], emissive: 0.3 },
+              { pos: [rProj.posChart[0] - 1.2 * meterToChart, rProj.posChart[1], rProj.posChart[2]], scale: [0.70 * meterToChart, 0.04 * meterToChart, 0.42 * meterToChart], color: [0.22, 0.85, 0.48], emissive: 0.3 }
+            );
+          }
+          if (peer.miningBodyId) {
+            const mp = projectedById.get(peer.miningBodyId);
+            if (mp) {
+              lineList.push(
+                rProj.posChart[0], rProj.posChart[1], rProj.posChart[2], 0.25, 1.0, 0.58, 0.92,
+                mp.posChart[0], mp.posChart[1], mp.posChart[2], 0.25, 1.0, 0.58, 0.62
+              );
+            }
+          }
+        }
+        for (const st of Object.values(netSnap.structures || {})) {
+          if (st.systemId !== sysIdNow || !Array.isArray(st.posM)) continue;
+          const sProj = projectTrueScaleBodyToChart(st.posM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
+          if (sProj.trueDistChart < 40.0) {
+            partBoxes.push(
+              { pos: sProj.posChart, scale: [0.6 * meterToChart, 0.6 * meterToChart, 0.6 * meterToChart], color: [1.0, 0.82, 0.32], emissive: 0.6 },
+              { pos: [sProj.posChart[0], sProj.posChart[1] + 0.9 * meterToChart, sProj.posChart[2]], scale: [0.22 * meterToChart, 0.8 * meterToChart, 0.22 * meterToChart], color: [1.0, 0.90, 0.52], emissive: 0.8 }
+            );
+          }
         }
 
         if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastAutoSaveMs > 4000) {
@@ -1570,6 +1626,8 @@ async function boot() {
             galaxyId: activeGalaxy?.id,
             systemId: sysIdNow,
             bodyId: selId,
+            miningBodyId: miningOkNow ? targetBody?.id || null : null,
+            probeName: workshopBridge.getAssembly().name || 'VNProbe Mk-I',
             probePosM: [...probeState.posM],
             probeVelMS: [...probeState.velMS],
             probeMassKg: caps.totalMassKg,

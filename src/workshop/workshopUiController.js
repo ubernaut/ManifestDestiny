@@ -30,6 +30,8 @@ export function createWorkshopUiController({
   inventory,
   onReturnToFlight,
   onSelectPart,
+  onShareBlueprint,
+  onBuildBlocked,
   showToast
 }) {
   const root = el('div', '');
@@ -46,6 +48,11 @@ export function createWorkshopUiController({
   let customWingsShape = 'Icosahedron';
   let customSizeM = 0.22;
   let physTelEl = null;
+  let sharedBlueprints = [];
+
+  function setSharedBlueprints(list) {
+    sharedBlueprints = Array.isArray(list) ? list : [];
+  }
 
   function formatDeficitSummary(deficits) {
     return deficits.map((d) => `${d.symbol}: need ${formatMassKg(d.missingKg)} more`).join(', ');
@@ -80,13 +87,83 @@ export function createWorkshopUiController({
     header.append(backBtn);
     root.append(header);
 
-    // Probe summary + live multiphysics test
+    // Probe summary + custom name + live multiphysics test
     const summary = el('div', 'ws-card');
+    const nameRow = el('div', 'field-row');
+    nameRow.style.gridTemplateColumns = '1fr auto';
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.value = assembly.name || 'VNProbe Mk-I';
+    nameInput.maxLength = 48;
+    nameInput.setAttribute('aria-label', 'VNProbe name');
+    nameInput.dataset.testid = 'ws-probe-name';
+    const nameSaveBtn = el('button', 'btn', 'Rename');
+    nameSaveBtn.addEventListener('click', () => {
+      if (bridge.setAssemblyName(nameInput.value)) {
+        showToast(`Renamed craft to ${nameInput.value.trim()}`, 'success', 2000);
+      }
+    });
+    nameRow.append(nameInput, nameSaveBtn);
     summary.append(
+      nameRow,
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
       el('div', 'item-sub', `Cargo: ${formatMassKg(invSnap.totalMassKg)} / ${formatMassKg(invSnap.maxCapacityKg)}`)
     );
+    const shareRow = el('div', 'btn-row');
+    const shareBtn = el('button', 'btn', 'Share Mesh');
+    shareBtn.dataset.testid = 'ws-share-blueprint';
+    shareBtn.addEventListener('click', () => {
+      onShareBlueprint?.(bridge.getAssembly(), caps.totalMassKg);
+      showToast('Published VNProbe blueprint to PeerCompute mesh!', 'success');
+    });
+    const exportBtn = el('button', 'btn', 'Export JSON');
+    exportBtn.dataset.testid = 'ws-export-json';
+    exportBtn.addEventListener('click', () => {
+      try {
+        const json = JSON.stringify(bridge.getAssembly(), null, 2);
+        navigator.clipboard?.writeText(json).catch(() => {});
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(assembly.name || 'vnprobe').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Exported blueprint JSON (copied + downloaded)', 'success');
+      } catch (err) {
+        showToast(err?.message || 'Export failed', 'error');
+      }
+    });
+    const importBtn = el('button', 'btn', 'Import JSON');
+    importBtn.dataset.testid = 'ws-import-json';
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'application/json';
+    fileInput.style.display = 'none';
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        const res = bridge.tryAdoptBlueprintAssembly(parsed);
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = parsed?.name || 'Imported Blueprint';
+          onBuildBlocked?.();
+          showToast(`Blocked import: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          showToast(`Adopted ${parsed.name || 'Blueprint'}!`, 'success');
+        }
+      } catch {
+        showToast('Invalid blueprint JSON', 'error');
+      }
+      render();
+    });
+    importBtn.addEventListener('click', () => fileInput.click());
+    shareRow.append(shareBtn, exportBtn, importBtn, fileInput);
+    summary.append(shareRow);
     const physRow = el('div', 'btn-row');
     const physPlaying = bridge.isPhysicsPlaying();
     const physBtn = el('button', `btn ${physPlaying ? 'warn' : ''}`, physPlaying ? 'Stop Multiphysics Test' : 'Test ULG Multiphysics');
@@ -162,6 +239,7 @@ export function createWorkshopUiController({
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = bp.name;
+          onBuildBlocked?.();
           showToast(`Missing resources for ${bp.name}: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
         } else {
           lastDeficits = [];
@@ -343,6 +421,37 @@ export function createWorkshopUiController({
     });
     root.append(pList);
 
+    // Shared Peer Blueprints received over PeerCompute mesh (strictly resource-gated!)
+    if (sharedBlueprints.length > 0) {
+      root.append(el('h3', '', `Shared Peer Blueprints (${sharedBlueprints.length})`));
+      const sbList = el('div', 'list-scroll');
+      sbList.style.maxHeight = '110px';
+      for (const bp of sharedBlueprints.slice(0, 6)) {
+        const card = el('div', 'ws-card');
+        const top = el('div', 'item-top');
+        top.append(el('span', '', bp.name || 'Peer Probe'), el('span', 'item-sub', bp.ownerCallsign || 'peer'));
+        const meta = el('div', 'item-sub', `${bp.partCount || 0} parts · ${formatMassKg(bp.massKg || 0)}`);
+        const adoptBtn = el('button', 'btn', 'Adopt Design (Resource-Gated)');
+        adoptBtn.dataset.testid = `adopt-${bp.blueprintId}`;
+        adoptBtn.addEventListener('click', () => {
+          const res = bridge.tryAdoptBlueprintAssembly(bp.assembly);
+          if (!res.ok) {
+            lastDeficits = res.deficits || [];
+            lastActionLabel = bp.name || 'Peer Design';
+            onBuildBlocked?.();
+            showToast(`Blocked (${bp.name}): ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+          } else {
+            lastDeficits = [];
+            showToast(`Adopted ${bp.name}!`, 'success');
+          }
+          render();
+        });
+        card.append(top, meta, adoptBtn);
+        sbList.append(card);
+      }
+      root.append(sbList);
+    }
+
     // Selected Part Inspector (ULG2 Law Graph badge + resource-gated Edit / Wings3D Smooth & Hollow)
     if (selectedPartIdx >= 0 && selectedPartIdx < assembly.parts.length) {
       const selPart = assembly.parts[selectedPartIdx];
@@ -444,6 +553,7 @@ export function createWorkshopUiController({
   return Object.freeze({
     el: root,
     render,
+    setSharedBlueprints,
     updatePhysicsTelemetryLive,
     getSelectedPartIndex: () => selectedPartIdx
   });

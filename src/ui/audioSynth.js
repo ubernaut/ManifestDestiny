@@ -6,6 +6,8 @@ export function createAudioSynth() {
   let muted = false;
   let miningOsc = null;
   let miningGain = null;
+  let thrustOsc = null;
+  let thrustGain = null;
 
   function ensureCtx() {
     if (muted || typeof window === 'undefined') return null;
@@ -65,8 +67,34 @@ export function createAudioSynth() {
     miningGain.gain.setTargetAtTime(0.032, c.currentTime, 0.08);
   }
 
+  function setThrustRumble(active) {
+    if (!active || muted) {
+      if (thrustGain && ctx) {
+        thrustGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+      }
+      return;
+    }
+    const c = ensureCtx();
+    if (!c) return;
+    if (!thrustOsc) {
+      thrustOsc = c.createOscillator();
+      thrustGain = c.createGain();
+      thrustOsc.type = 'triangle';
+      thrustOsc.frequency.value = 54;
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 140;
+      thrustGain.gain.value = 0.0001;
+      thrustOsc.connect(filter).connect(thrustGain).connect(c.destination);
+      thrustOsc.start();
+    }
+    thrustGain.gain.setTargetAtTime(0.036, c.currentTime, 0.07);
+  }
+
   return Object.freeze({
     playBigBangPulse: () => tone(110, 38, 0.65, 0.07, 'triangle'),
+    playMoteSelectPing: () => tone(620, 880, 0.14, 0.045, 'sine'),
+    playWarpWhoosh: () => tone(240, 85, 0.42, 0.048, 'triangle'),
     playNebulaSettleChime: () => {
       tone(330, 440, 0.35, 0.05, 'sine');
       setTimeout(() => tone(495, 660, 0.45, 0.04, 'sine'), 110);
@@ -77,9 +105,13 @@ export function createAudioSynth() {
     },
     playBuildBlocked: () => tone(190, 125, 0.22, 0.06, 'sawtooth'),
     setMiningHum,
+    setThrustRumble,
     setMuted(next) {
       muted = Boolean(next);
-      if (muted) setMiningHum(false);
+      if (muted) {
+        setMiningHum(false);
+        setThrustRumble(false);
+      }
     },
     isMuted: () => muted
   });

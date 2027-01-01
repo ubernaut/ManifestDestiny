@@ -117,7 +117,8 @@ export function createInMemoryUniverseBus() {
     presence: new Map(),
     claims: new Map(),
     structures: new Map(),
-    depletions: new Map()
+    depletions: new Map(),
+    blueprints: new Map()
   };
 
   return Object.freeze({
@@ -144,12 +145,13 @@ export function createInMemoryUniverseBus() {
         if (fn !== msg.__skip) fn(msg);
       }
     },
-    snapshot() {
+      snapshot() {
       return {
         presence: Object.fromEntries(crdt.presence.entries()),
         claims: Object.fromEntries(crdt.claims.entries()),
         structures: Object.fromEntries(crdt.structures.entries()),
-        depletions: Object.fromEntries(crdt.depletions.entries())
+        depletions: Object.fromEntries(crdt.depletions.entries()),
+        blueprints: Object.fromEntries(crdt.blueprints.entries())
       };
     }
   });
@@ -200,7 +202,8 @@ export function createPeerComputeUniverse({
     presence: {},
     claims: {},
     structures: {},
-    depletions: {}
+    depletions: {},
+    blueprints: {}
   };
 
   let kernel = null;
@@ -214,9 +217,11 @@ export function createPeerComputeUniverse({
   let localPresence = {
     peerId,
     callsign: displayCallsign,
+    probeName: 'VNProbe Mk-I',
     galaxyId: null,
     systemId: null,
     bodyId: null,
+    miningBodyId: null,
     probePosM: [0, 0, 0],
     probeVelMS: [0, 0, 0],
     probeMassKg: 0,
@@ -257,7 +262,7 @@ export function createPeerComputeUniverse({
     } else if (msg.type === 'sync-request') {
       // Reply with current presence & CRDT state so late-joining tabs/peers catch up immediately
       fanoutMessage({ type: 'presence-beacon', entry: localPresence });
-      for (const ns of ['claims', 'structures', 'depletions']) {
+      for (const ns of ['claims', 'structures', 'depletions', 'blueprints']) {
         for (const [key, val] of Object.entries(state[ns])) {
           fanoutMessage({ type: 'crdt-write', ns, key, val });
         }
@@ -352,6 +357,21 @@ export function createPeerComputeUniverse({
     return writeCrdt('depletions', bodyId, record);
   }
 
+  function publishBlueprint(blueprintId, payload = {}) {
+    if (!blueprintId || !payload?.assembly) return null;
+    const record = {
+      blueprintId: String(blueprintId),
+      name: String(payload.name || payload.assembly?.name || 'Shared VNProbe').slice(0, 48),
+      ownerPeerId: peerId,
+      ownerCallsign: displayCallsign,
+      massKg: Number(payload.massKg) || 0,
+      partCount: Number(payload.partCount) || (payload.assembly?.parts?.length || 0),
+      assembly: payload.assembly,
+      updatedAtMs: nowFn()
+    };
+    return writeCrdt('blueprints', String(blueprintId), record);
+  }
+
   function getDepletionsMap() {
     const out = {};
     for (const [bodyId, rec] of Object.entries(state.depletions)) {
@@ -387,7 +407,8 @@ export function createPeerComputeUniverse({
       presence: Object.freeze(livePresence),
       claims: Object.freeze({ ...state.claims }),
       structures: Object.freeze({ ...state.structures }),
-      depletions: Object.freeze(getDepletionsMap())
+      depletions: Object.freeze(getDepletionsMap()),
+      blueprints: Object.freeze({ ...state.blueprints })
     });
   }
 
@@ -429,7 +450,7 @@ export function createPeerComputeUniverse({
         networkManager = kernel.getNetworkManager?.() || null;
 
         if (stateManager) {
-          for (const ns of ['presence', 'claims', 'structures', 'depletions']) {
+          for (const ns of ['presence', 'claims', 'structures', 'depletions', 'blueprints']) {
             try {
               stateManager.observeNamespace?.(ns, (val, key) => {
                 if (ns === 'presence') applyIncomingPresence(val);
@@ -517,6 +538,7 @@ export function createPeerComputeUniverse({
     claimSystem,
     publishStructure,
     publishDepletion,
+    publishBlueprint,
     getDepletionsMap,
     getLivePresenceMap,
     chooseMostPopulatedSpiralGalaxy,

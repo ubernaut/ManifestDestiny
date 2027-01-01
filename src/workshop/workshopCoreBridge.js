@@ -316,11 +316,27 @@ export function createWorkshopCoreBridge({
     }
   }
 
+  function setAssemblyName(nextName) {
+    const clean = String(nextName || '').trim().slice(0, 48);
+    if (!clean) return false;
+    assembly = normalizeWorkshopAssembly({ ...assembly, name: clean });
+    compiled = compileWorkshopAssembly(assembly);
+    notify();
+    return true;
+  }
+
+  function tryAdoptBlueprintAssembly(targetAssembly) {
+    if (!targetAssembly || !Array.isArray(targetAssembly.parts) || targetAssembly.parts.length === 0) {
+      return { ok: false, deficits: [], reason: 'invalid-blueprint-assembly' };
+    }
+    return commitCandidate(targetAssembly);
+  }
+
   function getCatalogChoices() {
     return Object.freeze({
       shapes: WORKSHOP_SHAPE_LIST.filter((s) => s !== 'CustomMesh'),
       wingsPrimitives: WINGS_PRIMITIVE_KINDS,
-      materials: WORKSHOP_MATERIAL_CATALOG.slice(0, 32).map((m) => ({
+      materials: WORKSHOP_MATERIAL_CATALOG.map((m) => ({
         key: m.key || m.material || m.id,
         label: m.label || m.name || m.key
       })),
@@ -383,6 +399,8 @@ export function createWorkshopCoreBridge({
     tryEditPart,
     tryDeletePart,
     tryApplyWingsOp,
+    setAssemblyName,
+    tryAdoptBlueprintAssembly,
     restoreAssembly,
     inspectPartLaws,
     startLivePhysicsTest,

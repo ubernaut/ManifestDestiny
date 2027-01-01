@@ -92,11 +92,24 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7148.0 KiB`, zero leaked paths).
 - `npm run test:e2e`: **2/2 passing** (`fullGameFlow.e2e.mjs` 39.8 s picking live GPU mote `#3981` `Tauri-487 K8V`, MHD jets, rocky 3D SPH moon + interior cutaway, bow mining laser, Workshop build + multiphysics DAG, Scale Ladder smooth flight, full `page.reload()` persistence, and `390×844` zero-overflow mobile screenshot; `multiplayerTwoTabs.e2e.mjs` 6.3 s; 0 console/page errors).
 
-### Next (Milestone 7 candidates)
+### Milestone 7 (Live GH Pages Deploy #6)
 
-- Render live **multi-tab remote players, child probe beacons, & Workshop structures** in true 3D closeup inside `PROBE_PLAY` (`workshopRenderer` or dedicated PBR beacon markers) when another probe flies nearby.
-- Add **Wings3D sub-element polyhedral/crystal hull selector**, **custom VNProbe naming**, and **save export/import JSON** button for sharing ship blueprints across players over PeerCompute!
-- Add **Nebular Genesis live pause/speed (`1× / 2× / 4×`) + protoplanet inspection tooltips**, and **audio soundscapes** (ambient cosmic hum, nebular ignition swell, planet arrival chime, Workshop weld spark).
-- Stress-test **10+ consecutive Galaxy ↔ Nebula ↔ System ↔ Probe cycles** for zero WebGPU VRAM/buffer leaks (`tracked` counter assertions) and check live `https://ubernaut.github.io/ManifestDestiny/` deployment health.
+- **Full 49-Material ULG2 Bank & Naming:** Removed `.slice(0, 32)` cap in `src/workshop/workshopCoreBridge.js` exposing all 49 ULG2 materials (`SiC`, `AlON`, `Nb3Sn`, `UO2`, `Li6D`, `FLiBe`, `Bi`, `Zr`, etc.) with exact elemental stoichiometry. Added `setAssemblyName()` + Workshop rename input (`ws-probe-name`).
+- **Shared PeerCompute Blueprints & Export/Import:** Added `blueprints` CRDT namespace in `src/net/peerComputeUniverse.js` (`publishBlueprint`, replayed on `sync-request`), live `miningBodyId` / `probeName` presence fields, Share Mesh / Export JSON / Import JSON controls in `src/workshop/workshopUiController.js`, and strictly resource-gated `tryAdoptBlueprintAssembly()`.
+- **True-Scale 3D Peer/Child Craft & Remote Lasers:** Rendered nearby child probes, remote peer probes, and shared orbital structures as 1:1 physical meter multi-part `partBoxes` when within `< 40` chart units, plus emerald mining beams (`[0.25, 1.0, 0.58]`) from peers actively harvesting.
+- **Nebular Speed Controls & Soundscapes:** Enabled `timeScale = 0` pause in `src/sim/nebularGenesisSim.js`, added `Pause / 1× / 2× / 4×` buttons in `#panel-nebular`, and added `playMoteSelectPing`, `playWarpWhoosh`, and `setThrustRumble` in `src/ui/audioSynth.js`.
+
+### Verification (Milestone 7)
+
+- `npm test`: **29/29 passing** (including `tests/unit/blueprintSharingAndMaterials.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7154.2 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability.e2e.mjs` 8.4 s across 4 distinct stars at `4×` nebular speed; `fullGameFlow.e2e.mjs` 36.1 s picking live GPU mote `#6567` `Kepler-677 M3V`; `multiplayerTwoTabs.e2e.mjs` 6.3 s; 0 console/page errors; `03` and `07` screenshots audited visually).
+
+### Next (Milestone 8 candidates)
+
+- Live GH Pages production Playwright smoke check directly against `https://ubernaut.github.io/ManifestDestiny/` (verifying zero 404 assets, WebGPU boot, live `relay-config.json` WSS handshake, and `skip-bigbang` -> `GALAXY_SELECT`).
+- Deep `planetaryStructureGpu` solver telemetry (core temperature / pressure radial profile curve on `interiorCanvas.js`) for inspected worlds.
+- Sub-element **Wings3D crystal polytope & hollow-pipe/gear assembly presets** + **quick-build Blueprint Gallery** (Mining Rig, Deep-Space Relay, Heavy Cargo Barge, Fusion Tug) in Workshop Fabricator.
+- Keyboard shortcuts overlay modal (`?` hotkey) + **virtual touch thrust pad** on mobile viewports (`pointer: coarse` / `< 900px`) for mobile remote play!
 
 

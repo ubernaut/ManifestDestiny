@@ -139,7 +139,7 @@ export function createNebularGenesisSim(device, starSystem, {
     if (mhdSession) {
       if (progress >= 0.52) {
         disposeMhd();
-      } else if (!mhdStepInFlight) {
+      } else if (timeScale > 0 && !mhdStepInFlight) {
         mhdStepInFlight = true;
         mhdSession.step({ dt: 0.016, substeps: 2, readTelemetry: false })
           .catch(() => {})
@@ -149,12 +149,12 @@ export function createNebularGenesisSim(device, starSystem, {
       }
     }
 
-    if (!stepInFlight) {
+    if (timeScale > 0 && !stepInFlight) {
       stepInFlight = true;
       const doAnnuli = (frameCount % 8 === 0) || progress >= 0.96;
       session.step({
         dt: 0.024,
-        substeps: Math.max(4, Math.min(20, Math.round(6 * timeScale))),
+        substeps: Math.max(2, Math.min(20, Math.round(6 * timeScale))),
         gravityCadence: 4,
         readTelemetry: doAnnuli,
         readAnnuli: doAnnuli
@@ -196,7 +196,8 @@ export function createNebularGenesisSim(device, starSystem, {
   }
 
   function setTimeScale(mult) {
-    timeScale = clamp(Number(mult) || 1.0, 0.5, 6.0);
+    const val = Number(mult);
+    timeScale = Number.isFinite(val) ? clamp(val, 0.0, 6.0) : 1.0;
   }
 
   function getState() {
