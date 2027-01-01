@@ -869,6 +869,19 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
   const hillInRadii = rBodyM > 0 ? hillRadiusM / rBodyM : 0;
   const rocheInRadii = rBodyM > 0 ? rocheLimitM / rBodyM : 0;
 
+  // Peale (1977) / Gladman et al. (1996) tidal despinning timescale from canonical 12 h primordial spin
+  const clsLower = String(body.planetClass || '').toLowerCase();
+  const isEnvelopeWorld = rBodyM >= 1.6e7 || /gas|jupiter|neptune|hycean|ice-giant/.test(clsLower);
+  const qFactor = isEnvelopeWorld ? 1e4 : 100;
+  const k2 = isEnvelopeWorld ? 0.5 : 0.3;
+  const inertiaC = isEnvelopeWorld ? 0.26 : 0.35;
+  const omega0 = (2 * Math.PI) / (12 * 3600);
+  const tidalLockTimeS = (mBodyKg > 0 && rBodyM > 0)
+    ? (inertiaC * omega0 * qFactor * mBodyKg * Math.pow(aM, 6)) / (3 * G_SI * k2 * mHostKg * mHostKg * Math.pow(rBodyM, 3))
+    : Infinity;
+  const tidalLockTimeGyr = tidalLockTimeS / (365.25 * 86400 * 1e9);
+  const tidallyLocked = Number.isFinite(tidalLockTimeGyr) && tidalLockTimeGyr < 4.5;
+
   return Object.freeze({
     vOrbMS,
     periodS,
@@ -877,6 +890,9 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
     hillInRadii,
     rocheInRadii,
     bulkDensityKgM3,
-    isMoon
+    isMoon,
+    tidalLockTimeS,
+    tidalLockTimeGyr,
+    tidallyLocked
   });
 }

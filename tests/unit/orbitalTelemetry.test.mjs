@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { formatBodyDynamicsLine } from '../../src/ui/hudController.js';
+import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -503,10 +504,34 @@ test('computeBodyDynamicalMetrics matches Earth-Sun v_orb, period, Hill sphere, 
   assert.ok(mDyn);
   assert.equal(mDyn.isMoon, true);
   assert.ok(Math.abs(mDyn.vOrbMS - 1_018) < 25, `Expected Moon v_orb ~1.02 km/s, got ${mDyn.vOrbMS}`);
+  assert.equal(eDyn.tidallyLocked, false, 'Earth at 1 AU should not be tidally locked');
+  assert.ok(eDyn.tidalLockTimeGyr > 10);
+  assert.equal(mDyn.tidallyLocked, true, 'Moon at 384,400 km should be tidally locked');
+  assert.ok(mDyn.tidalLockTimeGyr < 0.1);
+
+  const m4Star = { id: 'm4', isStar: true, index: 0, massKg: 0.25 * 1.98847e30, radiusM: 2e8, posM: [0, 0, 0] };
+  const hzSuper = { id: 'se', isStar: false, index: 1, parent: 0, aAu: 0.15, massKg: 2 * 5.9722e24, radiusM: 8e6, planetClass: 'super-earth' };
+  assert.equal(computeBodyDynamicalMetrics(hzSuper, [m4Star, hzSuper]).tidallyLocked, true);
+
+  const jup = { id: 'jup', isStar: false, index: 1, parent: 0, aAu: 5.2, massKg: 317.8 * 5.9722e24, radiusM: 7.15e7, planetClass: 'gas-giant' };
+  assert.equal(computeBodyDynamicalMetrics(jup, [sun, jup]).tidallyLocked, false);
 
   const line = formatBodyDynamicsLine(eDyn);
   assert.ok(line);
-  assert.match(line.text, /^v_orb 29\.8 km\/s · Hill 1\.50 Gm · Roche \d+\.\d R$/);
-  assert.match(line.title, /Orbital Period .* Hill Sphere 1\.50 Gm .* Fluid Roche Limit/);
+  assert.ok(line.text.length <= 38, `Expected single-line dynamics <= 38 chars, got "${line.text}" (${line.text.length})`);
+  assert.match(line.text, /^29\.8 km\/s · Hill 1\.5 Gm · R_R \d+\.\dR$/);
+  assert.match(line.title, /Orbital Period .* Hill Sphere 1\.5 Gm .* Fluid Roche Limit .* Free Rotator/);
+  assert.match(formatBodyDynamicsLine(mDyn).title, /Tidally Locked \(1:1\)/);
   assert.equal(formatBodyDynamicsLine(null), null);
+});
+
+test('sessionHelpers compute star visual colors, probe stand-off vectors, and HZ framing span', () => {
+  assert.ok(starVisualColor(3000)[0] > starVisualColor(3000)[2]);
+  assert.ok(starVisualColor(12000)[2] >= starVisualColor(12000)[0]);
+  const pos = buildProbeStandOffPosM({ posM: [1e11, 0, 0], radiusM: 6e6 });
+  assert.ok(Math.abs(pos[2] - 2.0e7) < 1);
+  const hzSpan = computeHabitableZoneFramingLog10Span({ outerAu: 1.68 });
+  assert.ok(hzSpan > 11.5 && hzSpan < 12.2, `Unexpected HZ framing span ${hzSpan}`);
+  const mSpan = computeHabitableZoneFramingLog10Span({ outerAu: 0.20 });
+  assert.ok(mSpan < hzSpan && mSpan >= 9.8);
 });

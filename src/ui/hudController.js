@@ -155,14 +155,20 @@ export function formatHabitableZoneRange(hz) {
 
 export function formatBodyDynamicsLine(dyn) {
   if (!dyn || !Number.isFinite(dyn.vOrbMS)) return null;
-  const fmtDist = (m) => (m >= 1e9 ? `${(m / 1e9).toFixed(2)} Gm` : (m >= 1e6 ? `${(m / 1e6).toFixed(1)} Mm` : `${Math.round(m / 1e3)} km`));
+  const fmtDist = (m) => (m >= 1e9 ? `${(m / 1e9).toFixed(1)} Gm` : (m >= 1e6 ? `${(m / 1e6).toFixed(1)} Mm` : `${Math.round(m / 1e3)} km`));
   const vStr = (dyn.vOrbMS / 1000).toFixed(1);
   const hillStr = fmtDist(dyn.hillRadiusM || 0);
   const rocheR = (Number(dyn.rocheInRadii) || 0).toFixed(1);
   const rocheKm = Math.round((Number(dyn.rocheLimitM) || 0) / 1000).toLocaleString();
+  const lockGyr = Number(dyn.tidalLockTimeGyr);
+  const lockTimeStr = !Number.isFinite(lockGyr)
+    ? '∞'
+    : (lockGyr < 0.001 ? '<1 Myr' : (lockGyr < 1 ? `${Math.round(lockGyr * 1000)} Myr` : (lockGyr >= 1000 ? `${lockGyr.toExponential(1)} Gyr` : `${lockGyr.toFixed(1)} Gyr`)));
+  const lockDesc = dyn.tidallyLocked ? 'Tidally Locked (1:1)' : 'Free Rotator';
   return {
-    text: `v_orb ${vStr} km/s · Hill ${hillStr} · Roche ${rocheR} R`,
-    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R)`
+    text: `${vStr} km/s · Hill ${hillStr} · R_R ${rocheR}R`,
+    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R) · ${lockDesc} (t_lock ${lockTimeStr})`,
+    tidallyLocked: Boolean(dyn.tidallyLocked)
   };
 }
 
@@ -717,12 +723,15 @@ export function createHudController({
     const hz = computeHabitableZoneAu(bodies);
     const surveySuffix = systemWorldCount > 0 ? ` · Surveyed ${systemExploredCount}/${systemWorldCount}` : '';
     if (hz) {
-      const hzLine = el('div', 'item-sub', `HZ: ${formatHabitableZoneRange(hz)}${surveySuffix}`);
-      hzLine.dataset.testid = 'system-hz-range';
-      hzLine.style.color = '#6ee7b7';
+      const hzBtn = document.createElement('button');
+      hzBtn.type = 'button';
+      hzBtn.className = 'hz-focus-btn';
+      hzBtn.dataset.testid = 'system-hz-range';
+      hzBtn.textContent = `HZ: ${formatHabitableZoneRange(hz)}${surveySuffix} ⌖`;
       const lumStr = hz.totalLumSolar < 0.01 ? hz.totalLumSolar.toExponential(2) : hz.totalLumSolar.toFixed(2);
-      hzLine.title = `Kopparapu liquid-water conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉`;
-      leftPanel.append(hzLine);
+      hzBtn.title = `Click to frame Habitable Zone · Kopparapu conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉`;
+      hzBtn.addEventListener('click', () => callbacks.onFocusHabitableZone?.(hz));
+      leftPanel.append(hzBtn);
     } else if (systemWorldCount > 0) {
       const sLine = el('div', 'item-sub', `Surveyed ${systemExploredCount}/${systemWorldCount} worlds`);
       sLine.dataset.testid = 'system-survey-count';
@@ -794,11 +803,14 @@ export function createHudController({
     const sel = bodies.find((b) => b.id === selectedBodyId) || bodies.find((b) => !b.isStar) || bodies[0];
     rightPanel.append(el('h2', '', sel?.name || 'Inspect World'));
     if (sel) {
+      const dyn = !sel.isStar ? computeBodyDynamicalMetrics(sel, bodies) : null;
+      const dynLine = formatBodyDynamicsLine(dyn);
+      const lockSuffix = dyn?.tidallyLocked ? ' · Locked' : '';
       const card = el('div', 'ws-card');
       card.append(
         el('div', 'item-sub', `Class: ${formatBodyClassLabel(sel)}`),
         el('div', 'item-sub', `Orbit: ${formatBodyOrbitLabel(sel)} · R: ${Math.round(sel.radiusKm || 0)} km`),
-        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
+        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || sel.effectiveTempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm${lockSuffix}`)
       );
       if (!sel.isStar) {
         const selHz = classifyBodyHabitableZone(sel, hz, bodies);
@@ -811,7 +823,6 @@ export function createHudController({
           else if (selHz.inOptimisticHz) hzStatus.style.color = '#6ee7b7';
           card.append(hzStatus);
         }
-        const dynLine = formatBodyDynamicsLine(computeBodyDynamicalMetrics(sel, bodies));
         if (dynLine) {
           const dynEl = el('div', 'item-sub', dynLine.text);
           dynEl.dataset.testid = 'inspector-dynamics';

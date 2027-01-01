@@ -81,7 +81,13 @@ import {
   getWheelZoomBoundsForPhase
 } from './input/flightInput.js';
 import { computeSecondaryStarLight } from './core/multiStarLighting.js';
-import { createHudController, formatBodyOrbitLabel, formatStarSpectralCode } from './ui/hudController.js';
+import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode } from './ui/hudController.js';
+import {
+  buildProbeStandOffPosM,
+  buildTrueScaleOrbitRingVerts,
+  computeHabitableZoneFramingLog10Span,
+  starVisualColor
+} from './core/sessionHelpers.js';
 import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
 import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
@@ -114,43 +120,6 @@ function showWebGpuFallback(message) {
   box.append(h1, p);
   div.append(box);
   document.body.append(div);
-}
-
-function buildTrueScaleOrbitRingVerts(radiusChart, color = [0.35, 0.58, 0.92, 0.34], segs = 128, center = [0, 0, 0]) {
-  const out = [];
-  const cx = center[0] || 0;
-  const cy = center[1] || 0;
-  const cz = center[2] || 0;
-  for (let i = 0; i < segs; i += 1) {
-    const a0 = (i / segs) * Math.PI * 2;
-    const a1 = ((i + 1) / segs) * Math.PI * 2;
-    out.push(
-      cx + Math.cos(a0) * radiusChart, cy, cz + Math.sin(a0) * radiusChart, ...color,
-      cx + Math.cos(a1) * radiusChart, cy, cz + Math.sin(a1) * radiusChart, ...color
-    );
-  }
-  return out;
-}
-
-function starVisualColor(tempK) {
-  const t = clamp((Number(tempK) || 5778) / 10000, 0.25, 1.5);
-  if (t < 0.4) return [1.0, 0.56, 0.30];
-  if (t < 0.65) return [1.0, 0.88, 0.64];
-  if (t < 0.95) return [0.95, 0.96, 1.0];
-  return [0.66, 0.82, 1.0];
-}
-
-function buildProbeStandOffPosM(body) {
-  const bp = bodyPositionM(body);
-  const standOff = Math.max(body.radiusM * 2.5, 2.0e7);
-  // Position probe perpendicular to the star->body vector for dramatic side-lit planet backdrop
-  const rLen = Math.hypot(bp[0], bp[2]);
-  if (rLen > 1e5) {
-    const perpX = -bp[2] / rLen;
-    const perpZ = bp[0] / rLen;
-    return [bp[0] + perpX * standOff, bp[1] + standOff * 0.08, bp[2] + perpZ * standOff];
-  }
-  return [bp[0] + standOff, bp[1], bp[2]];
 }
 
 async function boot() {
@@ -967,6 +936,18 @@ async function boot() {
           const sel = systemSim.getBodyById(sm.getState().selectedBodyId);
           if (sel) focusBodySmooth(sel);
         }
+        hudRef?.update(buildHudContext(true));
+      },
+      onFocusHabitableZone: (hz) => {
+        if (!systemSim || !hz) return;
+        planetFocusMode = false;
+        continuousCam.flyTo({
+          log10SpanM: computeHabitableZoneFramingLog10Span(hz),
+          pitch: 0.62,
+          focusWorldM: [0, 0, 0],
+          durationS: 1.1
+        });
+        hudRef?.showToast(`Framed Habitable Zone (${formatHabitableZoneRange(hz)})`, 'info', 2600);
         hudRef?.update(buildHudContext(true));
       },
       onToggleProbeCamera: () => {

@@ -350,6 +350,25 @@ html, body {
   border-color: rgba(110, 231, 183, 0.45);
 }
 
+.hz-focus-btn {
+  appearance: none;
+  background: rgba(16, 92, 62, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  border-radius: 5px;
+  color: #6ee7b7;
+  font-family: var(--mono);
+  font-size: 10px;
+  text-align: left;
+  padding: 2px 6px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.hz-focus-btn:hover {
+  background: rgba(20, 120, 74, 0.30);
+  border-color: rgba(110, 231, 183, 0.62);
+}
+
 .progress-track {
   width: 100%;
   height: 7px;
@@ -748,9 +767,11 @@ html, body {
   .hud-root[data-phase="GALAXY_SELECT"] #panel-right {
     max-height: 29vh;
   }
-  .hud-root[data-phase="SYSTEM_PREVIEW"] #panel-left,
-  .hud-root[data-phase="SYSTEM_PREVIEW"] #panel-right {
+  .hud-root[data-phase="SYSTEM_PREVIEW"] #panel-left {
     max-height: 29vh;
+  }
+  .hud-root[data-phase="SYSTEM_PREVIEW"] #panel-right {
+    max-height: 33vh;
   }
   .hud-root[data-phase="SYSTEM_PREVIEW"] .system-cta-bar {
     position: sticky;

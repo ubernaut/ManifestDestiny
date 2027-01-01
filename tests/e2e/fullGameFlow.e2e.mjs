@@ -316,7 +316,11 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(circState.probe.freeOrbit).toBe(true);
   expect(circState.orbitalTelemetry).not.toBeNull();
   expect(circState.orbitalTelemetry.eccentricity).toBeLessThan(0.05);
-  expect(circState.solarRadiationAccel.radPressurePa).toBeGreaterThan(0);
+  if (circState.eclipse?.inUmbra) {
+    expect(circState.solarRadiationAccel.radPressurePa).toBe(0);
+  } else {
+    expect(circState.solarRadiationAccel.radPressurePa).toBeGreaterThan(0);
+  }
   expect(circState.capabilities.solarAreaM2).toBeGreaterThan(0);
   const thermTitle = await page.locator('#md-probe-live-thermal').getAttribute('title');
   expect(thermTitle).toContain('SRP ');
@@ -675,6 +679,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395);
   await page.getByTestId('mobile-tab-left').click();
   await expect(page.getByTestId('system-hz-range')).toBeVisible();
+  await page.getByTestId('system-hz-range').click();
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__manifestDestiny.getState().sm.phase)).toBe('SYSTEM_PREVIEW');
   await page.getByTestId('mobile-tab-right').click();
   await expect(page.getByTestId('deploy-probe')).toBeVisible();
   await expect(page.getByTestId('inspector-dynamics')).toBeVisible();
