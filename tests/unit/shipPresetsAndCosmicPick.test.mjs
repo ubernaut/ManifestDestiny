@@ -11,12 +11,13 @@ import {
   deriveProbeCapabilitiesFromAssembly
 } from '../../src/workshop/vnProbeBlueprints.js';
 import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
-import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
+import { computePrimitiveElementalBom, createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 import {
   filterWorkshopBlueprints,
   formatLiveDagTelemetry,
   formatPresetCapabilityLine,
+  formatSelectedPartTransformLine,
   formatWorkshopCargoSummary,
   formatWorkshopPowerSummary,
   formatWorkshopThermalSummary,
@@ -195,4 +196,18 @@ test('formatPresetCapabilityLine formats all 4 ship class refits concisely with 
     if (pr.id === 'fusion-tug') assert.match(line, /MW/);
     else assert.match(line, /kW/);
   }
+});
+
+test('formatSelectedPartTransformLine displays compact pos, BOM mass, normalized yaw, and full tooltip', () => {
+  const part = { id: 'wing', material: 'Si', pos: [1.52, 0.39, -0.58], rotDeg: [0, -45, 0], scale: [0.55, 0.04, 0.25] };
+  const bom = computePrimitiveElementalBom(part, 0);
+  const tf = formatSelectedPartTransformLine(part, bom);
+  assert.match(tf.text, /^Pos \[1\.52,0\.39,-0\.58\] · .+ · Y 315°$/);
+  assert.ok(tf.text.length <= 42, `Expected <=42 chars, got ${tf.text.length}: ${tf.text}`);
+  assert.match(tf.title, /Half-Extents \[0\.55, 0\.04, 0\.25\] m/);
+  assert.match(tf.title, /Rot \[0°, 315°, 0°\]/);
+  assert.match(tf.title, /\(Si\)$/);
+
+  const wrap = formatSelectedPartTransformLine({ pos: [0, 0, 0], rotDeg: [0, 360, 0], scale: [0.2, 0.2, 0.2] });
+  assert.equal(wrap.text, 'Pos [0.00,0.00,0.00] · Y 0°');
 });

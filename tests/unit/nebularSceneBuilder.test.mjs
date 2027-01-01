@@ -5,6 +5,7 @@ import { computeNebularDiskAgeMyr } from '../../src/sim/nebularGenesisSim.js';
 import {
   formatGalaxySettleLabel,
   formatNebularStageLine,
+  formatNebularStatsLine,
   formatNebularStatsTooltip,
   formatProbeThermalDisplay
 } from '../../src/ui/hudController.js';
@@ -132,4 +133,13 @@ test('formatNebularStageLine, formatNebularStatsTooltip, and formatGalaxySettleL
   const settling = formatGalaxySettleLabel({ frozen: false, settled: false, progress: 0.42 });
   assert.equal(settling, 'Spiral arms settling (42%)…');
   assert.ok(settling.length <= 30);
+
+  assert.equal(
+    formatNebularStatsLine({ snowLineAu: 2.64, parcelCount: 4096, planetCandidateCount: 3, timeScale: 1 }),
+    'Snow 2.64 AU · 4096 parcels · 3 cores · 1×'
+  );
+  assert.equal(
+    formatNebularStatsLine({ snowLineAu: 1.5, parcelCount: 2048, planetCandidateCount: 4, timeScale: 0 }),
+    'Snow 1.50 AU · 2048 parcels · 4 cores · PAUSED'
+  );
 });

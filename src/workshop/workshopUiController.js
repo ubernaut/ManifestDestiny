@@ -2,7 +2,7 @@
 // `WORKSHOP_BUILD`. Displays exact elemental BOM vs available cargo BEFORE building,
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
-import { formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
+import { computePrimitiveElementalBom, formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
 import { computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSurfaceLaunchDeltaVMS } from '../core/orbitalTelemetry.js';
 import { formatSurfaceLaunchTooltip } from '../ui/hudFormatters.js';
 import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly, deriveProbeCapabilitiesFromAssembly } from './vnProbeBlueprints.js';
@@ -66,6 +66,22 @@ export function formatPresetCapabilityLine(caps) {
   const pwrStr = pW >= 1e6 ? `${(pW / 1e6).toFixed(1)} MW` : `${(pW / 1000).toFixed(1)} kW`;
   const bayStr = `${Math.round((Number(caps.cargoCapacityKg) || 0) / 1000)} t bay`;
   return `${massStr} · ${thrustStr} · ${pwrStr} · ${bayStr}`;
+}
+
+export function formatSelectedPartTransformLine(part, partBom = null) {
+  const pos = Array.isArray(part?.pos) ? part.pos : [0, 0, 0];
+  const rot = Array.isArray(part?.rotDeg) ? part.rotDeg : [0, 0, 0];
+  const scale = Array.isArray(part?.scale) ? part.scale : [0.2, 0.2, 0.2];
+  const ry = Math.round(((Number(rot[1]) || 0) % 360 + 360) % 360) % 360;
+  const massKg = Number(partBom?.totalMassKg ?? partBom?.massKg) || 0;
+  const massSeg = massKg > 0 ? ` · ${formatMassKg(massKg)}` : '';
+  const px = (Number(pos[0]) || 0).toFixed(2);
+  const py = (Number(pos[1]) || 0).toFixed(2);
+  const pz = (Number(pos[2]) || 0).toFixed(2);
+  return {
+    text: `Pos [${px},${py},${pz}]${massSeg} · Y ${ry}°`,
+    title: `Position [${px}, ${py}, ${pz}] m · Half-Extents [${(Number(scale[0]) || 0).toFixed(2)}, ${(Number(scale[1]) || 0).toFixed(2)}, ${(Number(scale[2]) || 0).toFixed(2)}] m · Rot [${Math.round(Number(rot[0]) || 0)}°, ${ry}°, ${Math.round(Number(rot[2]) || 0)}°]${massKg > 0 ? ` · Mass ${formatMassKg(massKg)} (${part?.material || partBom?.material || 'Ti'})` : ''}`
+  };
 }
 
 export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1) {
@@ -873,12 +889,16 @@ export function createWorkshopUiController({
     if (selectedPartIdx >= 0 && selectedPartIdx < assembly.parts.length) {
       const selPart = assembly.parts[selectedPartIdx];
       const lawInfo = bridge.inspectPartLaws(selectedPartIdx);
-      const posArr = selPart.pos || [0, 0, 0];
+      const partBom = computePrimitiveElementalBom(selPart, selectedPartIdx);
+      const tf = formatSelectedPartTransformLine(selPart, partBom);
+      const tfEl = el('div', 'item-sub', tf.text);
+      tfEl.dataset.testid = 'ws-selected-transform';
+      tfEl.title = tf.title;
       const inspCard = el('div', 'ws-card');
       inspCard.dataset.testid = 'ws-selected-inspector';
       inspCard.append(
         el('div', 'item-top', `Inspector: ${selPart.name || selPart.id}`),
-        el('div', 'item-sub', `Pos: [${(posArr[0] || 0).toFixed(2)}, ${(posArr[1] || 0).toFixed(2)}, ${(posArr[2] || 0).toFixed(2)}] m`),
+        tfEl,
         el('div', 'item-sub', `Laws (${lawInfo.activeCount}/${lawInfo.totalCount}): ${lawInfo.activeLabels.slice(0, 4).join(' · ') || 'Rigid'}`)
       );
       const nudgeRow = el('div', 'btn-row');

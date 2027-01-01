@@ -668,6 +668,14 @@ export function formatNebularStageLine(nebularState) {
   return stageLabel;
 }
 
+export function formatNebularStatsLine(nebularState) {
+  const snow = (Number(nebularState?.snowLineAu) || 0).toFixed(2);
+  const parcels = Math.max(0, Math.round(Number(nebularState?.parcelCount) || 0));
+  const cores = Math.max(0, Math.round(Number(nebularState?.planetCandidateCount) || 0));
+  const spd = nebularState?.timeScale === 0 ? 'PAUSED' : `${nebularState?.timeScale ?? 1}×`;
+  return `Snow ${snow} AU · ${parcels} parcels · ${cores} cores · ${spd}`;
+}
+
 export function formatNebularStatsTooltip(nebularState) {
   const snow = Number(nebularState?.snowLineAu) || 0;
   let tip = `Condensation Fronts — Tar (425 K): ${(snow * 0.16).toFixed(2)} AU · H₂O Snow (170 K): ${snow.toFixed(2)} AU · CO₂ Ice (75 K): ${(snow * 5.14).toFixed(2)} AU`;
