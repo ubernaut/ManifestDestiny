@@ -228,6 +228,15 @@ export function createHudController({
     tb.addEventListener('pointercancel', stopTouch);
     touchPad.append(tb);
   }
+  const touchDrillBtn = el('button', 'btn primary hidden', 'Drill');
+  touchDrillBtn.dataset.testid = 'touch-drill';
+  touchDrillBtn.style.padding = '6px 9px';
+  touchDrillBtn.addEventListener('click', () => callbacks.onToggleSurfaceDrill?.());
+  const touchLandBtn = el('button', 'btn warn hidden', 'Touchdown');
+  touchLandBtn.dataset.testid = 'touch-touchdown';
+  touchLandBtn.style.padding = '6px 9px';
+  touchLandBtn.addEventListener('click', () => callbacks.onToggleSurfaceTouchdown?.());
+  touchPad.append(touchDrillBtn, touchLandBtn);
 
   // Help / Controls & Physics Manual Modal
   const helpBackdrop = el('div', 'help-modal-backdrop hud-interactive hidden');
@@ -289,7 +298,7 @@ export function createHudController({
   let lastMissionSig = '';
   let lastSysSpeed = 1;
 
-  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle }) {
+  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle, colony }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
     const settleRow = el('div', 'btn-row');
@@ -369,6 +378,17 @@ export function createHudController({
       simBtn.dataset.testid = 'simulate-star';
       simBtn.addEventListener('click', () => callbacks.onSimulateStar?.(selStar.id));
       rightPanel.append(simBtn);
+    }
+    if (colony) {
+      const cCard = el('div', 'ws-card');
+      cCard.dataset.testid = 'colony-kardashev-card';
+      cCard.append(
+        el('h3', '', 'Von Neumann Colony'),
+        el('div', 'item-top', colony.tierLabel),
+        el('div', 'item-sub', `Kardashev K=${colony.kardashevIndex.toFixed(3)} · ${colony.powerLabel}`),
+        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount}`)
+      );
+      rightPanel.append(cCard);
     }
   }
 
@@ -860,7 +880,8 @@ export function createHudController({
 
     if (ctx.mission) {
       const m = ctx.mission;
-      const mSig = `${m.completedCount}|${m.totalCount}|${m.currentStep?.id || 'done'}`;
+      const kSig = ctx.colony ? `${ctx.colony.kardashevIndex}|${ctx.colony.tierLabel}` : '';
+      const mSig = `${m.completedCount}|${m.totalCount}|${m.currentStep?.id || 'done'}|${kSig}`;
       if (mSig !== lastMissionSig) {
         lastMissionSig = mSig;
         missionBadge.textContent = `${m.completedCount}/${m.totalCount}`;
@@ -874,12 +895,21 @@ export function createHudController({
           row.append(el('span', '', marker), el('span', '', step.title));
           missionPopover.append(row);
         }
+        if (ctx.colony) {
+          const kRow = el('div', 'item-sub', `K-${ctx.colony.kardashevIndex.toFixed(3)} · ${ctx.colony.tierLabel}`);
+          kRow.style.marginTop = '4px';
+          kRow.style.borderTop = '1px solid rgba(130, 178, 255, 0.18)';
+          kRow.style.paddingTop = '4px';
+          missionPopover.append(kRow);
+        }
       }
     }
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
     touchPad.classList.toggle('hidden', phase !== GAME_PHASES.PROBE_PLAY && phase !== GAME_PHASES.PLANET_SURFACE);
+    touchDrillBtn.classList.toggle('hidden', phase !== GAME_PHASES.PLANET_SURFACE);
+    touchLandBtn.classList.toggle('hidden', phase !== GAME_PHASES.PLANET_SURFACE);
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
     rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
     rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
@@ -930,7 +960,8 @@ export function createHudController({
           selectedStarId: ctx.selectedStarId,
           countsByGalaxy: netSnap.countsByGalaxy,
           countsBySystem: netSnap.countsBySystem,
-          galaxySettle: ctx.galaxySettle
+          galaxySettle: ctx.galaxySettle,
+          colony: ctx.colony
         });
       } else if (phase === GAME_PHASES.SYSTEM_PREVIEW && leftChanged) {
         renderSystemPreviewPanels({

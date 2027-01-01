@@ -466,10 +466,27 @@ fn acesFilmic(x : vec3<f32>) -> vec3<f32> {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+fn sampleSphGeoBilinear(uRaw : f32, vRaw : f32, mw : u32, mh : u32) -> vec4<f32> {
+  let u = fract(uRaw) * f32(mw);
+  let v = clamp(vRaw, 0.0, 1.0) * f32(mh - 1u);
+  let x0 = u32(floor(u)) % mw;
+  let x1 = (x0 + 1u) % mw;
+  let y0 = min(mh - 1u, u32(floor(v)));
+  let y1 = min(mh - 1u, y0 + 1u);
+  let fx = fract(u);
+  let fy = fract(v);
+  let g00 = sphGeo[y0 * mw + x0];
+  let g10 = sphGeo[y0 * mw + x1];
+  let g01 = sphGeo[y1 * mw + x0];
+  let g11 = sphGeo[y1 * mw + x1];
+  return mix(mix(g00, g10, fx), mix(g01, g11, fx), fy);
+}
+
 @fragment
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let inst = insts[in.idx];
   let n = normalize(in.nObj);
+  var nLit = n;
   let vDir = normalize(uFrame.eye.xyz - in.wPos);
   let lRaw = inst.aux.yzw;
   let lDir = select(normalize(uFrame.starLight.xyz - in.wPos), normalize(lRaw), length(lRaw) > 0.1);
@@ -499,19 +516,22 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let seaLvl = uFrame.sphMeta.w;
     let u = fract(atan2(n.z, n.x) / 6.2831853 + 0.5);
     let v = clamp(acos(clamp(n.y, -1.0, 1.0)) / 3.14159265, 0.0, 0.999);
-    let ix = min(mw - 1u, u32(u * f32(mw)));
-    let iy = min(mh - 1u, u32(v * f32(mh)));
-    let g = sphGeo[iy * mw + ix];
+    let du = 1.0 / f32(mw);
+    let dv = 1.0 / f32(mh);
+    let g = sampleSphGeoBilinear(u, v, mw, mh);
     let elev = g.x;
     let comp = clamp(g.y, 0.0, 1.0);
     let therm = clamp(g.z, 0.0, 1.0);
     let moist = clamp(g.w, 0.0, 1.0);
-    let ixR = (ix + 1u) % mw;
-    let iyD = min(mh - 1u, iy + 1u);
-    let eR = sphGeo[iy * mw + ixR].x;
-    let eD = sphGeo[iyD * mw + ix].x;
-    let ridgeSlope = clamp(length(vec2<f32>(eR - elev, eD - elev)) * 4.5, 0.0, 1.0);
-    if (inst.extra.w > 0.5 && elev < seaLvl) {
+    let eL = sampleSphGeoBilinear(u - du, v, mw, mh).x;
+    let eR = sampleSphGeoBilinear(u + du, v, mw, mh).x;
+    let eU = sampleSphGeoBilinear(u, v - dv, mw, mh).x;
+    let eD = sampleSphGeoBilinear(u, v + dv, mw, mh).x;
+    let dU = eR - eL;
+    let dV = eD - eU;
+    let ridgeSlope = clamp(length(vec2<f32>(dU, dV)) * 2.6, 0.0, 1.0);
+    let isWater = inst.extra.w > 0.5 && elev < seaLvl;
+    if (isWater) {
       let depthF = clamp(elev / max(0.05, seaLvl), 0.0, 1.0);
       albedo = mix(vec3<f32>(0.02, 0.12, 0.36), vec3<f32>(0.08, 0.38, 0.64), depthF);
       specAmt = 0.72;
@@ -531,6 +551,13 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
         );
         albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), capAmt);
       }
+      // Subtle micro-relief grain + tangent-space bump normal on solid land (keeps ocean smooth!)
+      let micro = fbm(n * 18.0 + vec3<f32>(seed, 0.0, seed * 0.7));
+      albedo = albedo * (0.86 + micro * 0.28);
+      let upAxis = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.94);
+      let tEast = normalize(cross(n, upAxis));
+      let tSouth = normalize(cross(n, tEast));
+      nLit = normalize(n - tEast * (dU * 2.8) - tSouth * (dV * 2.8));
     }
     // Active SPH volcanic hotspots & tectonic rifts glow even on cooled planets!
     crackGlow = max(max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65), smoothstep(0.58, 0.85, therm) * 1.45);
@@ -587,10 +614,10 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     specAmt = specAmt * (1.0 - cloudAlpha * 0.85);
   }
 
-  let ndl = max(0.0, dot(n, lDir));
+  let ndl = max(0.0, dot(nLit, lDir));
   let hVec = normalize(lDir + vDir);
-  let spec = pow(max(0.0, dot(n, hVec)), 28.0) * specAmt * ndl;
-  let specTight = pow(max(0.0, dot(n, hVec)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl;
+  let spec = pow(max(0.0, dot(nLit, hVec)), 28.0) * specAmt * ndl;
+  let specTight = pow(max(0.0, dot(nLit, hVec)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl;
   // Soft sunlit Rayleigh atmospheric scattering (zero bright cyan hard ring at horizon!)
   let ndv = clamp(dot(n, vDir), 0.0, 1.0);
   let dayMask = smoothstep(-0.18, 0.45, dot(n, lDir));
@@ -602,10 +629,10 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let l2Dir = normalize(inst.aux2.xyz);
     let l2Int = inst.aux2.w;
     let l2Col = inst.light2Col.rgb;
-    let ndl2 = max(0.0, dot(n, l2Dir));
+    let ndl2 = max(0.0, dot(nLit, l2Dir));
     let h2 = normalize(l2Dir + vDir);
-    let spec2 = pow(max(0.0, dot(n, h2)), 28.0) * specAmt * ndl2;
-    let spec2Tight = pow(max(0.0, dot(n, h2)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl2;
+    let spec2 = pow(max(0.0, dot(nLit, h2)), 28.0) * specAmt * ndl2;
+    let spec2Tight = pow(max(0.0, dot(nLit, h2)), 96.0) * max(0.0, specAmt - 0.3) * 0.75 * ndl2;
     let day2 = smoothstep(-0.18, 0.45, dot(n, l2Dir));
     let rim2 = mix(inst.c0Kind.rgb, l2Col, 0.72) * rayleigh * atm * day2 * 0.75;
     lit = lit + (albedo * (1.12 * ndl2) + vec3<f32>(spec2 + spec2Tight) + rim2) * l2Col * l2Int;

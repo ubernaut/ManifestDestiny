@@ -228,6 +228,20 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **55/55 passing**; `npm run build:pages` OK (`docs/` verified, `7534.5 KiB`); `npm run test:e2e` **3/3 passing** (`cycleStability` 9.3s, `fullGameFlow` 48.8s, `multiplayerTwoTabs` 6.7s); visually audited `11-rocky-sph-true-scale.png`, `14-asteroid-jagged-closeup.png`, and `15-planet-surface-landed.png`.
 - **Next (Milestone 17 candidates):** Bilinear filtering on `sphGeo` equirectangular map lookup in `SPHERE_WGSL` (eliminates faint texel stepping visible close-up on `Norma-367 b-I`!); mobile `390×844` `PLANET_SURFACE` layout & touch playability verification; multi-planet biome audit (Earth-like ocean world & icy cryo-plume moon).
 
+### Milestone 17 — Bilinear Bump-Mapped SPH Relief, Von Neumann Kardashev Progression & Mobile Surface Touch Actions (Deploy #16)
+
+- **Bilinear `sphGeo` filtering & tangent-space normal relief (`src/render/unified40OomRenderer.js`):**
+  - Added `sampleSphGeoBilinear(uRaw, vRaw, mw, mh)` with seamless `u32` longitudinal wrap and clamped latitude in `SPHERE_WGSL`.
+  - Replaced nearest-neighbor lookup with bilinear sampling, central-difference slopes (`dU`, `dV`), fine 3D micro-relief grain (`fbm(n * 18.0)`), and tangent-space normal perturbation (`nLit`) on solid land while keeping liquid oceans mirror-smooth and Rayleigh `ndv` geometric. Completely eliminated equirectangular texel stepping on `Norma-367 b-I`.
+- **Von Neumann Civilization & Sagan-Kardashev progression (`src/core/colonyProgression.js`, `src/main.js`, `src/ui/hudController.js`):**
+  - Created pure `colonyProgression.js` (`formatPowerW`, `computeColonyProgression`, `K = (log10(P_W) - 6) / 10`, 5 Von Neumann tiers).
+  - Rendered **Von Neumann Colony** card (`data-testid="colony-kardashev-card"`) below `Simulate Star System` in `GALAXY_SELECT` and added `K-<index> · <tierLabel>` footer inside `missionPopover`.
+- **Mobile surface touch quick-actions (`src/ui/hudController.js`, `src/styles/app.css`):**
+  - Added `Drill` (`touch-drill`) and `Touchdown` (`touch-touchdown`) buttons to `.touch-pad` visible only in `PLANET_SURFACE` with `flex-wrap: wrap`.
+- **Verification:** `npm test` **58/58 passing** (added `colonyProgression.test.mjs`); `npm run build:pages` OK (`docs/` verified, `7538.4 KiB`); `npm run test:e2e` **3/3 passing** (including two-tab `surfacePosXZ` + `bodyId` surface beacon sync); visually audited `11-rocky-sph-true-scale.png`, `02-galaxy-select.png` (showing live `Kardashev K=0.107 · 11.82 MW · Claims: 4 · Beacons: 4`), and `12-mobile-layout.png`.
+- **Next (Milestone 18 candidates):** Soften `nLit` bump-slope strength in `SPHERE_WGSL` (`2.8` → `1.1–1.4`, clamped `dU`/`dV`) to eliminate dark self-shadow crevices on volcanic calderas; multi-biome visual verification (ocean world + icy cryo-plume moon); mobile `390×844` `PLANET_SURFACE` screenshot check; PeerCompute colony leaderboard/stats polish.
+
+
 
 
 

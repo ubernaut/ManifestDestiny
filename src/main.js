@@ -58,6 +58,7 @@ import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
 import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
 import { evaluateMissionProgress } from './core/missionTracker.js';
+import { computeColonyProgression } from './core/colonyProgression.js';
 import {
   buildGalaxyColonyArcPoints,
   buildTransferArcPoints,
@@ -1023,14 +1024,25 @@ async function boot() {
           return formatTargetRangeM(Math.hypot(bp[0] - probeState.posM[0], bp[1] - probeState.posM[1], bp[2] - probeState.posM[2]));
         })()
       : '';
+    const netSnapNow = net.getSnapshot();
+    const capsNow = workshopBridge.getCapabilities();
+    const colony = computeColonyProgression({
+      probePowerW: capsNow.powerW,
+      childProbeCount: childFleet.listProbes().length,
+      structureCount: Object.keys(netSnapNow.structures || {}).length,
+      claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
+      activePeerCount: netSnapNow.activePeerCount,
+      harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg())
+    });
     return {
       phase: state.phase,
       scaleChart: scaleBridge.getChart(),
       cosmicAgeGyr: cosmoState.reached16Gyr ? TARGET_UNIVERSE_AGE_GYR : cosmoState.ageGyr,
       cmbTempK: cosmoState.reached16Gyr ? COSMIC_STATE_AT_16_GYR.cmbTempK : cosmoState.cmbTempK,
-      netSnap: net.getSnapshot(),
+      netSnap: netSnapNow,
       selfPeerId: net.peerId,
       fleetSummary: childFleet.getFleetSummary(sysId),
+      colony,
       cosmologyState: cosmoState,
       nebularState: nebularSim?.getState() || null,
       galaxies: cosmologySim.getGalaxies(),
@@ -1348,6 +1360,14 @@ async function boot() {
       workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
       capabilities: workshopBridge.getCapabilities(),
       net: net.getSnapshot(),
+      colony: computeColonyProgression({
+        probePowerW: workshopBridge.getCapabilities().powerW,
+        childProbeCount: childFleet.listProbes().length,
+        structureCount: Object.keys(net.getSnapshot().structures || {}).length,
+        claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
+        activePeerCount: net.getSnapshot().activePeerCount,
+        harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg())
+      }),
       mission: computeMissionState()
     }),
     getCameraState: () => {
