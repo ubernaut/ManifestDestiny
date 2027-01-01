@@ -116,6 +116,20 @@ export function formatFleetReadout(fleetSummary) {
   return `Child Probes: ${count} (${activeMiners} mining${rate > 1 ? ` · +${Math.round(rate)}/s` : ''})`;
 }
 
+export function formatFleetTooltip(fleetSummary, bodies = []) {
+  const count = Number(fleetSummary?.count) || 0;
+  if (count === 0) {
+    return 'No child VNProbes deployed yet — fabricate a Child VNProbe Seed in Workshop (B) for autonomous harvesting & auto-retargeting on node depletion.';
+  }
+  const activeMiners = Number(fleetSummary?.activeMiners) || 0;
+  const mined = Math.max(0, Number(fleetSummary?.totalFleetHarvestedKg) || 0);
+  const rate = Math.max(0, Number(fleetSummary?.totalHarvestRateKgS) || 0);
+  const targetId = fleetSummary?.assignedTargetId || null;
+  const targetBody = targetId && Array.isArray(bodies) ? bodies.find((b) => b && b.id === targetId) : null;
+  const targetLabel = targetBody ? (targetBody.name || targetId) : (targetId || 'auto-nearest ore');
+  return `Fleet: ${count} deployed · ${activeMiners} mining · +${Math.round(rate)} kg/s · Harvested ${formatMassKg(mined)} · Target: ${targetLabel} (auto-retargets on depletion)`;
+}
+
 export function formatBodyOrbitLabel(body) {
   if (!body) return '';
   if (body.isStar) return 'Star';

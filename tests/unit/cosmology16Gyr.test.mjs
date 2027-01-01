@@ -9,6 +9,7 @@ import {
   T_CMB_TODAY_K,
   cmbTemperatureAtScaleFactorK,
   computeCosmicAgeGyr,
+  computeFriedmannDynamicsAtScaleFactor,
   evaluateCosmicEpochState,
   solveScaleFactorForAgeGyr
 } from '../../src/core/universeConstants.js';
@@ -45,4 +46,24 @@ test('evaluateCosmicEpochState returns finite physical state at 16 Gyr', () => {
   assert.ok(Number.isFinite(COSMIC_STATE_AT_16_GYR.cmbTempK) && COSMIC_STATE_AT_16_GYR.cmbTempK > 1.5 && COSMIC_STATE_AT_16_GYR.cmbTempK < 2.6);
   assert.ok(Number.isFinite(COSMIC_STATE_AT_16_GYR.redshiftZ) && COSMIC_STATE_AT_16_GYR.redshiftZ < 0);
   assert.equal(COSMIC_STATE_AT_16_GYR.eraId, 'far-future');
+});
+
+test('computeFriedmannDynamicsAtScaleFactor returns accurate H(z), q(z), and expansion regime', () => {
+  const today = computeFriedmannDynamicsAtScaleFactor(1.0);
+  assert.ok(Math.abs(today.redshiftZ) < 1e-9);
+  assert.ok(Math.abs(today.hubbleKmSMpc - 67.36) < 0.05, `Expected H0 ~67.36, got ${today.hubbleKmSMpc}`);
+  assert.ok(today.decelerationQ < -0.45 && today.decelerationQ > -0.60, `Expected q0 ~ -0.527, got ${today.decelerationQ}`);
+  assert.equal(today.expansionRegime, 'Λ-Accelerating');
+
+  const early = computeFriedmannDynamicsAtScaleFactor(0.2);
+  assert.ok(Math.abs(early.redshiftZ - 4.0) < 1e-6);
+  assert.ok(early.hubbleKmSMpc > 400 && early.hubbleKmSMpc < 460, `Expected H(z=4) ~427, got ${early.hubbleKmSMpc}`);
+  assert.ok(early.decelerationQ > 0.4 && early.decelerationQ < 0.55, `Expected matter-dominated q ~ +0.475, got ${early.decelerationQ}`);
+  assert.equal(early.expansionRegime, 'Gravity-Decelerating');
+
+  const future = computeFriedmannDynamicsAtScaleFactor(SCALE_FACTOR_AT_16_GYR);
+  assert.ok(future.redshiftZ < 0);
+  assert.ok(future.hubbleKmSMpc < today.hubbleKmSMpc && future.hubbleKmSMpc > 55);
+  assert.ok(future.decelerationQ < today.decelerationQ);
+  assert.equal(future.expansionRegime, 'Λ-Accelerating');
 });

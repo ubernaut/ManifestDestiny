@@ -15,6 +15,7 @@ import {
   formatBodyOrbitLabel,
   formatCargoBayRatioLine,
   formatFleetReadout,
+  formatFleetTooltip,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
   formatIsotopeLine,
@@ -48,6 +49,7 @@ export {
   formatBodyOrbitLabel,
   formatCargoBayRatioLine,
   formatFleetReadout,
+  formatFleetTooltip,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
   formatIsotopeLine,
@@ -418,9 +420,9 @@ export function createHudController({
   helpClose.addEventListener('click', () => setHelpVisible(false));
   helpHead.append(helpClose);
     const sections = [
-      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel or 2-finger pinch zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then freeze in place (Freeze/Resume toggle). Sort the star roster by Catalog, Mass, [Fe/H], or Multi-star, inspect multi-star spectral & combined luminosity with Hayashi frost line / HZ previews, click ANY live star mote (double-click to dive), or click the emerald HZ: button to frame a system’s Kopparapu Habitable Zone.' },
-      { title: '3D SPH Geology & Planetary Landing', text: 'Filter worlds by All, HZ, Solid, or Rich and inspect HZ/MMR badges, Hill/Roche/tidal-lock/Jeans-escape physics, radiative T_eq/ΔT_GH balance, observatory VIS|NIR spectrograph, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land to descend onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, track wind vane & contrast-pill 120m Surface Radar, hover ↑ Launch to Orbit for first-principles ascent Δv budget, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
-      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H harvest/drill, F follow/overview, G back to galaxy, B Workshop. Features curved heliocentric & planetocentric Hohmann transfers with synodic launch-window highlights, next-window countdown tooltips, and off-screen target edge chevrons, geometric planetary umbra eclipses (3D shadow cones & indigo orbit arcs), 10-class harvesting, bulk-first Jettison Excess cargo trim, 49 ULG2 materials, 9 blueprints (incl. SiC/C Thermal Radiators), 4 Ship Class Refits, 4-bucket craft mass breakdown bar, 3D part nudging + Mirror ±X / Clone / Rot Y 45° + resource-consistent Undo/Redo (Ctrl+Z/Y, Del recycle), mobile Tabbed HUD Drawer (<=900px), and topbar Invite PeerCompute Callsign & Room Switcher.' }
+      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel or 2-finger pinch zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Watch flat ΛCDM Friedmann H(z) & q(z) expansion/cooling to 16.0 Gyr, then click golden/emerald galaxy halos to switch spiral galaxies (burst briefly then freeze in place). Sort the star roster by Catalog, Mass, [Fe/H], or Multi-star, inspect multi-star spectral & combined luminosity with Hayashi frost line / HZ previews, click ANY live star mote (double-click to dive), watch 3 condensation fronts (Tar 425 K, H₂O 170 K, CO₂ 75 K) during Nebular Genesis, or click the emerald HZ: button to frame a system’s Kopparapu Habitable Zone.' },
+      { title: '3D SPH Geology & Planetary Landing', text: 'Filter worlds by All, HZ, Solid, or Rich and inspect HZ/MMR/Tidal badges, Hill/Roche/rigidity-scaled tidal-lock & Peale-Cassen-Reynolds tidal heating, Jeans-escape physics, radiative T_eq/ΔT_GH balance, observatory VIS|NIR spectrograph, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land to descend onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, track waypoint ETA, wind vane & contrast-pill 120m Surface Radar, hover ↑ Launch to Orbit (and Field Workshop Ascent Go/No-Go) for first-principles ascent Δv budget, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
+      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H harvest/drill, F follow/overview, G back to galaxy, B Workshop, context-aware Escape (overlays → part → autopilot). Features curved heliocentric & planetocentric Hohmann transfers with synodic launch-window highlights, next-window countdown tooltips, proportional thruster acoustics, zero-duplicate off-screen edge chevrons, geometric planetary umbra eclipses (3D shadow cones & indigo orbit arcs), 10-class harvesting, autonomous Child VNProbe fleets (auto-retargeting on node depletion), bulk-first Jettison Excess cargo trim, 49 ULG2 materials, 9 blueprints ([All|Ready|Eng|Ops], incl. SiC/C Thermal Radiators), 4 Ship Class Refits with live specs, 4-bucket craft mass bar, 3D part nudging + Mirror ±X / Clone / Rot Y 45° + resource-consistent Undo/Redo (Ctrl+Z/Y, Del recycle), mobile Tabbed HUD Drawer (<=900px), and topbar Invite Callsign & Room Switcher.' }
     ];
   helpCard.append(helpHead);
   for (const sec of sections) {
@@ -1067,6 +1069,7 @@ export function createHudController({
     mineLine.dataset.testid = 'probe-harvest-mode';
     const fleetLine = el('div', 'item-sub', formatFleetReadout(fleetSummary));
     fleetLine.id = 'md-probe-live-fleet';
+    fleetLine.title = formatFleetTooltip(fleetSummary, bodies);
     fleetLine.dataset.testid = 'probe-fleet-readout';
     stats.append(
       massLine,
@@ -1573,7 +1576,14 @@ export function createHudController({
 
     if (phase === GAME_PHASES.BIG_BANG && cosmologyState) {
       bbClock.textContent = `${cosmologyState.ageGyr.toFixed(3)} Gyr`;
-      bbSub.textContent = `z = ${cosmologyState.redshiftZ.toFixed(cosmologyState.redshiftZ > 10 ? 0 : 2)} · T_CMB = ${Math.round(cosmologyState.cmbTempK)} K · Era: ${cosmologyState.eraId} · ${cosmologyState.particleCount} TreePM parcels`;
+      const hNum = Number(cosmologyState.hubbleKmSMpc);
+      const hStr = Number.isFinite(hNum) ? (hNum >= 1000 ? `${Math.round(hNum).toLocaleString()}` : hNum.toFixed(1)) : '—';
+      const qNum = Number(cosmologyState.decelerationQ);
+      const qStr = Number.isFinite(qNum) ? qNum.toFixed(2) : '—';
+      const aNum = Number(cosmologyState.scaleFactorA);
+      const aStr = Number.isFinite(aNum) ? aNum.toFixed(aNum < 0.1 ? 4 : 3) : '—';
+      bbSub.textContent = `z = ${cosmologyState.redshiftZ.toFixed(cosmologyState.redshiftZ > 10 ? 0 : 2)} · H = ${hStr} km/s/Mpc · T_CMB = ${Math.round(cosmologyState.cmbTempK)} K · ${cosmologyState.eraId}`;
+      bbSub.title = `Flat ΛCDM Friedmann · a = ${aStr} · H(z) = ${hStr} km/s/Mpc · q = ${qStr} (${cosmologyState.expansionRegime || '—'}) · ${cosmologyState.particleCount} TreePM parcels`;
       bbFill.style.width = `${(cosmologyState.progress * 100).toFixed(1)}%`;
       hint.textContent = 'Simulating Big Bang expansion & cooling to 16.0 Gyr...';
     } else if (phase === GAME_PHASES.NEBULAR_GENESIS && nebularState) {
@@ -1740,6 +1750,7 @@ export function createHudController({
       const flEl = document.getElementById('md-probe-live-fleet');
       if (flEl) {
         flEl.textContent = formatFleetReadout(ctx.fleetSummary);
+        flEl.title = formatFleetTooltip(ctx.fleetSummary, ctx.bodies || []);
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {

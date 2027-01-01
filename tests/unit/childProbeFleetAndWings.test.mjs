@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createChildProbeFleet } from '../../src/sim/childProbeFleet.js';
 import { createElementalInventory, derivePlanetaryElementalProfile } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
+import { formatFleetTooltip } from '../../src/ui/hudFormatters.js';
 import { AU_M, M_EARTH_KG, R_EARTH_M } from '../../src/core/universeConstants.js';
 
 test('childProbeFleet autonomously approaches, mines exact elemental mass, and updates depletions', () => {
@@ -98,4 +99,55 @@ test('workshopCoreBridge enforces scale resource gating, Wings3D hollow refund, 
   const laws = bridge.inspectPartLaws(0);
   assert.ok(laws.totalCount > 0, `Expected positive law totalCount, got ${laws.totalCount}`);
   assert.ok(Array.isArray(laws.activeLabels));
+});
+
+test('childProbeFleet skips depleted ore bodies and formatFleetTooltip reports idle and active states', () => {
+  const fleet = createChildProbeFleet();
+  const inv = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const bodies = [
+    {
+      id: 'belt-1',
+      name: 'Alpha Belt 1',
+      isStar: false,
+      isCluster: true,
+      massKg: 1e15, // nodeCap = max(1e6, 1e6) = 1e6 kg
+      radiusM: 2e4,
+      posM: [2 * AU_M, 0, 0],
+      elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'iron-world', tempK: 200 })
+    },
+    {
+      id: 'belt-2',
+      name: 'Beta Belt 2',
+      isStar: false,
+      isCluster: true,
+      massKg: 2e18,
+      radiusM: 5e4,
+      posM: [2 * AU_M + 1e9, 0, 0],
+      elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'metallic-asteroid', isMinorBody: true, radiusKm: 50 })
+    }
+  ];
+  const depletions = { 'belt-1': 1e6 };
+
+  const idleTip = formatFleetTooltip(fleet.getFleetSummary('sys-ret'), bodies);
+  assert.match(idleTip, /No child VNProbes/i);
+  assert.match(idleTip, /Workshop/i);
+
+  fleet.spawnChildProbe({
+    systemId: 'sys-ret',
+    posM: [2 * AU_M, 0, 0],
+    targetBodyId: 'belt-1',
+    miningRateKgS: 200
+  });
+  const got = fleet.stepFleet('sys-ret', bodies, inv, depletions, 1.0);
+  assert.ok(got > 200, `Expected child probe to retarget to belt-2 and harvest >200 kg, got ${got}`);
+  assert.equal(depletions['belt-1'], 1e6, 'Depleted belt-1 must remain untouched');
+  assert.ok((depletions['belt-2'] || 0) > 200, 'belt-2 must be harvested after retarget');
+
+  const sum = fleet.getFleetSummary('sys-ret');
+  assert.equal(sum.assignedTargetId, 'belt-2');
+  const activeTip = formatFleetTooltip(sum, bodies);
+  assert.match(activeTip, /1 deployed/);
+  assert.match(activeTip, /1 mining/);
+  assert.match(activeTip, /Beta Belt 2/);
+  assert.match(activeTip, /auto-retargets on depletion/);
 });

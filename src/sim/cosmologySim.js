@@ -12,6 +12,7 @@ import {
   UNIVERSE_SEED,
   cmbTemperatureAtScaleFactorK,
   computeCosmicAgeGyr,
+  computeFriedmannDynamicsAtScaleFactor,
   evaluateCosmicEpochState
 } from '../core/universeConstants.js';
 import { clamp, hashCoords } from '../core/deterministicRng.js';
@@ -275,12 +276,15 @@ export function createCosmologySim(device, {
 
   function getState() {
     const t = clamp(elapsedS / Math.max(1e-3, expansionDurationS), 0, 1);
-    const z = (1.0 / Math.max(1e-5, aDisplay)) - 1.0;
+    const friedmann = computeFriedmannDynamicsAtScaleFactor(aDisplay);
     const cmbTempK = cmbTemperatureAtScaleFactorK(aDisplay);
     return Object.freeze({
       progress: t,
       scaleFactorA: aDisplay,
-      redshiftZ: z,
+      redshiftZ: friedmann.redshiftZ,
+      hubbleKmSMpc: friedmann.hubbleKmSMpc,
+      decelerationQ: friedmann.decelerationQ,
+      expansionRegime: friedmann.expansionRegime,
       ageGyr,
       targetAgeGyr: TARGET_UNIVERSE_AGE_GYR,
       cmbTempK,

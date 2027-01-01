@@ -83,6 +83,31 @@ export function cmbTemperatureAtScaleFactorK(scaleFactorA) {
   return T_CMB_TODAY_K / a;
 }
 
+/**
+ * Evaluates flat ΛCDM Friedmann expansion dynamics at scale factor `a`:
+ *   H(a) = H_0 E(a)  [km/s/Mpc]
+ *   q(a) = (Ω_r / a⁴ + 0.5 Ω_m / a³ - Ω_Λ) / E(a)²
+ */
+export function computeFriedmannDynamicsAtScaleFactor(scaleFactorA) {
+  const a = Math.max(1e-6, Number(scaleFactorA) || 1.0);
+  const a2 = a * a;
+  const a3 = a2 * a;
+  const a4 = a3 * a;
+  const eVal = hubbleDimensionlessE(a);
+  const e2 = Math.max(1e-12, eVal * eVal);
+  const hubbleKmSMpc = COSMO_H0_KM_S_MPC * eVal;
+  const decelerationQ = (COSMO_OMEGA_R / a4 + 0.5 * COSMO_OMEGA_M / a3 - COSMO_OMEGA_L) / e2;
+  const redshiftZ = (1.0 / a) - 1.0;
+  const expansionRegime = decelerationQ < 0 ? 'Λ-Accelerating' : 'Gravity-Decelerating';
+  return Object.freeze({
+    scaleFactorA: a,
+    redshiftZ,
+    hubbleKmSMpc,
+    decelerationQ,
+    expansionRegime
+  });
+}
+
 export const SCALE_FACTOR_AT_16_GYR = solveScaleFactorForAgeGyr(TARGET_UNIVERSE_AGE_GYR);
 export const REDSHIFT_AT_16_GYR = (1.0 / SCALE_FACTOR_AT_16_GYR) - 1.0;
 export const COSMIC_STATE_AT_16_GYR = Object.freeze(

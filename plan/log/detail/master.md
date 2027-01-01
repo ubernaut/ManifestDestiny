@@ -926,3 +926,13 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 
 
 
+
+
+## Milestone 84 — Friedmann H(z)/q(z) Cosmology, Autonomous Child-Fleet Depletion Retargeting & Docs Sync (Deploy #81)
+- **Changes:**
+  - `src/core/universeConstants.js`, `src/sim/cosmologySim.js`, `src/ui/hudController.js`: Exported pure `computeFriedmannDynamicsAtScaleFactor(scaleFactorA)` (`H(z)` in `km/s/Mpc`, deceleration `q(z)`, and `'Λ-Accelerating'` / `'Gravity-Decelerating'` regime), added fields to `cosmologySim.getState()`, displayed `H = ... km/s/Mpc` on a single clean line in `BIG_BANG` (`bbSub`), and put full `a`, `H(z)`, `q`, regime, and TreePM parcel count in `bbSub.title`.
+  - `src/sim/childProbeFleet.js`, `src/ui/hudFormatters.js`, `src/ui/hudController.js`: Added `isNodeDepleted(body, depletionsKg)` matching `stepResourceHarvesting`'s `max(1e6, bodyMassKg * 1e-9)` cap, updated `pickTargetBody` to skip depleted bodies (preferring active clusters, then active non-stars), cleared `p.targetBodyId = null` when `res.reason === 'node-depleted'`, and exported/wired `formatFleetTooltip` onto `#md-probe-live-fleet` on render and 60 fps ticks.
+  - `README.md`, `src/ui/hudController.js`: Refreshed documentation and `?` Flight & Physics Manual for Milestones 78–84 (`167` unit tests, `~399 kB` entry chunk).
+  - `tests/unit/cosmology16Gyr.test.mjs`, `tests/unit/childProbeFleetAndWings.test.mjs`: Added unit tests for `computeFriedmannDynamicsAtScaleFactor` (`a = 1.0`, `0.2`, `SCALE_FACTOR_AT_16_GYR`), depletion retargeting (`belt-1` depleted -> mines `belt-2`), and `formatFleetTooltip` idle/active states.
+- **Verification:** `npm test` **167/167 passing** (`2.24s`); `npm run build:pages` OK (`docs/` verified, `1.43s`, `7670.5 KiB`, `index-CmoQuEg8.js` `399.04 kB` / `130.94 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually audited **`test-results/screenshots/01-big-bang.png`** (razor-sharp single-line `z = 8.10 · H = 1,042 km/s/Mpc · T_CMB = 25 K · cosmic-dawn`!) and **`08c-star-corona-scoop.png`**.
+- **Next (Milestone 85 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 03m remaining) — e.g. Workshop scrolled `presetList` refit-card screenshot audit, pure `src/main.js` modular extraction, `SYSTEM_PREVIEW` atmosphere scale height / escape velocity polish, or PeerCompute outpost/ping polish.

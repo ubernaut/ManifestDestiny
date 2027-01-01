@@ -2,7 +2,14 @@
 // Every fabricated `child-vnprobe-replica` flies autonomously between ore bodies
 // in the active star system and harvests exact mass-conserving elements into the
 // player's shared cargo bay (respecting finite node depletion and capacity).
-import { bodyPositionM, bodyRadiusM, stepResourceHarvesting } from './probePhysics.js';
+import { bodyMassKg, bodyPositionM, bodyRadiusM, stepResourceHarvesting } from './probePhysics.js';
+
+function isNodeDepleted(body, depletionsKg) {
+  if (!body || !depletionsKg) return false;
+  const nodeCap = Math.max(1e6, bodyMassKg(body) * 1e-9);
+  const alreadyDepleted = Math.max(0, Number(depletionsKg[body.id]) || 0);
+  return (nodeCap - alreadyDepleted) <= 1e-6;
+}
 
 export function createChildProbeFleet() {
   const probes = [];
@@ -32,16 +39,17 @@ export function createChildProbeFleet() {
     return unit;
   }
 
-  function pickTargetBody(probe, bodies) {
+  function pickTargetBody(probe, bodies, depletionsKg = null) {
     if (!Array.isArray(bodies) || bodies.length === 0) return null;
     if (probe.targetBodyId) {
       const existing = bodies.find((b) => b.id === probe.targetBodyId && !b.isStar);
-      if (existing) return existing;
+      if (existing && !isNodeDepleted(existing, depletionsKg)) return existing;
     }
-    // Prefer metal-rich asteroid belt clusters first, then nearest rocky body
-    const clusters = bodies.filter((b) => b.isCluster);
-    const pool = clusters.length > 0 ? clusters : bodies.filter((b) => !b.isStar);
-    if (pool.length === 0) return null;
+    const nonStars = bodies.filter((b) => !b.isStar);
+    if (nonStars.length === 0) return null;
+    const activeClusters = nonStars.filter((b) => b.isCluster && !isNodeDepleted(b, depletionsKg));
+    const activeAny = nonStars.filter((b) => !isNodeDepleted(b, depletionsKg));
+    const pool = activeClusters.length > 0 ? activeClusters : (activeAny.length > 0 ? activeAny : nonStars);
     let best = pool[0];
     let bestD = Infinity;
     for (const b of pool) {
@@ -67,7 +75,7 @@ export function createChildProbeFleet() {
         p.beamActive = false;
         continue;
       }
-      const target = pickTargetBody(p, bodies);
+      const target = pickTargetBody(p, bodies, depletionsKg);
       if (!target) {
         p.beamActive = false;
         continue;
@@ -102,6 +110,9 @@ export function createChildProbeFleet() {
         );
         p.beamActive = res.ok;
         extractedTotal += res.extractedKg;
+        if (res.reason === 'node-depleted') {
+          p.targetBodyId = null;
+        }
         if (res.extractedKg > 0 && depletionsKg && typeof onBodyDepleted === 'function') {
           onBodyDepleted(target.id, depletionsKg[target.id]);
         }
