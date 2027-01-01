@@ -6,7 +6,7 @@ import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
 import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, computeJeansAtmosphericRetention, computeStellarPreviewMetrics, detectOrbitalResonances } from '../core/orbitalTelemetry.js';
-import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
+import { computeWienPeakNm, drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 import {
   filterSystemBodies,
@@ -903,6 +903,13 @@ export function createHudController({
       specCanvas.style.borderRadius = '6px';
       specCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
       specCanvas.dataset.testid = 'orbital-spectrograph';
+      const specTempK = Number(sel.tempK || sel.effectiveTempK) || 280;
+      const wienNm = Math.round(computeWienPeakNm(specTempK));
+      specCanvas.title = sel.isStar
+        ? `Planck Photosphere Spectrum (380–1200 nm) · T_eff ${Math.round(specTempK)} K · Wien peak λ_max = ${wienNm} nm`
+        : (specTempK >= 950
+          ? `Reflectance + NIR Thermal Emission (380–1200 nm) · T ${Math.round(specTempK)} K · Wien peak λ_max = ${wienNm} nm`
+          : `Orbital Reflectance Spectroscopy (380–1200 nm) · T ${Math.round(specTempK)} K · Thermal peak λ_max = ${(wienNm / 1000).toFixed(1)} µm`);
       drawOrbitalSpectrograph(specCanvas, sel.spectroscopy, sel);
       rightPanel.append(specCanvas);
 
@@ -1813,6 +1820,7 @@ export function createHudController({
     toggleHelpModal,
     setHelpVisible,
     setMeshPopoverVisible,
-    isOverlayOpen: () => !helpBackdrop.classList.contains('hidden') || !meshPopover.classList.contains('hidden')
+    setMissionPopoverVisible: (show) => missionPopover.classList.toggle('hidden', !show),
+    isOverlayOpen: () => !helpBackdrop.classList.contains('hidden') || !meshPopover.classList.contains('hidden') || !missionPopover.classList.contains('hidden')
   });
 }

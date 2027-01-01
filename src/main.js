@@ -1357,6 +1357,7 @@ async function boot() {
     onCloseOverlays: () => {
       hud.setHelpVisible(false);
       hud.setMeshPopoverVisible?.(false);
+      hud.setMissionPopoverVisible?.(false);
     },
     onToggleHelp: () => hud.toggleHelpModal(),
     onToggleSpaceMining: () => {

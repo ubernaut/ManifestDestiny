@@ -13,6 +13,38 @@ const AU_YR_TO_MS = AU_M / SECONDS_PER_YEAR;
 const COOLING_DURATION_S = 3.2;
 const M_EARTH_KG = 5.9722e24;
 
+/**
+ * Advances a minor circular-orbit body's position AND velocity vectors together
+ * by `dYr` years around `starMassSolar`, keeping `pos · vel = 0` and syncing SI fields.
+ */
+export function advanceCircularOrbitBodyState(body, starMassSolar, dYr) {
+  if (!body || !Array.isArray(body.posAu) || !Array.isArray(body.velAuPerYr)) return false;
+  if (!Number.isFinite(dYr) || dYr === 0) return false;
+  const x = Number(body.posAu[0]) || 0;
+  const z = Number(body.posAu[2]) || 0;
+  const r = Math.hypot(x, z);
+  if (!(r >= 0.05)) return false;
+  const omega = Math.sqrt(Math.max(0.05, Number(starMassSolar) || 1.0) / (r * r * r)) * 2 * Math.PI;
+  const dAng = omega * dYr;
+  const c = Math.cos(dAng);
+  const s = Math.sin(dAng);
+  body.posAu[0] = x * c - z * s;
+  body.posAu[2] = x * s + z * c;
+  const vx = Number(body.velAuPerYr[0]) || 0;
+  const vz = Number(body.velAuPerYr[2]) || 0;
+  body.velAuPerYr[0] = vx * c - vz * s;
+  body.velAuPerYr[2] = vx * s + vz * c;
+  if (Array.isArray(body.posM)) {
+    body.posM[0] = body.posAu[0] * AU_M;
+    body.posM[2] = body.posAu[2] * AU_M;
+  }
+  if (Array.isArray(body.velMS)) {
+    body.velMS[0] = body.velAuPerYr[0] * AU_YR_TO_MS;
+    body.velMS[2] = body.velAuPerYr[2] * AU_YR_TO_MS;
+  }
+  return true;
+}
+
 function replaceParenLabel(name, tag) {
   const s = String(name || 'Body').trim();
   if (/\s*\([^)]*\)\s*$/.test(s)) {
@@ -220,19 +252,7 @@ export function createSolarSystemSim(device, synthesizedSystem, {
     // Advance belt cluster beacons gently in Keplerian orbit matching the GPU belt
     const dYr = dt * 0.0022 * ts;
     for (let i = engine.massiveCount; i < bodies.length; i += 1) {
-      const b = bodies[i];
-      const r = Math.hypot(b.posAu[0], b.posAu[2]);
-      if (r < 0.05) continue;
-      const omega = Math.sqrt(Math.max(0.05, primaryStar.massSolar || 1.0) / (r * r * r)) * 2 * Math.PI;
-      const dAng = omega * dYr;
-      const c = Math.cos(dAng);
-      const s = Math.sin(dAng);
-      const x = b.posAu[0];
-      const z = b.posAu[2];
-      b.posAu[0] = x * c - z * s;
-      b.posAu[2] = x * s + z * c;
-      b.posM[0] = b.posAu[0] * AU_M;
-      b.posM[2] = b.posAu[2] * AU_M;
+      advanceCircularOrbitBodyState(bodies[i], primaryStar.massSolar, dYr);
     }
 
     if (!stepInFlight) {

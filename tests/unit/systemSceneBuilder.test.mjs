@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSystemBodyScenePrimitives } from '../../src/render/systemSceneBuilder.js';
-import { isSolidLandableBody, reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
+import { advanceCircularOrbitBodyState, isSolidLandableBody, reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
 import { formatBodyClassLabel, formatHabitableZoneRange } from '../../src/ui/hudController.js';
 import { AU_M, M_EARTH_KG, M_SUN_KG } from '../../src/core/universeConstants.js';
 
@@ -296,4 +296,27 @@ test('buildSystemBodyScenePrimitives draws golden companion-star ring and parent
     }
   }
   assert.equal(moonVertsClose, 96 * 2, 'Expected 96-segment moon orbit ring centered on parent giant');
+});
+
+test('advanceCircularOrbitBodyState rotates position and velocity together conserving r, speed, and orthogonality', () => {
+  const auYrToMS = AU_M / (365.25 * 86400);
+  const v0 = 2 * Math.PI;
+  const body = {
+    posAu: [1.0, 0.04, 0.0],
+    velAuPerYr: [0.0, 0.0, v0],
+    posM: [AU_M, 0.04 * AU_M, 0.0],
+    velMS: [0.0, 0.0, v0 * auYrToMS]
+  };
+  assert.equal(advanceCircularOrbitBodyState(body, 1.0, 0.25), true);
+  assert.ok(Math.abs(body.posAu[0]) < 1e-12 && Math.abs(body.posAu[2] - 1.0) < 1e-12);
+  assert.ok(Math.abs(body.velAuPerYr[0] + v0) < 1e-12 && Math.abs(body.velAuPerYr[2]) < 1e-12);
+  assert.ok(Math.abs(body.posAu[0] * body.velAuPerYr[0] + body.posAu[2] * body.velAuPerYr[2]) < 1e-12);
+  assert.ok(Math.abs(body.velMS[0] - body.velAuPerYr[0] * auYrToMS) < 1e-6);
+
+  assert.equal(advanceCircularOrbitBodyState(body, 1.0, 0.5), true);
+  assert.ok(Math.abs(body.posAu[0]) < 1e-12 && Math.abs(body.posAu[2] + 1.0) < 1e-12);
+  assert.ok(Math.abs(body.velAuPerYr[0] - v0) < 1e-12 && Math.abs(body.velAuPerYr[2]) < 1e-12);
+  assert.ok(Math.abs(Math.hypot(body.posAu[0], body.posAu[2]) - 1.0) < 1e-12);
+  assert.ok(Math.abs(Math.hypot(body.velAuPerYr[0], body.velAuPerYr[2]) - v0) < 1e-12);
+  assert.equal(advanceCircularOrbitBodyState(body, 1.0, 0), false);
 });

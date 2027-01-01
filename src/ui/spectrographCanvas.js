@@ -1,5 +1,37 @@
 // Pure 2D scientific orbital spectrograph visualizer (380-1200 nm) powered directly
-// by ULG2's `orbitalRemoteSensing.js` output (`spectralFeaturesNm`, `biosignatureLevel`).
+// by ULG2's `orbitalRemoteSensing.js` output (`spectralFeaturesNm`, `biosignatureLevel`)
+// and exact Planck blackbody / Wien displacement radiation laws.
+const WIEN_B_NM_K = 2_897_771.955;
+const PLANCK_HC_OVER_KB_NM_K = 14_387_768.77;
+
+export function computeWienPeakNm(tempK) {
+  return WIEN_B_NM_K / Math.max(20, Number(tempK) || 280);
+}
+
+export function evaluatePlanckSpectralRadiance(nm, tempK) {
+  const lamNm = Math.max(10, Number(nm) || 550);
+  const tK = Math.max(20, Number(tempK) || 280);
+  const x = PLANCK_HC_OVER_KB_NM_K / (lamNm * tK);
+  if (x > 700) return 0;
+  const lamM = lamNm * 1e-9;
+  const denom = Math.expm1(x);
+  if (!(denom > 0) || !Number.isFinite(denom)) return 0;
+  return Math.pow(lamM, -5) / denom;
+}
+
+export function computeNormalizedPlanckCurve(tempK, nmMin = 380, nmMax = 1200, steps = 120) {
+  const count = Math.max(2, Math.round(Number(steps) || 120));
+  const raw = new Array(count + 1);
+  let maxVal = 0;
+  for (let i = 0; i <= count; i += 1) {
+    const nm = nmMin + (i / count) * (nmMax - nmMin);
+    const val = evaluatePlanckSpectralRadiance(nm, tempK);
+    raw[i] = val;
+    if (val > maxVal) maxVal = val;
+  }
+  const values = maxVal > 0 ? raw.map((v) => v / maxVal) : raw.map(() => 0);
+  return { peakNm: computeWienPeakNm(tempK), values };
+}
 
 function wavelengthToRgb(nm) {
   let r = 0; let g = 0; let b = 0;
@@ -62,7 +94,8 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   ctx.stroke();
 
   const features = Array.isArray(spectroscopy?.spectralFeaturesNm) ? spectroscopy.spectralFeaturesNm : [];
-  const tempK = Number(bodySpec?.tempK) || 280;
+  const tempK = Number(bodySpec?.tempK ?? bodySpec?.effectiveTempK) || 280;
+  const isStar = Boolean(bodySpec?.isStar);
   const isBioStrong = spectroscopy?.biosignatureLevel === 'strong';
 
   // Subtle VIS | NIR boundary tick at 700 nm
@@ -74,14 +107,20 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   ctx.stroke();
 
   // Build continuum + Gaussian absorption dips at each spectral feature
+  const planck = (isStar || tempK >= 950) ? computeNormalizedPlanckCurve(tempK, nmMin, nmMax, 120) : null;
   const curvePts = [];
   for (let i = 0; i <= 120; i += 1) {
     const f = i / 120;
     const nm = nmMin + f * (nmMax - nmMin);
-    // Gentle Rayleigh blue tilt + NIR red edge bump if strong biosphere
-    let flux = 0.78 - 0.18 * Math.sin(f * Math.PI * 0.9) + 0.08 * Math.cos(f * 5.0 + tempK * 0.01);
-    if (isBioStrong && nm > 700) {
-      flux += 0.18 * Math.min(1, (nm - 700) / 120) * Math.exp(-Math.max(0, nm - 980) / 260);
+    let flux;
+    if (isStar && planck) {
+      flux = 0.12 + 0.80 * planck.values[i];
+    } else {
+      // Gentle Rayleigh blue tilt + NIR red edge bump if strong biosphere
+      flux = 0.78 - 0.18 * Math.sin(f * Math.PI * 0.9) + 0.08 * Math.cos(f * 5.0 + tempK * 0.01);
+      if (isBioStrong && nm > 700) {
+        flux += 0.18 * Math.min(1, (nm - 700) / 120) * Math.exp(-Math.max(0, nm - 980) / 260);
+      }
     }
     for (const feat of features) {
       const center = Number(feat.nm) || 600;
@@ -98,7 +137,9 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   for (const [px, py] of curvePts) ctx.lineTo(px, py);
   ctx.lineTo(curvePts[curvePts.length - 1][0], baseLineY);
   ctx.closePath();
-  ctx.fillStyle = isBioStrong ? 'rgba(74, 222, 128, 0.14)' : 'rgba(78, 200, 255, 0.13)';
+  ctx.fillStyle = isStar
+    ? 'rgba(255, 209, 102, 0.14)'
+    : (isBioStrong ? 'rgba(74, 222, 128, 0.14)' : 'rgba(78, 200, 255, 0.13)');
   ctx.fill();
 
   ctx.beginPath();
@@ -106,9 +147,29 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
-  ctx.strokeStyle = isBioStrong ? '#4ade80' : '#4ec8ff';
+  ctx.strokeStyle = isStar ? '#ffd166' : (isBioStrong ? '#4ade80' : '#4ec8ff');
   ctx.lineWidth = 1.6;
   ctx.stroke();
+
+  // Dashed NIR thermal blackbody emission overlay for hot magma/lava worlds (>= 950 K)
+  if (!isStar && tempK >= 950 && planck) {
+    const thScale = Math.max(0.25, Math.min(0.85, (tempK - 850) / 1400));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 118, 56, 0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i += 1) {
+      const f = i / 120;
+      const px = padL + f * plotW;
+      const py = plotY0 + (1 - Math.max(0.02, planck.values[i] * thScale)) * plotH;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
   // Feature markers & staggered 2-row labels to prevent text collisions
   ctx.font = '600 8px ui-monospace, Menlo, monospace';
