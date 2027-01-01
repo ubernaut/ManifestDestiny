@@ -34,6 +34,7 @@ import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
 import { isCryoWorldEffective, latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
 import {
+  computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
   createPlanetSurfaceSim,
   raycastTerrainHeight
@@ -683,7 +684,7 @@ async function boot() {
     }
     net.claimSystem(sysSum.systemId, activeGalaxy?.id);
     audio.playWarpWhoosh();
-    continuousCam.flyTo({ log10SpanM: 1.15, pitch: 0.28, durationS: 0.9 });
+    continuousCam.flyTo({ log10SpanM: 1.15, yaw: 0.22, pitch: 0.14, durationS: 0.9 });
     net.publishPresence({
       galaxyId: activeGalaxy?.id,
       systemId: sysSum.systemId,
@@ -2478,6 +2479,9 @@ async function boot() {
         }
       }
 
+      const landedBody = systemSim?.getBodyById(sm.getState().selectedBodyId) || sState.bodySpec || null;
+      const skyEphemeris = computeSurfaceSkyBodies(landedBody, systemSim?.getBodies() || [], { skyDistM: 2800 });
+
       lastRenderFrame = renderer.renderSurfaceScene({
         eye: eyeSurf,
         target: tgtSurf,
@@ -2491,6 +2495,9 @@ async function boot() {
         boulderVertCount: sState.boulderVertCount,
         plumeBuf: sState.plumeBuf,
         plumeCount: sState.plumeCount,
+        skySunDir: skyEphemeris.skySunDir,
+        skySpheres: skyEphemeris.skySpheres,
+        skyRings: skyEphemeris.skyRings,
         partBoxes: surfBoxes,
         lineVerts: drillLines,
         workshopOverlay: {
@@ -2513,6 +2520,18 @@ async function boot() {
         }
       });
 
+      const sunCorona = skyEphemeris.sunSkyBody
+        ? {
+          posChart: [
+            eyeSurf[0] + skyEphemeris.sunSkyBody.posOffset[0],
+            eyeSurf[1] + skyEphemeris.sunSkyBody.posOffset[1],
+            eyeSurf[2] + skyEphemeris.sunSkyBody.posOffset[2]
+          ],
+          alpha: 0.55,
+          color: skyEphemeris.sunSkyBody.color0
+        }
+        : null;
+
       reticles.render({
         vp: lastRenderFrame.vp,
         widthCss: window.innerWidth,
@@ -2529,6 +2548,7 @@ async function boot() {
           beacons: radarBeacons,
           waypoint: sState.customWaypoint || null
         },
+        nebulaCoreGlow: sunCorona,
         entryVeil,
         miningBeamOverlay: surfMiningOverlay
       });

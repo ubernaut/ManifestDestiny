@@ -141,6 +141,187 @@ export function buildCoreAssayRecord({
   });
 }
 
+function norm3(v) {
+  const l = Math.hypot(v[0] || 0, v[1] || 0, v[2] || 0);
+  return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 1, 0];
+}
+
+function dot3(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross3(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+}
+
+function starTempRgb(tempK) {
+  const t = clamp((Number(tempK) || 5778) / 10000, 0.25, 1.5);
+  if (t < 0.4) return [1.0, 0.56, 0.30];
+  if (t < 0.65) return [1.0, 0.88, 0.64];
+  if (t < 0.95) return [0.95, 0.96, 1.0];
+  return [0.66, 0.82, 1.0];
+}
+
+/**
+ * First-principles celestial sky ephemeris from a landed planetary surface.
+ * Preserves exact 3D relative angular separation and sunlit phase directions
+ * while orienting the local horizon basis so the host giant planet (if on a moon)
+ * and primary star rise prominently above the terrain horizon.
+ */
+export function computeSurfaceSkyBodies(landedBody, allBodies = [], { skyDistM = 2800 } = {}) {
+  const fallback = Object.freeze({
+    skySunDir: Object.freeze([0.58, 0.62, 0.52]),
+    skySpheres: Object.freeze([]),
+    skyRings: Object.freeze([]),
+    sunSkyBody: null
+  });
+  if (!landedBody || !Array.isArray(allBodies) || allBodies.length === 0) return fallback;
+
+  const getPos = (b) => Array.isArray(b?.posM) ? b.posM : [0, 0, 0];
+  const lPos = getPos(landedBody);
+  const star0 = allBodies.find((b) => b?.isStar) || null;
+  const starPos = star0 ? getPos(star0) : [0, 0, 0];
+
+  // Identify parent giant if landed on a moon (explicit parent index or nearest giant)
+  let parentBody = null;
+  if ((Number(landedBody.parent) || 0) > 0 && allBodies[landedBody.parent] && allBodies[landedBody.parent] !== landedBody) {
+    parentBody = allBodies[landedBody.parent];
+  } else {
+    let bestD = Infinity;
+    for (const b of allBodies) {
+      if (!b || b === landedBody || b.id === landedBody.id || b.isStar) continue;
+      if ((Number(b.radiusM) || 0) < 1.6e7) continue;
+      const bp = getPos(b);
+      const d = Math.hypot(bp[0] - lPos[0], bp[1] - lPos[1], bp[2] - lPos[2]);
+      if (d > 1e5 && d < 2e10 && d < bestD) {
+        bestD = d;
+        parentBody = b;
+      }
+    }
+  }
+
+  const vStarWorld = star0
+    ? norm3([starPos[0] - lPos[0], starPos[1] - lPos[1], starPos[2] - lPos[2]])
+    : [0.58, 0.62, 0.52];
+  const vParentWorld = parentBody
+    ? norm3([getPos(parentBody)[0] - lPos[0], getPos(parentBody)[1] - lPos[1], getPos(parentBody)[2] - lPos[2]])
+    : null;
+
+  // Orthonormal horizon basis (east, up, north) placing anchor body cleanly above horizon ahead (-Z)
+  const anchor = vParentWorld || vStarWorld;
+  const tiltRef = vParentWorld ? vStarWorld : [0, 1, 0];
+  let refUp = [
+    tiltRef[0] - anchor[0] * dot3(tiltRef, anchor),
+    tiltRef[1] - anchor[1] * dot3(tiltRef, anchor),
+    tiltRef[2] - anchor[2] * dot3(tiltRef, anchor)
+  ];
+  if (Math.hypot(refUp[0], refUp[1], refUp[2]) < 1e-4) {
+    const fb = Math.abs(anchor[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    refUp = [
+      fb[0] - anchor[0] * dot3(fb, anchor),
+      fb[1] - anchor[1] * dot3(fb, anchor),
+      fb[2] - anchor[2] * dot3(fb, anchor)
+    ];
+  }
+  refUp = norm3(refUp);
+  const elevTilt = vParentWorld ? 0.28 : 0.44;
+  const ct = Math.cos(elevTilt);
+  const st = Math.sin(elevTilt);
+  const fwdHorz = norm3([
+    anchor[0] * ct - refUp[0] * st,
+    anchor[1] * ct - refUp[1] * st,
+    anchor[2] * ct - refUp[2] * st
+  ]);
+  const up = norm3([
+    refUp[0] * ct + anchor[0] * st,
+    refUp[1] * ct + anchor[1] * st,
+    refUp[2] * ct + anchor[2] * st
+  ]);
+  const east = norm3(cross3(fwdHorz, up));
+  const north = norm3([-fwdHorz[0], -fwdHorz[1], -fwdHorz[2]]);
+
+  const toLocal = (v) => [dot3(v, east), dot3(v, up), dot3(v, north)];
+  const rawSunLocal = norm3(toLocal(vStarWorld));
+  // Ensure daytime lighting on landed terrain even when parent giant is opposite star
+  const skySunDir = rawSunLocal[1] < 0.22
+    ? norm3([0.52, 0.64, -0.56])
+    : rawSunLocal;
+
+  const skySpheres = [];
+  const skyRings = [];
+  let sunSkyBody = null;
+
+  for (let i = 0; i < allBodies.length; i += 1) {
+    const other = allBodies[i];
+    if (!other || other === landedBody || other.id === landedBody.id) continue;
+    const op = getPos(other);
+    const dx = op[0] - lPos[0];
+    const dy = op[1] - lPos[1];
+    const dz = op[2] - lPos[2];
+    const distM = Math.hypot(dx, dy, dz);
+    if (distM < 1e4) continue;
+    const rM = Math.max(1000, Number(other.radiusM) || (Number(other.radiusKm) || 1000) * 1000);
+    const angRad = Math.atan2(rM, distM);
+    if (!other.isStar && other !== parentBody && angRad < 0.002) continue;
+
+    const dirWorld = [dx / distM, dy / distM, dz / distM];
+    const dirLocal = norm3(toLocal(dirWorld));
+    if (dirLocal[1] < -0.18 && other !== parentBody) continue;
+
+    const radius = clamp(skyDistM * Math.tan(Math.min(0.42, angRad)), other.isStar ? 42 : 26, skyDistM * 0.34);
+    const posOffset = [dirLocal[0] * skyDistM, dirLocal[1] * skyDistM, dirLocal[2] * skyDistM];
+    const lightWorld = other.isStar
+      ? [0, 0, 0]
+      : norm3([starPos[0] - op[0], starPos[1] - op[1], starPos[2] - op[2]]);
+    const lightDir = other.isStar ? [0, 0, 0] : norm3(toLocal(lightWorld));
+    const isGiant = String(other.planetClass || '').includes('gas') || String(other.planetClass || '').includes('giant');
+    const col0 = other.isStar ? starTempRgb(other.effectiveTempK) : (other.color0 || [0.76, 0.70, 0.58]);
+    const col1 = other.isStar ? [1.0, 0.96, 0.88] : (other.color1 || [0.36, 0.30, 0.24]);
+    const rec = {
+      id: other.id,
+      posOffset,
+      dirLocal,
+      radius,
+      angularRadiusRad: angRad,
+      color0: col0,
+      color1: col1,
+      kind: other.isStar ? 0 : (isGiant ? 2 : 1),
+      atm: other.atm ?? (isGiant ? 0.18 : 0.12),
+      cooling: 1.0,
+      emissive: other.isStar ? 1.55 : 0.0,
+      hasOcean: String(other.planetClass || '').includes('ocean') || String(other.planetClass || '').includes('earth'),
+      isCryo: String(other.planetClass || '').includes('icy') || String(other.planetClass || '').includes('cryo'),
+      lightDir,
+      seed: (i + 1) * 3.17
+    };
+    skySpheres.push(rec);
+    if (other === star0) sunSkyBody = rec;
+    if (other.ringed) {
+      const outerM = Math.max(rM * 2.2, (Number(other.ringOuterKm) || 0) * 1000 || rM * 2.45);
+      const outerRatio = outerM / rM;
+      skyRings.push({
+        posOffset,
+        outerRadius: radius * outerRatio,
+        innerRatio: 0.56,
+        color: other.ringColor || [0.80, 0.72, 0.58],
+        lightDir,
+        planetRadiusRatio: 1.0 / outerRatio
+      });
+    }
+  }
+
+  return Object.freeze({
+    skySunDir: Object.freeze(skySunDir),
+    skySpheres: Object.freeze(skySpheres),
+    skyRings: Object.freeze(skyRings),
+    sunSkyBody
+  });
+}
+
 export function computeSurfaceTransitionVeil(progress, { pressurePa = 0, mode = 'entry' } = {}) {
   const u = clamp(Number(progress) || 0, 0, 1);
   const alpha = Math.sin(u * Math.PI) * 0.68;

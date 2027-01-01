@@ -291,6 +291,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **64/64 passing**; `npm run build:pages` OK (`docs/` verified, `7549.1 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`03-nebular-genesis.png`** (glowing protostellar corona + magenta/cyan MHD jets + frost line!), **`04b-habitable-world-sph.png`** (`Draco-553 b` habitable ocean super-earth with cobalt seas, green continents, clouds, `CH4`/`NH3` spectrograph, `Dynamo: Active`!), **`09-workshop-built.png`**, and **`10-workshop-multiphysics.png`** (`LIVE DAG · step 7 · t=0.112s · Peak 298 K · 2 bodies`, `2/8 READY`!).
 - **Next (Milestone 22 candidates):** Surface-sky nebula/planet horizon backdrop (visible giant planet/star overhead when landed on a moon!), orbital-to-Workshop code cleanliness & bundle check, and continuous PeerCompute resilience polish.
 
+### Milestone 22 — True-Scale Surface Sky Ephemeris: Towering Parent Gas Giants, Rings & Stars Overhead (Deploy #21)
+
+- **First-principles surface sky ephemeris (`src/sim/planetSurfaceSim.js`):**
+  - Exported pure `computeSurfaceSkyBodies(landedBody, allBodies, { skyDistM = 2800 })`: builds an exact orthonormal horizon basis preserving true 3D relative angular separation and sunlit phase directions (`lightDir`) for host star(s), parent gas/ice giants, and sibling moons (`atan2(R, dist)`).
+- **Zero-Z-fight sky sphere & ring pass (`src/render/unified40OomRenderer.js`, `src/main.js`):**
+  - Updated `renderSurfaceScene` to draw `spPipe` (`dummySphGeoBuf`, `lf[40] = -1`) and `ringPipe` directly after `surfSkyPipe` and before `terrainVertBuf` so curved GPU mountains and boulders naturally occlude rising giants, rings, and stars along the horizon.
+  - Added daytime `skySunDir` alignment and soft `sunCorona` glow on the host star overhead.
+  - Fixed one typo (`sCountCheck(spCount)` → `spCount > 0`) caught before running tests.
+- **Verification:** `npm test` **65/65 passing**; `npm run build:pages` OK (`docs/` verified, `7553.8 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`** & **`15b-mobile-surface-layout.png`** (massive sunlit banded gas giant **`Norma-367 b`** looming majestically above the jagged moon horizon on both desktop AND mobile!).
+- **Next (Milestone 23 candidates):** Slight `elevTilt` adjustment (`0.28 → 0.16`) so the full banded gas giant disk clears the topbar cleanly in `15-planet-surface-landed.png`; Workshop live build E2E check for `planetary-core-drill` / `surface-geology-lander`; code-splitting / lazy-chunk warning review.
+
+
 
 
 

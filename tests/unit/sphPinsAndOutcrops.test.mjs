@@ -9,6 +9,7 @@ import {
 import {
   buildCoreAssayRecord,
   computeOutcropAutopilotStep,
+  computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
   generateSurfaceOutcrops,
   raycastTerrainHeight
@@ -154,4 +155,23 @@ test('buildCoreAssayRecord summarizes active outcrop enrichment and mineral meta
   assert.equal(assay.formula, 'Vein Enrichment 2.5×');
   assert.match(assay.coordsLabel, /Norma-367 b-I \(15m, -8m\)/);
   assert.ok(assay.workshopMaterials.includes('Mg'));
+});
+
+test('computeSurfaceSkyBodies preserves angular scale and frames parent giant + host star overhead', () => {
+  const star = { id: 'star-0', isStar: true, posM: [0, 0, 0], radiusM: 6.96e8, effectiveTempK: 4200 };
+  const giant = { id: 'giant-b', isStar: false, parent: 0, planetClass: 'gas-giant', ringed: true, posM: [4.5e10, 0, 0], radiusM: 6.5e7, ringOuterKm: 150_000 };
+  const moon = { id: 'moon-1', isStar: false, parent: 1, planetClass: 'volcanic-moon', posM: [4.5e10 + 4.2e8, 0, 0], radiusM: 2.3e6 };
+
+  const eph = computeSurfaceSkyBodies(moon, [star, giant, moon], { skyDistM: 2800 });
+  assert.ok(Math.abs(Math.hypot(...eph.skySunDir) - 1) < 1e-5);
+  assert.equal(eph.skySpheres.length, 2);
+  assert.equal(eph.skyRings.length, 1);
+
+  const gSky = eph.skySpheres.find((s) => s.id === 'giant-b');
+  assert.ok(gSky, 'parent giant must appear in sky');
+  const expectedAng = Math.atan2(giant.radiusM, 4.2e8);
+  assert.ok(Math.abs(gSky.angularRadiusRad - expectedAng) < 1e-6);
+  assert.ok(gSky.dirLocal[1] > 0.15, 'parent giant should sit clearly above horizon');
+  assert.ok(Math.abs(Math.hypot(...gSky.lightDir) - 1) < 1e-5);
+  assert.ok(eph.sunSkyBody !== null);
 });

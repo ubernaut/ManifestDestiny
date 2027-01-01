@@ -1659,6 +1659,9 @@ export function createUnified40OomRenderer(device, canvas) {
     boulderVertCount = 0,
     plumeBuf = null,
     plumeCount = 0,
+    skySunDir = [0.58, 0.62, 0.52],
+    skySpheres = [],
+    skyRings = [],
     partBoxes = [],
     lineVerts = null,
     workshopOverlay = null
@@ -1673,7 +1676,8 @@ export function createUnified40OomRenderer(device, canvas) {
     const zen = Array.isArray(skyEnv?.skyZenithRgb) ? skyEnv.skyZenithRgb : [0.02, 0.04, 0.09];
     const hor = Array.isArray(skyEnv?.skyHorizonRgb) ? skyEnv.skyHorizonRgb : [0.08, 0.14, 0.24];
     const opt = Math.max(0, Math.min(1, Number(skyEnv?.skyOpticalDepth) || 0));
-    const sunDir = [0.58, 0.62, 0.52];
+    const sLen = Math.hypot(skySunDir[0] || 0, skySunDir[1] || 0, skySunDir[2] || 0) || 1;
+    const sunDir = [skySunDir[0] / sLen, skySunDir[1] / sLen, skySunDir[2] / sLen];
 
     device.queue.writeBuffer(surfSkyUniformBuf, 0, new Float32Array([
       zen[0], zen[1], zen[2], opt,
@@ -1710,7 +1714,40 @@ export function createUnified40OomRenderer(device, canvas) {
     lf.set([ux, uy, uz, 0], 24);
     lf.set([0, timeS, fovYRad, aspect], 28);
     lf.set([target[0] + sunDir[0] * 500, target[1] + sunDir[1] * 500, target[2] + sunDir[2] * 500, 0], 32);
+    lf.set([-1, 0, 0, 0], 40);
     device.queue.writeBuffer(frameBuf, 0, lf);
+
+    const spCount = Math.min(MAX_SPHERES, Array.isArray(skySpheres) ? skySpheres.length : 0);
+    if (spCount > 0) {
+      const spData = new Float32Array(spCount * SPHERE_INSTANCE_FLOATS);
+      for (let i = 0; i < spCount; i += 1) {
+        const s = skySpheres[i];
+        const o = i * SPHERE_INSTANCE_FLOATS;
+        const pos = s.posOffset ? [eye[0] + s.posOffset[0], eye[1] + s.posOffset[1], eye[2] + s.posOffset[2]] : s.pos;
+        const ld = Array.isArray(s.lightDir) ? s.lightDir : [0.5, 0.6, 0.4];
+        spData[o + 0] = pos[0]; spData[o + 1] = pos[1]; spData[o + 2] = pos[2]; spData[o + 3] = s.radius;
+        spData[o + 4] = s.color0[0]; spData[o + 5] = s.color0[1]; spData[o + 6] = s.color0[2]; spData[o + 7] = s.kind ?? 1;
+        spData[o + 8] = s.color1[0]; spData[o + 9] = s.color1[1]; spData[o + 10] = s.color1[2]; spData[o + 11] = s.atm ?? 0.16;
+        spData[o + 12] = 1.0; spData[o + 13] = s.isCryo ? 1.0 : 0.0; spData[o + 14] = s.emissive ?? 0.0; spData[o + 15] = s.hasOcean ? 1.0 : 0.0;
+        spData[o + 16] = s.seed ?? (i + 1) * 2.13; spData[o + 17] = ld[0]; spData[o + 18] = ld[1]; spData[o + 19] = ld[2];
+      }
+      device.queue.writeBuffer(sphereInstBuf, 0, spData);
+    }
+
+    const rCount = Math.min(MAX_RING_INSTANCES, Array.isArray(skyRings) ? skyRings.length : 0);
+    if (rCount > 0) {
+      const rData = new Float32Array(rCount * 12);
+      for (let i = 0; i < rCount; i += 1) {
+        const r = skyRings[i];
+        const o = i * 12;
+        const pos = r.posOffset ? [eye[0] + r.posOffset[0], eye[1] + r.posOffset[1], eye[2] + r.posOffset[2]] : r.pos;
+        const ld = Array.isArray(r.lightDir) ? r.lightDir : [0, 0, 0];
+        rData[o + 0] = pos[0]; rData[o + 1] = pos[1]; rData[o + 2] = pos[2]; rData[o + 3] = r.outerRadius;
+        rData[o + 4] = r.color[0]; rData[o + 5] = r.color[1]; rData[o + 6] = r.color[2]; rData[o + 7] = r.innerRatio;
+        rData[o + 8] = ld[0]; rData[o + 9] = ld[1]; rData[o + 10] = ld[2]; rData[o + 11] = r.planetRadiusRatio || 0;
+      }
+      device.queue.writeBuffer(ringInstBuf, 0, rData);
+    }
 
     const hasPlumes = Boolean(plumeBuf && plumeCount > 0);
     if (hasPlumes) {
@@ -1782,6 +1819,19 @@ export function createUnified40OomRenderer(device, canvas) {
     pass.setPipeline(surfSkyPipe);
     pass.setBindGroup(0, surfSkyBg);
     pass.draw(3);
+
+    if (spCount > 0) {
+      pass.setPipeline(spPipe);
+      pass.setBindGroup(0, getSphereBindGroup(dummySphGeoBuf));
+      pass.setVertexBuffer(0, sphereVb);
+      pass.setIndexBuffer(sphereIb, 'uint16');
+      pass.drawIndexed(sphereMesh.indexCount, spCount);
+    }
+    if (rCount > 0) {
+      pass.setPipeline(ringPipe);
+      pass.setBindGroup(0, ringBindGroup);
+      pass.draw(6, rCount);
+    }
 
     if (terrainVertBuf && terrainIdxBuf && indexCount > 0) {
       pass.setPipeline(surfTerrPipe);
