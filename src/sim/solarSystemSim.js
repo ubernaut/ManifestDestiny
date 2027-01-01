@@ -1,0 +1,222 @@
+// Settled WebGPU star-system simulation built on ULG2's `solarSystemNBodyGpu.js`
+// (f32x2 Dekker symplectic Velocity-Verlet N-body + asteroids), `orbitalRemoteSensing.js`
+// spectroscopy, cooling ramp from molten protoplanets -> solid worlds, and exact
+// elemental harvesting profiles from `resourceEconomy.js`.
+import { createSolarSystemNBodyEngineWebGpu } from '@ulg/src/runtime/astrophysics/solarSystemNBodyGpu.js';
+import { analyzeOrbitalBodySpectroscopy } from '@ulg/src/runtime/astrophysics/orbitalRemoteSensing.js';
+import { AU_M, M_SUN_KG } from '../core/universeConstants.js';
+import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+import { derivePlanetaryElementalProfile } from './resourceEconomy.js';
+
+const SECONDS_PER_YEAR = 365.25 * 86400;
+const AU_YR_TO_MS = AU_M / SECONDS_PER_YEAR;
+const COOLING_DURATION_S = 3.2;
+
+export function createSolarSystemSim(device, synthesizedSystem, {
+  asteroidCount = 512,
+  coolingDurationS = COOLING_DURATION_S
+} = {}) {
+  const starSystem = synthesizedSystem.starSystem || {};
+  const catalog = synthesizedSystem.catalog || [];
+  const seed = starSystem.seed || hashStringToSeed(synthesizedSystem.systemId || 'sys');
+
+  const engine = createSolarSystemNBodyEngineWebGpu(device, {
+    catalog,
+    beltZoneAu: synthesizedSystem.beltZoneAu || null,
+    asteroidCount,
+    seed,
+    label: `md-system-${synthesizedSystem.systemId || 'sys'}`
+  });
+
+  const primaryStar = catalog.find((b) => b.isStar) || catalog[0] || {
+    effectiveTempK: 5778,
+    luminositySolar: 1.0,
+    massSolar: 1.0
+  };
+
+  // Enrich every massive catalog body with spectroscopy & mass-conserving resource profile
+  const bodies = engine.catalog.slice(0, engine.massiveCount).map((spec, idx) => {
+    const state64 = engine.getMassiveBodyState64(idx);
+    const posAu = state64?.posAu || [spec.aAu || 0, 0, 0];
+    const velAuPerYr = state64?.velAuPerYr || [0, 0, 0];
+    const posM = [posAu[0] * AU_M, posAu[1] * AU_M, posAu[2] * AU_M];
+    const velMS = [velAuPerYr[0] * AU_YR_TO_MS, velAuPerYr[1] * AU_YR_TO_MS, velAuPerYr[2] * AU_YR_TO_MS];
+    let spectroscopy = null;
+    try {
+      spectroscopy = analyzeOrbitalBodySpectroscopy(spec, primaryStar, {
+        cToO: starSystem.cToO ?? 0.55,
+        seed
+      });
+    } catch {
+      spectroscopy = null;
+    }
+    const elementalProfile = derivePlanetaryElementalProfile(spec, starSystem);
+    const massKg = Math.max(1e15, (Number(spec.massSolar) || 1e-12) * M_SUN_KG);
+    const radiusM = Math.max(1500, (Number(spec.radiusKm) || 1000) * 1000);
+    return {
+      ...spec,
+      id: spec.id || `body-${idx}`,
+      index: idx,
+      posAu: [...posAu],
+      velAuPerYr: [...velAuPerYr],
+      posM,
+      velMS,
+      massKg,
+      radiusM,
+      spectroscopy,
+      elementalProfile
+    };
+  });
+
+  // Add 4 harvestable asteroid-belt cluster nodes inside the synthesized belt zone
+  const belt = synthesizedSystem.beltZoneAu;
+  if (belt && belt.innerAu > 0) {
+    const midAu = 0.5 * (belt.innerAu + belt.outerAu);
+    for (let k = 0; k < 4; k += 1) {
+      const ang = (k / 4) * Math.PI * 2 + 0.35;
+      const rAu = midAu * (0.94 + (k % 2) * 0.12);
+      const vCirc = Math.sqrt(Math.max(0.05, primaryStar.massSolar || 1.0) / Math.max(0.1, rAu)) * 2 * Math.PI;
+      const posAu = [Math.cos(ang) * rAu, (k % 2 === 0 ? 0.04 : -0.04), Math.sin(ang) * rAu];
+      const velAuPerYr = [-Math.sin(ang) * vCirc, 0, Math.cos(ang) * vCirc];
+      const astSpec = {
+        id: `asteroid-cluster-${k + 1}`,
+        name: `Belt Ore Cluster ${k + 1}`,
+        planetClass: k % 2 === 0 ? 'iron-asteroid' : 'carbon-asteroid',
+        subtitle: `Metal-Rich Main-Belt Cluster · ${rAu.toFixed(2)} AU`,
+        kind: 3,
+        isStar: false,
+        isMinorBody: true,
+        isCluster: true,
+        aAu: rAu,
+        radiusKm: 45 + k * 12,
+        radiusM: (45 + k * 12) * 1000,
+        massKg: 2.4e18 * (1 + k * 0.25),
+        tempK: k % 2 === 0 ? 220 : 155,
+        color0: k % 2 === 0 ? [0.68, 0.62, 0.56] : [0.44, 0.42, 0.40],
+        color1: [0.24, 0.21, 0.19],
+        atm: 0,
+        ringed: false,
+        coalescedComposition: k % 2 === 0
+          ? { feFrac: 0.48, silicateFrac: 0.44, carbonFrac: 0.06, h2oIceFrac: 0.02, superVolFrac: 0, gasEnvelopeFrac: 0 }
+          : { feFrac: 0.18, silicateFrac: 0.28, carbonFrac: 0.34, h2oIceFrac: 0.18, superVolFrac: 0.02, gasEnvelopeFrac: 0 }
+      };
+      bodies.push({
+        ...astSpec,
+        index: bodies.length,
+        posAu,
+        velAuPerYr,
+        posM: [posAu[0] * AU_M, posAu[1] * AU_M, posAu[2] * AU_M],
+        velMS: [velAuPerYr[0] * AU_YR_TO_MS, velAuPerYr[1] * AU_YR_TO_MS, velAuPerYr[2] * AU_YR_TO_MS],
+        spectroscopy: analyzeOrbitalBodySpectroscopy(astSpec, primaryStar, { cToO: starSystem.cToO ?? 0.55, seed }),
+        elementalProfile: derivePlanetaryElementalProfile(astSpec, starSystem)
+      });
+    }
+  }
+
+  let coolingElapsedS = 0;
+  let stepInFlight = false;
+  let disposed = false;
+
+  function syncMassiveFromGpu() {
+    for (let i = 0; i < engine.massiveCount && i < bodies.length; i += 1) {
+      const s64 = engine.getMassiveBodyState64(i);
+      if (!s64) continue;
+      const b = bodies[i];
+      b.posAu[0] = s64.posAu[0];
+      b.posAu[1] = s64.posAu[1];
+      b.posAu[2] = s64.posAu[2];
+      b.velAuPerYr[0] = s64.velAuPerYr[0];
+      b.velAuPerYr[1] = s64.velAuPerYr[1];
+      b.velAuPerYr[2] = s64.velAuPerYr[2];
+      b.posM[0] = s64.posAu[0] * AU_M;
+      b.posM[1] = s64.posAu[1] * AU_M;
+      b.posM[2] = s64.posAu[2] * AU_M;
+      b.velMS[0] = s64.velAuPerYr[0] * AU_YR_TO_MS;
+      b.velMS[1] = s64.velAuPerYr[1] * AU_YR_TO_MS;
+      b.velMS[2] = s64.velAuPerYr[2] * AU_YR_TO_MS;
+    }
+  }
+
+  function step(dtS) {
+    if (disposed) return;
+    const dt = Math.max(0, Math.min(0.1, Number(dtS) || 0));
+    coolingElapsedS = Math.min(coolingDurationS, coolingElapsedS + dt);
+
+    // Advance belt cluster beacons gently in Keplerian orbit matching the GPU belt
+    const dYr = dt * 0.0022;
+    for (let i = engine.massiveCount; i < bodies.length; i += 1) {
+      const b = bodies[i];
+      const r = Math.hypot(b.posAu[0], b.posAu[2]);
+      if (r < 0.05) continue;
+      const omega = Math.sqrt(Math.max(0.05, primaryStar.massSolar || 1.0) / (r * r * r)) * 2 * Math.PI;
+      const dAng = omega * dYr;
+      const c = Math.cos(dAng);
+      const s = Math.sin(dAng);
+      const x = b.posAu[0];
+      const z = b.posAu[2];
+      b.posAu[0] = x * c - z * s;
+      b.posAu[2] = x * s + z * c;
+      b.posM[0] = b.posAu[0] * AU_M;
+      b.posM[2] = b.posAu[2] * AU_M;
+    }
+
+    if (!stepInFlight) {
+      stepInFlight = true;
+      engine.step({ dtSubYr: 0.00005, substeps: 6, readMassive: true })
+        .then(() => {
+          if (!disposed) syncMassiveFromGpu();
+        })
+        .catch((err) => {
+          if (!disposed) console.warn('[solarSystemSim] GPU step error:', err);
+        })
+        .finally(() => {
+          stepInFlight = false;
+        });
+    }
+  }
+
+  function getBodyById(id) {
+    return bodies.find((b) => b.id === id) || null;
+  }
+
+  function getCoolingProgress() {
+    return clamp(coolingElapsedS / Math.max(1e-3, coolingDurationS), 0, 1);
+  }
+
+  function setCoolingProgress(frac) {
+    coolingElapsedS = clamp(frac, 0, 1) * coolingDurationS;
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    try { engine.dispose(); } catch { /* ignore */ }
+  }
+
+  return Object.freeze({
+    step,
+    getBodies: () => bodies,
+    getBodyById,
+    getResidentBuffer: () => engine.getResidentBuffer(),
+    getTotalCount: () => engine.totalCount,
+    getMassiveCount: () => engine.massiveCount,
+    getCoolingProgress,
+    setCoolingProgress,
+    getSystemSummary: () => ({
+      systemId: synthesizedSystem.systemId,
+      systemName: synthesizedSystem.systemName,
+      architecture: synthesizedSystem.architecture,
+      starCount: synthesizedSystem.starCount,
+      planetCount: synthesizedSystem.planetCount,
+      hasEarthLike: synthesizedSystem.hasEarthLike,
+      condensationFrontsAu: synthesizedSystem.condensationFrontsAu,
+      beltZoneAu: synthesizedSystem.beltZoneAu,
+      metallicityFeH: starSystem.metallicityFeH ?? 0,
+      cToO: starSystem.cToO ?? 0.55,
+      gpuCoalesced: synthesizedSystem.gpuCoalesced,
+      primaryStarTeffK: primaryStar.effectiveTempK || 5778,
+      primaryStarLumSolar: primaryStar.luminositySolar || 1.0
+    }),
+    dispose
+  });
+}

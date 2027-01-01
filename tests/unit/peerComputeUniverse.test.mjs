@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createInMemoryUniverseBus,
+  createPeerComputeUniverse
+} from '../../src/net/peerComputeUniverse.js';
+import { selectMostPopulatedSpiralGalaxy } from '../../src/net/universePresence.js';
+
+test('new player automatically selects the most populated spiral galaxy', async () => {
+  const galaxies = [
+    { id: 'elliptical-giant', morphology: 'elliptical', isSpiral: false, haloMassSolar: 9e12 },
+    { id: 'spiral-alpha', morphology: 'spiral', isSpiral: true, haloMassSolar: 1.8e12 },
+    { id: 'spiral-beta', morphology: 'spiral', isSpiral: true, haloMassSolar: 1.1e12 }
+  ];
+
+  const bus = createInMemoryUniverseBus();
+  let clockMs = 1_000_000;
+  const nowFn = () => clockMs;
+
+  const peerA = createPeerComputeUniverse({ peerId: 'peer-A', callsign: 'Alpha', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+  const peerB = createPeerComputeUniverse({ peerId: 'peer-B', callsign: 'Beta', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+  const peerC = createPeerComputeUniverse({ peerId: 'peer-C', callsign: 'Gamma', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+  const peerD = createPeerComputeUniverse({ peerId: 'peer-D', callsign: 'Delta', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+
+  await Promise.all([peerA.start(), peerB.start(), peerC.start(), peerD.start()]);
+
+  // Even though elliptical-giant has 3x more players, the prompt requires picking the
+  // most populated **spiral** galaxy -> spiral-beta (2 players > spiral-alpha 0 players)
+  peerD.publishPresence({ galaxyId: 'elliptical-giant', systemId: 'ell-0' });
+  peerA.publishPresence({ galaxyId: 'spiral-beta', systemId: 'sys-b1', probePosM: [1e11, 0, 0] });
+  peerB.publishPresence({ galaxyId: 'spiral-beta', systemId: 'sys-b2', probePosM: [2e11, 0, 0] });
+
+  const pick = peerC.chooseMostPopulatedSpiralGalaxy(galaxies);
+  assert.equal(pick.galaxy.id, 'spiral-beta');
+  assert.equal(pick.playerCount, 2);
+
+  // Stale beacons expire after TTL and fall back to highest-mass spiral galaxy
+  clockMs += 60_000;
+  const afterExpiry = selectMostPopulatedSpiralGalaxy(galaxies, peerC.getSnapshot().presence, { nowMs: clockMs });
+  assert.equal(afterExpiry.galaxy.id, 'spiral-alpha');
+  assert.equal(afterExpiry.playerCount, 0);
+
+  await Promise.all([peerA.stop(), peerB.stop(), peerC.stop(), peerD.stop()]);
+});
+
+test('CRDT claims, monotone depletions, and shared Workshop structures sync across peers', async () => {
+  const bus = createInMemoryUniverseBus();
+  let clockMs = 2_000_000;
+  const peer1 = createPeerComputeUniverse({ peerId: 'p1', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn: () => clockMs });
+  const peer2 = createPeerComputeUniverse({ peerId: 'p2', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn: () => clockMs });
+  await Promise.all([peer1.start(), peer2.start()]);
+
+  peer1.claimSystem('sys-1', 'spiral-beta');
+  clockMs += 100;
+  peer2.claimSystem('sys-1', 'spiral-beta');
+  assert.equal(peer1.getSnapshot().claims['sys-1'].ownerPeerId, 'p1');
+  assert.equal(peer2.getSnapshot().claims['sys-1'].ownerPeerId, 'p1');
+
+  // Monotone depletion prevents ore duplication
+  peer1.publishDepletion('planet-1', 5000);
+  peer2.publishDepletion('planet-1', 2000);
+  assert.equal(peer1.getDepletionsMap()['planet-1'], 5000);
+  assert.equal(peer2.getDepletionsMap()['planet-1'], 5000);
+
+  // Workshop structure sync
+  peer1.publishStructure('beacon-1', { systemId: 'sys-1', name: 'Orbital Beacon Relay', assemblyId: 'b1' });
+  assert.equal(peer2.getSnapshot().structures['beacon-1'].ownerPeerId, 'p1');
+  assert.equal(peer2.getSnapshot().structures['beacon-1'].name, 'Orbital Beacon Relay');
+
+  await Promise.all([peer1.stop(), peer2.stop()]);
+});

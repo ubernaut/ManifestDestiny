@@ -1,0 +1,520 @@
+// PeerCompute multiplayer layer for Manifest Destiny's shared 16 Gyr universe.
+// Stacks:
+//   1. `peercompute/core` NodeKernel (libp2p WSS relay + WebRTC + GossipSub + Yjs CRDT)
+//   2. Same-origin BroadcastChannel fallback for zero-latency local multi-tab testing
+//   3. Injectable in-memory `testBus` for deterministic Node unit tests
+// Uses `additionalPubsubTopics` for global galaxy population discovery across all systems.
+import { NodeKernel } from 'peercompute/core';
+import {
+  DEFAULT_PRESENCE_TTL_MS,
+  countPopulationByGalaxy,
+  pruneStalePresence,
+  selectMostPopulatedSpiralGalaxy
+} from './universePresence.js';
+import { UNIVERSE_ID } from '../core/universeConstants.js';
+
+export const MANIFEST_DESTINY_GAME_ID = 'manifest-destiny';
+export const MANIFEST_DESTINY_UNIVERSE_ROOM = UNIVERSE_ID;
+export const UNIVERSE_PRESENCE_TOPIC = 'pc.manifest-destiny.__universe__.presence';
+export const UNIVERSE_EVENTS_TOPIC = 'pc.manifest-destiny.__universe__.events';
+
+const DEFAULT_RELAY_CONFIG = Object.freeze({
+  bootstrapPeers: [
+    '/dns4/secretworkshop.net/tcp/443/wss/p2p/12D3KooWN8PoXAkYjbzTD3SKJGP97peWDE9jFeqqS3ipJsgwDozs'
+  ],
+  pubsubType: 'gossipsub',
+  webrtc: Object.freeze({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    preferDirect: true,
+    dropRelayOnDirect: true,
+    dropRelayBootstrapOnDirect: true,
+    countRelayWebrtcAsDirectCapable: true,
+    relayRetention: { mode: 'logn', min: 1, max: 10 }
+  }),
+  gossipsub: Object.freeze({
+    D: 8,
+    Dhi: 32,
+    Dout: 1,
+    scoreParams: {
+      IPColocationFactorWeight: 0,
+      behaviourPenaltyWeight: 0,
+      topics: {
+        __default: {
+          meshMessageDeliveriesWeight: 0,
+          meshMessageDeliveriesThreshold: 0,
+          meshFailurePenaltyWeight: 0
+        }
+      }
+    }
+  })
+});
+
+function normalizeRelayAddrsForHttps(addrs = []) {
+  const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  return (addrs || [])
+    .filter((a) => typeof a === 'string' && a.trim().length > 0)
+    .map((a) => (isHttps ? a.replace('/ws/', '/wss/') : a));
+}
+
+async function fetchJsonSafe(url) {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function loadUniverseRelayConfig() {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return DEFAULT_RELAY_CONFIG;
+  }
+  const params = new URLSearchParams(window.location.search || '');
+  const overrideUrl = params.get('relayConfigUrl') || params.get('relayConfig');
+  if (overrideUrl) {
+    const custom = await fetchJsonSafe(overrideUrl);
+    if (custom && Array.isArray(custom.bootstrapPeers)) {
+      return {
+        ...DEFAULT_RELAY_CONFIG,
+        ...custom,
+        bootstrapPeers: normalizeRelayAddrsForHttps(custom.bootstrapPeers)
+      };
+    }
+  }
+  const sourceCfg = await fetchJsonSafe('./relay-config-source.json');
+  if (sourceCfg?.relayConfigUrl) {
+    const remote = await fetchJsonSafe(sourceCfg.relayConfigUrl);
+    if (remote && Array.isArray(remote.bootstrapPeers)) {
+      return {
+        ...DEFAULT_RELAY_CONFIG,
+        ...remote,
+        bootstrapPeers: normalizeRelayAddrsForHttps(remote.bootstrapPeers)
+      };
+    }
+  }
+  const local = await fetchJsonSafe('./relay-config.json');
+  if (local && Array.isArray(local.bootstrapPeers)) {
+    return {
+      ...DEFAULT_RELAY_CONFIG,
+      ...local,
+      bootstrapPeers: normalizeRelayAddrsForHttps(local.bootstrapPeers)
+    };
+  }
+  return {
+    ...DEFAULT_RELAY_CONFIG,
+    bootstrapPeers: normalizeRelayAddrsForHttps(DEFAULT_RELAY_CONFIG.bootstrapPeers)
+  };
+}
+
+/**
+ * Deterministic in-memory pubsub + CRDT-style bus for Node unit testing and
+ * offline single-process multi-peer verification.
+ */
+export function createInMemoryUniverseBus() {
+  const subscribers = new Set();
+  const crdt = {
+    presence: new Map(),
+    claims: new Map(),
+    structures: new Map(),
+    depletions: new Map()
+  };
+
+  return Object.freeze({
+    subscribe(fn) {
+      subscribers.add(fn);
+      // Immediately replay CRDT state to newly joined peer
+      for (const [ns, map] of Object.entries(crdt)) {
+        for (const [key, val] of map.entries()) {
+          fn({ type: 'crdt-write', ns, key, val, fromPeerId: '__bus__' });
+        }
+      }
+      return () => subscribers.delete(fn);
+    },
+    publish(msg) {
+      if (msg?.type === 'crdt-write' && crdt[msg.ns]) {
+        const cur = crdt[msg.ns].get(msg.key);
+        if (shouldAcceptCrdtWrite(msg.ns, cur, msg.val)) {
+          crdt[msg.ns].set(msg.key, msg.val);
+        } else {
+          return;
+        }
+      }
+      for (const fn of subscribers) {
+        if (fn !== msg.__skip) fn(msg);
+      }
+    },
+    snapshot() {
+      return {
+        presence: Object.fromEntries(crdt.presence.entries()),
+        claims: Object.fromEntries(crdt.claims.entries()),
+        structures: Object.fromEntries(crdt.structures.entries()),
+        depletions: Object.fromEntries(crdt.depletions.entries())
+      };
+    }
+  });
+}
+
+/**
+ * Deterministic conflict resolution for shared universe CRDT keys:
+ * - `claims`: immutable earliest claim wins (tie-break by lexicographic `ownerPeerId`)
+ * - `depletions`: monotone max (`max(prev, next)`) so gathered ore is never duplicated
+ * - `presence` / `structures`: last-write-wins by `(ts || updatedAtMs, peerId)`
+ */
+export function shouldAcceptCrdtWrite(ns, prevVal, nextVal) {
+  if (!nextVal || typeof nextVal !== 'object') return false;
+  if (!prevVal || typeof prevVal !== 'object') return true;
+  if (ns === 'claims') {
+    const pt = Number(prevVal.claimedAtMs) || 0;
+    const nt = Number(nextVal.claimedAtMs) || 0;
+    if (nt !== pt) return nt < pt;
+    return String(nextVal.ownerPeerId || '') < String(prevVal.ownerPeerId || '');
+  }
+  if (ns === 'depletions') {
+    return (Number(nextVal.depletedKg) || 0) >= (Number(prevVal.depletedKg) || 0);
+  }
+  const pt = Number(prevVal.ts ?? prevVal.updatedAtMs) || 0;
+  const nt = Number(nextVal.ts ?? nextVal.updatedAtMs) || 0;
+  if (nt !== pt) return nt > pt;
+  return String(nextVal.peerId ?? nextVal.ownerPeerId ?? '') >= String(prevVal.peerId ?? prevVal.ownerPeerId ?? '');
+}
+
+function generatePeerId() {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `vn-${Date.now().toString(36)}-${rand}`;
+}
+
+export function createPeerComputeUniverse({
+  peerId = generatePeerId(),
+  callsign = null,
+  roomId = MANIFEST_DESTINY_UNIVERSE_ROOM,
+  enableNodeKernel = true,
+  enableBroadcastChannel = true,
+  testBus = null,
+  presenceTtlMs = DEFAULT_PRESENCE_TTL_MS,
+  nowFn = () => Date.now(),
+  onChange = null
+} = {}) {
+  const displayCallsign = callsign || `Probe-${peerId.slice(-4).toUpperCase()}`;
+  const state = {
+    presence: {},
+    claims: {},
+    structures: {},
+    depletions: {}
+  };
+
+  let kernel = null;
+  let stateManager = null;
+  let networkManager = null;
+  let broadcastChannel = null;
+  let unsubTestBus = null;
+  let heartbeatTimer = null;
+  let transportMode = testBus ? 'test-bus' : 'solo';
+  let connectedPeers = 0;
+  let localPresence = {
+    peerId,
+    callsign: displayCallsign,
+    galaxyId: null,
+    systemId: null,
+    bodyId: null,
+    probePosM: [0, 0, 0],
+    probeVelMS: [0, 0, 0],
+    probeMassKg: 0,
+    phase: 'BIG_BANG',
+    ts: nowFn()
+  };
+
+  const listeners = new Set();
+  if (typeof onChange === 'function') listeners.add(onChange);
+
+  function notify() {
+    const snap = getSnapshot();
+    for (const fn of listeners) fn(snap);
+  }
+
+  function applyIncomingCrdt(ns, key, val) {
+    if (!state[ns] || !key) return;
+    if (!shouldAcceptCrdtWrite(ns, state[ns][key], val)) return;
+    state[ns][key] = val;
+    notify();
+  }
+
+  function applyIncomingPresence(entry) {
+    if (!entry || !entry.peerId) return;
+    const prev = state.presence[entry.peerId];
+    if (prev && (Number(prev.ts) || 0) > (Number(entry.ts) || 0)) return;
+    state.presence[entry.peerId] = entry;
+    notify();
+  }
+
+  function handleBusMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.fromPeerId === peerId) return;
+    if (msg.type === 'presence-beacon') {
+      applyIncomingPresence(msg.entry);
+    } else if (msg.type === 'crdt-write') {
+      applyIncomingCrdt(msg.ns, msg.key, msg.val);
+    }
+  }
+
+  function fanoutMessage(msg) {
+    const envelope = { ...msg, fromPeerId: peerId };
+    if (testBus) testBus.publish(envelope);
+    if (broadcastChannel) {
+      try { broadcastChannel.postMessage(envelope); } catch { /* ignore closed channel */ }
+    }
+  }
+
+  function writeCrdt(ns, key, val) {
+    if (!shouldAcceptCrdtWrite(ns, state[ns][key], val)) {
+      return state[ns][key];
+    }
+    state[ns][key] = val;
+    if (stateManager) {
+      try { stateManager.writeScoped(ns, key, val); } catch { /* non-fatal */ }
+    }
+    fanoutMessage({ type: 'crdt-write', ns, key, val });
+    notify();
+    return val;
+  }
+
+  function publishPresence(patch = {}) {
+    localPresence = {
+      ...localPresence,
+      ...patch,
+      peerId,
+      callsign: displayCallsign,
+      ts: nowFn()
+    };
+    state.presence[peerId] = localPresence;
+
+    if (networkManager?.publishTopic) {
+      try {
+        networkManager.publishTopic(UNIVERSE_PRESENCE_TOPIC, {
+          type: 'presence-beacon',
+          entry: localPresence
+        });
+      } catch { /* non-fatal when zero relay peers */ }
+    }
+    if (stateManager) {
+      try { stateManager.writeScoped('presence', peerId, localPresence); } catch { /* non-fatal */ }
+    }
+    fanoutMessage({ type: 'presence-beacon', entry: localPresence });
+    notify();
+    return localPresence;
+  }
+
+  function claimSystem(systemId, galaxyId, metadata = {}) {
+    if (!systemId) return null;
+    const existing = state.claims[systemId];
+    if (existing) return existing;
+    const record = {
+      systemId,
+      galaxyId: galaxyId || localPresence.galaxyId,
+      ownerPeerId: peerId,
+      ownerCallsign: displayCallsign,
+      claimedAtMs: nowFn(),
+      ...metadata
+    };
+    return writeCrdt('claims', systemId, record);
+  }
+
+  function publishStructure(structureId, payload) {
+    if (!structureId) return null;
+    const record = {
+      structureId,
+      ownerPeerId: peerId,
+      ownerCallsign: displayCallsign,
+      systemId: payload?.systemId || localPresence.systemId,
+      galaxyId: payload?.galaxyId || localPresence.galaxyId,
+      updatedAtMs: nowFn(),
+      ...payload
+    };
+    return writeCrdt('structures', structureId, record);
+  }
+
+  function publishDepletion(bodyId, depletedKg) {
+    if (!bodyId) return null;
+    const record = {
+      bodyId,
+      depletedKg: Math.max(0, Number(depletedKg) || 0),
+      peerId,
+      updatedAtMs: nowFn()
+    };
+    return writeCrdt('depletions', bodyId, record);
+  }
+
+  function getDepletionsMap() {
+    const out = {};
+    for (const [bodyId, rec] of Object.entries(state.depletions)) {
+      out[bodyId] = Number(rec?.depletedKg) || 0;
+    }
+    return out;
+  }
+
+  function getLivePresenceMap() {
+    return pruneStalePresence(state.presence, nowFn(), presenceTtlMs);
+  }
+
+  function chooseMostPopulatedSpiralGalaxy(galaxies) {
+    return selectMostPopulatedSpiralGalaxy(galaxies, getLivePresenceMap(), {
+      nowMs: nowFn(),
+      ttlMs: presenceTtlMs
+    });
+  }
+
+  function getSnapshot() {
+    const livePresence = getLivePresenceMap();
+    const pop = countPopulationByGalaxy(livePresence, nowFn(), presenceTtlMs);
+    const peerIds = Object.keys(livePresence);
+    return Object.freeze({
+      peerId,
+      callsign: displayCallsign,
+      roomId,
+      transportMode,
+      connectedPeers: Math.max(connectedPeers, Math.max(0, peerIds.length - 1)),
+      activePeerCount: pop.activePeerCount,
+      countsByGalaxy: Object.freeze(pop.byGalaxy),
+      countsBySystem: Object.freeze(pop.bySystem),
+      presence: Object.freeze(livePresence),
+      claims: Object.freeze({ ...state.claims }),
+      structures: Object.freeze({ ...state.structures }),
+      depletions: Object.freeze(getDepletionsMap())
+    });
+  }
+
+  async function start() {
+    if (testBus) {
+      unsubTestBus = testBus.subscribe(handleBusMessage);
+      transportMode = 'test-bus';
+    }
+
+    if (enableBroadcastChannel && typeof BroadcastChannel !== 'undefined') {
+      try {
+        broadcastChannel = new BroadcastChannel(`manifest-destiny:${roomId}`);
+        broadcastChannel.onmessage = (ev) => handleBusMessage(ev.data);
+        if (transportMode === 'solo') transportMode = 'local-broadcast';
+      } catch {
+        broadcastChannel = null;
+      }
+    }
+
+    if (enableNodeKernel && typeof window !== 'undefined' && !testBus) {
+      try {
+        const relayCfg = await loadUniverseRelayConfig();
+        kernel = new NodeKernel({
+          gameId: MANIFEST_DESTINY_GAME_ID,
+          roomId,
+          topologyId: MANIFEST_DESTINY_GAME_ID,
+          bootstrapPeers: relayCfg.bootstrapPeers,
+          pubsubType: relayCfg.pubsubType || 'gossipsub',
+          gossipsub: relayCfg.gossipsub,
+          webrtc: relayCfg.webrtc,
+          enablePersistence: true,
+          docName: `manifest-destiny-${roomId}`,
+          additionalPubsubTopics: [UNIVERSE_PRESENCE_TOPIC, UNIVERSE_EVENTS_TOPIC],
+          maxConnections: 16,
+          transportManager: { faultTolerance: 1 }
+        });
+        await kernel.initialize();
+        stateManager = kernel.getStateManager?.() || null;
+        networkManager = kernel.getNetworkManager?.() || null;
+
+        if (stateManager) {
+          for (const ns of ['presence', 'claims', 'structures', 'depletions']) {
+            try {
+              stateManager.observeNamespace?.(ns, (val, key) => {
+                if (ns === 'presence') applyIncomingPresence(val);
+                else applyIncomingCrdt(ns, key, val);
+              });
+              const keys = stateManager.listNamespaceKeys?.(ns) || [];
+              for (const k of keys) {
+                const v = stateManager.readScoped?.(ns, k);
+                if (v) {
+                  if (ns === 'presence') applyIncomingPresence(v);
+                  else applyIncomingCrdt(ns, k, v);
+                }
+              }
+            } catch { /* ignore unsupported observer */ }
+          }
+        }
+
+        if (networkManager) {
+          networkManager.configureScheduler?.({
+            snapshotHz: 5,
+            keepaliveMs: 2500,
+            snapshotsRequireAuthority: false
+          });
+          networkManager.subscribeTopic?.(UNIVERSE_PRESENCE_TOPIC, (_topic, msg) => {
+            if (msg?.type === 'presence-beacon') applyIncomingPresence(msg.entry);
+          });
+          networkManager.registerStateProvider?.(() => localPresence, { id: 'vnprobe' });
+          networkManager.addSnapshotHandler?.((remotePeerId, msg) => {
+            if (remotePeerId && msg?.data?.vnprobe) {
+              applyIncomingPresence(msg.data.vnprobe);
+            }
+          });
+        }
+
+        kernel.onPeerConnectionChange?.(() => {
+          const peers = networkManager?.getConnectedPeers?.() || [];
+          connectedPeers = Array.isArray(peers) ? peers.length : 0;
+          transportMode = connectedPeers > 0 ? 'p2p-mesh' : 'relay-online';
+          notify();
+        });
+
+        await kernel.start();
+        await stateManager?.requestProviderSync?.();
+        transportMode = 'relay-online';
+      } catch (err) {
+        console.warn('[ManifestDestiny] PeerCompute relay unavailable, using local fallback:', err?.message || err);
+        if (transportMode === 'solo') transportMode = 'offline';
+      }
+    }
+
+    publishPresence();
+    if (!testBus && typeof setInterval === 'function') {
+      heartbeatTimer = setInterval(() => publishPresence(), 5_000);
+    }
+    notify();
+    return getSnapshot();
+  }
+
+  async function stop() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (unsubTestBus) {
+      unsubTestBus();
+      unsubTestBus = null;
+    }
+    if (broadcastChannel) {
+      broadcastChannel.close();
+      broadcastChannel = null;
+    }
+    if (kernel) {
+      try { await kernel.stop(); } catch { /* ignore shutdown errors */ }
+      kernel = null;
+    }
+  }
+
+  return Object.freeze({
+    peerId,
+    callsign: displayCallsign,
+    start,
+    stop,
+    publishPresence,
+    claimSystem,
+    publishStructure,
+    publishDepletion,
+    getDepletionsMap,
+    getLivePresenceMap,
+    chooseMostPopulatedSpiralGalaxy,
+    getSnapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  });
+}

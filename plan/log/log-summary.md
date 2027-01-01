@@ -6,6 +6,13 @@ resume the project. Do not duplicate task files, commit history, or routine chat
 Add dated entries in reverse chronological order when there is something worth
 preserving.
 
+## 2026-12-31
+
+- Completed Milestone 1 & 2 rewrite of Manifest Destiny inside ULG2 Workshop 40-OOM (`e83d597e` detached worktree) with Vite 8 outputting directly to `docs/` for GitHub Pages (`npm run build:pages` verified, zero leaked paths).
+- Integrated live WebGPU engines (`supergalacticTreePmGpu`, `galacticParticleMeshGpu`, `nebularSystemCoalescenceGpu`, `solarSystemNBodyGpu`, `workshopMultiphysicsGpu`, `ulgWorkshopRenderer`) and PeerCompute multiplayer (`secretworkshop.net` relay + `BroadcastChannel` + `testBus`).
+- Implemented strict atomic elemental resource gating on all Workshop builds (ignoring `densityKgM3` spoofing, exact compound stoichiometry via `workshopMaterialPhysics`).
+- Verified 15/15 unit tests and 1/1 full Vulkan WebGPU Playwright E2E with 8 audited screenshots, deployed to GitHub Pages (`origin/master`).
+
 ## 2026-08-19
 
 - Replaced the monolithic detailed development log with one log per branch

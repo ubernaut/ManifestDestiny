@@ -1,0 +1,484 @@
+// Canonical Von Neumann Probe (VNProbe) starter assembly and buildable Workshop
+// module blueprints — all valid `ulg.workshop.emergent-assembly.v1` assemblies with
+// zero role tags: capabilities emerge strictly from real physical mass, materials,
+// geometry, coils, and nuclear fuel.
+import {
+  ULG_WORKSHOP_ASSEMBLY_SCHEMA,
+  compileWorkshopAssembly,
+  normalizeWorkshopAssembly
+} from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
+import { resolveWorkshopMaterial } from '@ulg/src/runtime/unified/workshopMaterialPhysics.js';
+import { computeAssemblyElementalBom } from '../sim/resourceEconomy.js';
+
+let nextModuleCounter = 1;
+
+/**
+ * Starter Von Neumann Probe (~4.2 m span, physically welded titanium-iron chassis,
+ * copper magnetic drive coil, tungsten nozzle, silicon solar wing, aluminum cargo hopper,
+ * NdFeB field ring). Compiles cleanly on ULG2 Workshop's 40-OOM engine.
+ */
+export function createStarterVnProbeAssembly(name = 'VNProbe Mk-I') {
+  return normalizeWorkshopAssembly({
+    schema: ULG_WORKSHOP_ASSEMBLY_SCHEMA,
+    id: 'vnprobe-mk1',
+    name,
+    description: 'Self-replicating Von Neumann Probe seed craft (Ti/Fe hull, Cu coil, W nozzle, Si wings, Al hopper)',
+    environment: 'deep_space',
+    floorEnabled: false,
+    gravityEnabled: false,
+    workingScaleM: 4.0,
+    parts: [
+      {
+        id: 'hull-core',
+        name: 'Titanium Pressure Hull',
+        shape: 'Box',
+        material: 'Ti',
+        pos: [0, 0, 0],
+        rotDeg: [0, 0, 0],
+        scale: [0.55, 0.42, 0.90],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 280
+      },
+      {
+        id: 'nozzle-main',
+        name: 'Tungsten Thruster Nozzle',
+        shape: 'Cone',
+        material: 'W',
+        pos: [0, 0, -1.16],
+        rotDeg: [90, 0, 0],
+        scale: [0.34, 0.28, 0.34],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 420
+      },
+      {
+        id: 'coil-drive',
+        name: 'Copper Lorentz Coil',
+        shape: 'Torus',
+        material: 'Cu',
+        pos: [0, 0, -0.92],
+        rotDeg: [90, 0, 0],
+        scale: [0.46, 0.08, 0.46],
+        coilCurrentA: 650,
+        weldGroupId: 'vnprobe-frame',
+        tempK: 310
+      },
+      {
+        id: 'field-ring',
+        name: 'NdFeB Stator Ring',
+        shape: 'Tube',
+        material: 'Nd2Fe14B',
+        pos: [0, 0, -0.78],
+        rotDeg: [90, 0, 0],
+        scale: [0.40, 0.07, 0.40],
+        innerRadiusRatio: 0.72,
+        magnetizationT: [0, 0, 1.15],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 295
+      },
+      {
+        id: 'solar-port',
+        name: 'Silicon Array Port',
+        shape: 'Box',
+        material: 'Si',
+        pos: [-1.25, 0, 0.08],
+        rotDeg: [0, 0, 0],
+        scale: [0.72, 0.03, 0.46],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 285
+      },
+      {
+        id: 'solar-stbd',
+        name: 'Silicon Array Starboard',
+        shape: 'Box',
+        material: 'Si',
+        pos: [1.25, 0, 0.08],
+        rotDeg: [0, 0, 0],
+        scale: [0.72, 0.03, 0.46],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 285
+      },
+      {
+        id: 'cargo-bay',
+        name: 'Aluminum Ore Hopper',
+        shape: 'Cylinder',
+        material: 'Al',
+        pos: [0, 0.56, 0.15],
+        rotDeg: [0, 0, 0],
+        scale: [0.38, 0.16, 0.38],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 275
+      },
+      {
+        id: 'collector-nose',
+        name: 'Iron Mass-Driver Fore',
+        shape: 'Cylinder',
+        material: 'Fe',
+        pos: [0, 0, 1.05],
+        rotDeg: [90, 0, 0],
+        scale: [0.22, 0.18, 0.22],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 290
+      }
+    ]
+  });
+}
+
+/**
+ * Buildable Workshop module templates players can fabricate and weld onto their
+ * VNProbe (or spawn as standalone orbital structures) strictly after collecting
+ * the required elemental mass.
+ */
+export const VNPROBE_MODULE_BLUEPRINTS = Object.freeze([
+  Object.freeze({
+    id: 'ion-thruster-pod',
+    name: 'Ion Thruster Pod',
+    category: 'Propulsion',
+    description: 'Copper-coil Lorentz thruster with tungsten nozzle for higher acceleration.',
+    part: Object.freeze({
+      shape: 'Tube',
+      material: 'W',
+      scale: [0.24, 0.32, 0.24],
+      innerRadiusRatio: 0.64,
+      rotDeg: [90, 0, 0],
+      coilCurrentA: 900,
+      cavityFill: 'none',
+      weldGroupId: 'vnprobe-frame',
+      tempK: 420
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0, 0.18],
+        shape: 'Torus',
+        material: 'Cu',
+        scale: [0.28, 0.06, 0.28],
+        rotDeg: [90, 0, 0],
+        coilCurrentA: 1200,
+        weldGroupId: 'vnprobe-frame',
+        tempK: 315
+      })
+    ])
+  }),
+  Object.freeze({
+    id: 'mining-laser-emitter',
+    name: 'Mining Beam Emitter',
+    category: 'Harvesting',
+    description: 'Copper + silicon phased optics head that increases elemental extraction rate.',
+    part: Object.freeze({
+      shape: 'Cylinder',
+      material: 'Cu',
+      scale: [0.16, 0.34, 0.16],
+      rotDeg: [90, 0, 0],
+      coilCurrentA: 480,
+      weldGroupId: 'vnprobe-frame',
+      tempK: 310
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0, 0.34],
+        shape: 'Sphere',
+        material: 'SiO2',
+        scale: [0.12, 0.12, 0.12],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 300
+      })
+    ])
+  }),
+  Object.freeze({
+    id: 'cargo-hopper-tank',
+    name: 'Aluminum Cargo Hopper',
+    category: 'Storage',
+    description: 'Expanded Al/Fe storage canister increasing maximum harvested mass capacity.',
+    part: Object.freeze({
+      shape: 'Cylinder',
+      material: 'Al',
+      scale: [0.46, 0.36, 0.46],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'vnprobe-frame',
+      tempK: 270
+    }),
+    extraParts: Object.freeze([])
+  }),
+  Object.freeze({
+    id: 'solar-collector-wing',
+    name: 'Silicon Solar Wing',
+    category: 'Power',
+    description: 'Large crystalline silicon photovoltaic fin boosting power and mining draw.',
+    part: Object.freeze({
+      shape: 'Box',
+      material: 'Si',
+      scale: [0.95, 0.03, 0.55],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'vnprobe-frame',
+      tempK: 295
+    }),
+    extraParts: Object.freeze([])
+  }),
+  Object.freeze({
+    id: 'fission-power-core',
+    name: 'Compact Fission Core',
+    category: 'Power',
+    description: 'High-density UO2/Be power cell supplying huge deep-space power far from stars.',
+    part: Object.freeze({
+      shape: 'Cylinder',
+      material: 'UO2',
+      isotope: 'U-235',
+      scale: [0.18, 0.24, 0.18],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'vnprobe-frame',
+      tempK: 680
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0, 0],
+        shape: 'Tube',
+        material: 'Fe',
+        scale: [0.28, 0.30, 0.28],
+        innerRadiusRatio: 0.72,
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 480
+      })
+    ])
+  }),
+  Object.freeze({
+    id: 'orbital-beacon-relay',
+    name: 'Orbital Beacon Relay',
+    category: 'Network',
+    description: 'Ti/Au communications relay visible across the PeerCompute star-system mesh.',
+    part: Object.freeze({
+      shape: 'Cone',
+      material: 'Ti',
+      scale: [0.25, 0.45, 0.25],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'orbital-beacon',
+      tempK: 265
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0.48, 0],
+        shape: 'Sphere',
+        material: 'Au',
+        scale: [0.10, 0.10, 0.10],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'orbital-beacon',
+        tempK: 270
+      })
+    ])
+  }),
+  Object.freeze({
+    id: 'child-vnprobe-replica',
+    name: 'Child VNProbe Seed',
+    category: 'Replication',
+    description: 'A complete self-replicated Von Neumann Probe unit built from gathered elements.',
+    part: Object.freeze({
+      shape: 'Box',
+      material: 'Ti',
+      scale: [0.45, 0.35, 0.70],
+      rotDeg: [0, 0, 0],
+      weldGroupId: 'child-probe',
+      tempK: 280
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0, -0.82],
+        shape: 'Cone',
+        material: 'W',
+        scale: [0.24, 0.22, 0.24],
+        rotDeg: [90, 0, 0],
+        coilCurrentA: 550,
+        weldGroupId: 'child-probe',
+        tempK: 390
+      }),
+      Object.freeze({
+        offset: [0.78, 0, 0],
+        shape: 'Box',
+        material: 'Si',
+        scale: [0.46, 0.025, 0.34],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'child-probe',
+        tempK: 280
+      }),
+      Object.freeze({
+        offset: [-0.78, 0, 0],
+        shape: 'Box',
+        material: 'Si',
+        scale: [0.46, 0.025, 0.34],
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'child-probe',
+        tempK: 280
+      })
+    ])
+  })
+]);
+
+export function getBlueprintById(blueprintId) {
+  return VNPROBE_MODULE_BLUEPRINTS.find((bp) => bp.id === blueprintId) || null;
+}
+
+/**
+ * Instantiates a blueprint's parts as a standalone preview assembly to compute its
+ * exact elemental Bill of Materials before building.
+ */
+export function computeBlueprintBom(blueprintId) {
+  const bp = getBlueprintById(blueprintId);
+  if (!bp) return null;
+  const parts = instantiateBlueprintParts(bp, [0, 0, 0], 'preview');
+  return computeAssemblyElementalBom({
+    schema: ULG_WORKSHOP_ASSEMBLY_SCHEMA,
+    id: `preview-${bp.id}`,
+    name: bp.name,
+    environment: 'deep_space',
+    parts
+  });
+}
+
+export function instantiateBlueprintParts(blueprint, anchorPos = [0, 0, 0], idPrefix = null) {
+  const bp = typeof blueprint === 'string' ? getBlueprintById(blueprint) : blueprint;
+  if (!bp) throw new Error(`Unknown VNProbe blueprint: ${blueprint}`);
+  const stamp = idPrefix || `${bp.id}-${nextModuleCounter++}`;
+  const out = [
+    {
+      ...bp.part,
+      id: `${stamp}-0`,
+      name: bp.name,
+      pos: [anchorPos[0], anchorPos[1], anchorPos[2]],
+      rotDeg: [...(bp.part.rotDeg || [0, 0, 0])],
+      scale: [...(bp.part.scale || [0.2, 0.2, 0.2])]
+    }
+  ];
+  (bp.extraParts || []).forEach((ep, idx) => {
+    const off = ep.offset || [0, 0, 0];
+    out.push({
+      shape: ep.shape,
+      material: ep.material,
+      isotope: ep.isotope || null,
+      scale: [...(ep.scale || [0.15, 0.15, 0.15])],
+      rotDeg: [...(ep.rotDeg || [0, 0, 0])],
+      coilCurrentA: ep.coilCurrentA || 0,
+      magnetizationT: ep.magnetizationT ? [...ep.magnetizationT] : [0, 0, 0],
+      innerRadiusRatio: ep.innerRadiusRatio ?? 0.65,
+      cavityFill: ep.cavityFill || 'none',
+      weldGroupId: ep.weldGroupId || bp.part.weldGroupId || 'vnprobe-frame',
+      tempK: ep.tempK || 290,
+      id: `${stamp}-${idx + 1}`,
+      name: `${bp.name} Sub-${idx + 1}`,
+      pos: [anchorPos[0] + off[0], anchorPos[1] + off[1], anchorPos[2] + off[2]]
+    });
+  });
+  return out;
+}
+
+/**
+ * Returns an updated assembly with the chosen blueprint attached at an outward
+ * non-overlapping offset relative to the current assembly.
+ */
+export function appendBlueprintToAssembly(assembly, blueprintId, anchorPos = null) {
+  const base = normalizeWorkshopAssembly(assembly);
+  const bp = getBlueprintById(blueprintId);
+  if (!bp) throw new Error(`Unknown blueprint: ${blueprintId}`);
+  const count = base.parts.length;
+  const side = count % 2 === 0 ? 1 : -1;
+  const slot = Math.floor(count / 2);
+  const pos = anchorPos || [
+    side * (0.9 + (slot % 3) * 0.45),
+    (slot % 2) * 0.55 - 0.15,
+    -0.55 - Math.floor(slot / 3) * 0.55
+  ];
+  const added = instantiateBlueprintParts(bp, pos);
+  return normalizeWorkshopAssembly({
+    ...base,
+    parts: [...base.parts, ...added]
+  });
+}
+
+/**
+ * Derives emergent VNProbe flight, power, harvesting, and cargo capabilities directly
+ * from the compiled ULG2 Workshop assembly physics (mass, coils, fissile mass, volume).
+ */
+export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
+  localSolarFluxWM2 = 1361.0
+} = {}) {
+  const normalized = normalizeWorkshopAssembly(rawAssembly || createStarterVnProbeAssembly());
+  const bom = computeAssemblyElementalBom(normalized);
+  let compiled = null;
+  try {
+    compiled = compileWorkshopAssembly(normalized);
+  } catch {
+    compiled = null;
+  }
+
+  let coilThrustN = 0;
+  let solarPowerW = 0;
+  let nuclearPowerW = 0;
+  let miningPowerW = 0;
+  let cargoVolM3 = 0;
+  let sensorVolM3 = 0;
+  let totalParts = normalized.parts.length;
+
+  for (let i = 0; i < normalized.parts.length; i += 1) {
+    const p = normalized.parts[i];
+    const pBom = bom.parts[i];
+    const mat = resolveWorkshopMaterial(p.material, p.isotope, p.polytopeId);
+    const vol = pBom?.volumeM3 || 0;
+    const mass = pBom?.totalMassKg || 0;
+    const sy = Math.max(0.01, Number(p.scale?.[1]) || 0.1);
+    const sx = Math.max(0.01, Number(p.scale?.[0]) || 0.1);
+    const sz = Math.max(0.01, Number(p.scale?.[2]) || 0.1);
+    const faceAreaM2 = Math.max(sx * sy, sx * sz, sy * sz) * 4;
+
+    // Lorentz / electrothermal propulsion from real coil currents and refractory nozzles
+    const iCoil = Math.abs(Number(p.coilCurrentA) || 0);
+    if (iCoil > 1) {
+      coilThrustN += iCoil * 48.0 * (mat.meltingPointK > 2000 || mat.meltTempK > 2000 ? 1.45 : 1.0);
+    } else if (p.shape === 'Cone' && (mat.meltTempK || 0) > 2500) {
+      coilThrustN += 14_000;
+    }
+
+    // Power: crystalline silicon / semiconductor panels scale with inverse-square solar flux
+    if (p.material === 'Si' || p.material === 'GaAs') {
+      solarPowerW += faceAreaM2 * Math.max(12.0, localSolarFluxWM2) * 0.24;
+    }
+    // Nuclear power: actinide/fissile isotopes (U-235, Pu-239, UO2, Th)
+    if (p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.isotope === 'U-235' || p.isotope === 'Pu-239') {
+      nuclearPowerW += Math.max(50_000, mass * 12_000);
+    }
+    // Mining optics: conductive coils + dielectric lenses (`SiO2`, `LiF`) or forward emitters
+    if ((p.material === 'Cu' && iCoil > 50) || p.material === 'SiO2') {
+      miningPowerW += 18_000 + vol * 2.5e5;
+    }
+    // Cargo capacity: lightweight structural alloys (`Al`, `Ti`, `Fe`, `C`) contribute usable volume
+    if (p.material === 'Al' || p.material === 'C') {
+      cargoVolM3 += vol * 320.0;
+    } else if (p.material === 'Fe' || p.material === 'Ti') {
+      cargoVolM3 += vol * 40.0;
+    }
+    if (p.material === 'Au' || p.material === 'Si') {
+      sensorVolM3 += vol + faceAreaM2 * 0.05;
+    }
+  }
+
+  const totalMassKg = Math.max(50, bom.totalMassKg);
+  const powerW = Math.max(25_000, solarPowerW + nuclearPowerW + 15_000);
+  // Generous game-playable electric/reaction drive envelope scaled by physical thrust/mass
+  const thrustN = Math.max(120_000, coilThrustN * 18.0 + Math.min(powerW, 5e6) * 0.35);
+  const maxAccelMS2 = Math.max(1.5, Math.min(450, thrustN / totalMassKg));
+  const miningRateKgS = Math.max(120, 180 + (miningPowerW * 0.025) + (powerW * 0.002));
+  const cargoCapacityKg = Math.max(40_000, Math.round(25_000 + cargoVolM3 * 2_800));
+  const sensorRangeM = Math.max(2e11, 4e11 + sensorVolM3 * 2.5e11);
+
+  return Object.freeze({
+    partCount: totalParts,
+    bodyCount: compiled?.bodyCount ?? 1,
+    totalMassKg,
+    powerW,
+    solarPowerW,
+    nuclearPowerW,
+    thrustN,
+    maxAccelMS2,
+    miningRateKgS,
+    cargoCapacityKg,
+    sensorRangeM,
+    bom
+  });
+}

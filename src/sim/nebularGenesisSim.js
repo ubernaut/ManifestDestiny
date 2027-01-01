@@ -1,0 +1,179 @@
+// Realtime WebGPU first-principles nebular-theory star system formation built on
+// ULG2's `nebularSystemCoalescenceGpu.js` (5-species condensation, snow line, Lindblad
+// gaps, Type I/II migration, XUV dispersal) -> `synthesizeNebularPlanetarySystem`.
+import { createNebularSystemCoalescenceSessionWebGpu } from '@ulg/src/runtime/astrophysics/nebularSystemCoalescenceGpu.js';
+import { synthesizeNebularPlanetarySystem } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
+import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+
+const GENESIS_STAGES = Object.freeze([
+  { id: 'collapse', label: 'Disk Collapse & Viscous Heating', endFrac: 0.25 },
+  { id: 'condense', label: 'Condensation & 170 K Frost Line', endFrac: 0.55 },
+  { id: 'accrete', label: 'Planetesimal Accretion & Gaps', endFrac: 0.85 },
+  { id: 'disperse', label: 'XUV Photoevaporation & Settling', endFrac: 1.0 }
+]);
+
+const DEFAULT_DURATION_S = 8.5;
+
+export function createNebularGenesisSim(device, starSystem, {
+  parcelCount = 4096,
+  durationS = DEFAULT_DURATION_S,
+  seedBump = 0
+} = {}) {
+  const stars = starSystem?.stars || [{ massSolar: 1.0, luminositySolar: 1.0, effectiveTempK: 5778 }];
+  const primary = stars[0];
+  const isCircumbinary = starSystem?.architecture === 'binary-p-type' || starSystem?.architecture === 'hierarchical-trinary';
+  const starMassSolar = isCircumbinary ? (primary.massSolar + (stars[1]?.massSolar || 0)) : primary.massSolar;
+  const starLuminositySolar = isCircumbinary ? (primary.luminositySolar + (stars[1]?.luminositySolar || 0)) : primary.luminositySolar;
+  const seed = ((starSystem?.seed || hashStringToSeed(starSystem?.id || 'star')) + seedBump * 7919) >>> 0;
+
+  const session = createNebularSystemCoalescenceSessionWebGpu(device, {
+    parcelCount,
+    starMassSolar: Math.max(0.1, Number(starMassSolar) || 1.0),
+    starLuminositySolar: Math.max(1e-4, Number(starLuminositySolar) || 1.0),
+    metallicitySolar: Math.max(0.01, Math.min(3.5, Math.pow(10, Number(starSystem?.metallicityFeH) || 0))),
+    cToO: Number(starSystem?.cToO) || 0.55,
+    gasFraction: Number(starSystem?.gasFraction ?? starSystem?.galaxyEnv?.gasFraction) || 0.22,
+    rMinStableAu: Number(starSystem?.rMinStableAu) || 0.14,
+    rMaxStableAu: Number(starSystem?.rMaxStableAu) || 28.0,
+    seed,
+    label: `md-nebula-${starSystem?.id || 'sys'}`
+  });
+
+  let elapsedS = 0;
+  let timeScale = 1.0;
+  let stepInFlight = false;
+  let complete = false;
+  let completing = false;
+  let disposed = false;
+  let synthesized = null;
+  let frameCount = 0;
+  let renderSpheres = [];
+
+  function resolveStage(progress) {
+    for (const s of GENESIS_STAGES) {
+      if (progress <= s.endFrac) return s;
+    }
+    return GENESIS_STAGES[GENESIS_STAGES.length - 1];
+  }
+
+  function finalizeSystem() {
+    if (synthesized) return synthesized;
+    const disk = session.getCoalescedDisk?.() || null;
+    synthesized = synthesizeNebularPlanetarySystem(starSystem, {
+      gpuCoalescedDisk: disk,
+      seedOverride: seed
+    });
+    complete = true;
+    return synthesized;
+  }
+
+  function step(dtS) {
+    if (disposed || complete || completing) return getState();
+    const dt = Math.max(0, Math.min(0.1, Number(dtS) || 0));
+    elapsedS = Math.min(durationS, elapsedS + dt * timeScale);
+    const progress = clamp(elapsedS / Math.max(1e-3, durationS), 0, 1);
+    frameCount += 1;
+
+    if (!stepInFlight) {
+      stepInFlight = true;
+      const doAnnuli = (frameCount % 8 === 0) || progress >= 0.96;
+      session.step({
+        dt: 0.024,
+        substeps: Math.max(4, Math.min(20, Math.round(6 * timeScale))),
+        gravityCadence: 4,
+        readTelemetry: doAnnuli,
+        readAnnuli: doAnnuli
+      })
+        .then(() => {
+          if (disposed) return;
+          try {
+            renderSpheres = session.getCoalescedRenderSpheres({
+              progress,
+              scale: 1.0
+            }) || [];
+          } catch {
+            renderSpheres = [];
+          }
+          if (progress >= 1.0 && !complete) {
+            finalizeSystem();
+          }
+        })
+        .catch((err) => {
+          if (!disposed) console.warn('[nebularGenesisSim] GPU step error:', err);
+        })
+        .finally(() => {
+          stepInFlight = false;
+        });
+    } else if (progress >= 1.0 && !complete) {
+      // If a step is already finishing when timer completes, synthesize once settled
+      finalizeSystem();
+    }
+
+    return getState();
+  }
+
+  async function completeNow() {
+    if (disposed) return getState();
+    if (complete) return getState();
+    completing = true;
+    try {
+      await session.coalesceSystemBurst({ substeps: 160, chunkSize: 80, gravityCadence: 6, dt: 0.024 });
+      elapsedS = durationS;
+      try {
+        renderSpheres = session.getCoalescedRenderSpheres({ progress: 1.0, scale: 1.0 }) || [];
+      } catch {
+        renderSpheres = [];
+      }
+      finalizeSystem();
+    } catch (err) {
+      console.warn('[nebularGenesisSim] burst fallback:', err?.message || err);
+      elapsedS = durationS;
+      finalizeSystem();
+    } finally {
+      completing = false;
+    }
+    return getState();
+  }
+
+  function setTimeScale(mult) {
+    timeScale = clamp(Number(mult) || 1.0, 0.5, 6.0);
+  }
+
+  function getState() {
+    const progress = clamp(elapsedS / Math.max(1e-3, durationS), 0, 1);
+    const stage = resolveStage(progress);
+    return Object.freeze({
+      progress,
+      timeScale,
+      stageId: stage.id,
+      stageLabel: stage.label,
+      complete,
+      snowLineAu: session.snowLineAu,
+      rMinStableAu: session.rMinStableAu,
+      rMaxStableAu: session.rMaxStableAu,
+      stepIndex: session.stepIndex,
+      parcelCount: session.parcelCount,
+      diskArchitecture: session.diskArchitecture,
+      planetCandidateCount: Math.max(0, renderSpheres.length - 1)
+    });
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    try { session.dispose(); } catch { /* ignore */ }
+  }
+
+  return Object.freeze({
+    step,
+    completeNow,
+    setTimeScale,
+    getState,
+    getResidentParcelsBuffer: () => session.getResidentParcelsBuffer(),
+    getParcelCount: () => session.parcelCount,
+    getRenderSpheres: () => renderSpheres,
+    getSynthesizedSystem: () => synthesized,
+    getStarSystem: () => starSystem,
+    dispose
+  });
+}

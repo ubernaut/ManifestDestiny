@@ -1,0 +1,436 @@
+// Safe DOM HUD controller (zero innerHTML). Renders phase-appropriate overlays
+// across BIG_BANG, GALAXY_SELECT, NEBULAR_GENESIS, SYSTEM_PREVIEW, PROBE_PLAY,
+// and hosts the Workshop fabricator panel in WORKSHOP_BUILD.
+import { GAME_PHASES } from '../core/gameStateMachine.js';
+import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
+import { formatMassKg } from '../sim/resourceEconomy.js';
+import { AU_M } from '../core/universeConstants.js';
+
+function el(tag, className = '', text = '') {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== '') node.textContent = text;
+  return node;
+}
+
+function makeMetric(label, valueId, initialText = '—') {
+  const wrap = el('div', 'metric-item');
+  const lbl = el('span', 'metric-label', label);
+  const val = el('span', 'metric-val', initialText);
+  val.id = valueId;
+  wrap.append(lbl, val);
+  return wrap;
+}
+
+export function createHudController({
+  rootEl,
+  workshopMountEl,
+  callbacks
+}) {
+  rootEl.replaceChildren();
+
+  // --- Top bar ---
+  const topbar = el('header', 'hud-topbar');
+
+  const brand = el('div', 'brand-pill hud-interactive');
+  brand.append(el('span', 'brand-title', 'Manifest Destiny'));
+  const phaseBadge = el('span', 'phase-badge', 'BIG BANG');
+  phaseBadge.id = 'md-phase-badge';
+  brand.append(phaseBadge);
+
+  const telemetry = el('div', 'telemetry-pill');
+  const tGroup = el('div', 'telemetry-group');
+  tGroup.append(
+    makeMetric('Cosmic Time', 'md-metric-age', '0.00 Gyr'),
+    makeMetric('CMB Temp', 'md-metric-cmb', '3000 K'),
+    makeMetric('40-OOM Scale', 'md-metric-scale', '10²⁵ m'),
+    makeMetric('Regime', 'md-metric-regime', 'Cosmic Web')
+  );
+  telemetry.append(tGroup);
+
+  const netPill = el('div', 'net-pill hud-interactive');
+  const netDot = el('span', 'net-dot');
+  netDot.id = 'md-net-dot';
+  const netText = el('span', 'metric-val', 'PeerCompute: init');
+  netText.id = 'md-net-status';
+  netText.style.fontFamily = 'var(--mono)';
+  netText.style.fontSize = '10.5px';
+  netPill.append(netDot, netText);
+
+  topbar.append(brand, telemetry, netPill);
+
+  // --- Middle container ---
+  const middle = el('div', 'hud-middle');
+
+  // Big Bang centered card
+  const bigBangCard = el('section', 'bigbang-banner hud-interactive');
+  bigBangCard.id = 'panel-bigbang';
+  bigBangCard.append(el('h1', '', 'Genesis of the 16 Gyr Universe'));
+  const bbClock = el('div', 'bigbang-clock', '0.000 Gyr');
+  bbClock.id = 'md-bb-clock';
+  const bbSub = el('p', 'muted', 'Flat ΛCDM Friedmann expansion & ULG2 FLRW 3D-FFT TreePM structure cooling from recombination (z = 1100) to 16.0 Gyr.');
+  bbSub.id = 'md-bb-sub';
+  const bbTrack = el('div', 'progress-track');
+  const bbFill = el('div', 'progress-fill');
+  bbFill.id = 'md-bb-fill';
+  bbTrack.append(bbFill);
+  const bbSkip = el('button', 'btn primary', 'Warp to 16.0 Gyr');
+  bbSkip.id = 'btn-skip-bigbang';
+  bbSkip.dataset.testid = 'skip-bigbang';
+  bbSkip.addEventListener('click', () => callbacks.onSkipBigBang?.());
+  bigBangCard.append(bbClock, bbSub, bbTrack, bbSkip);
+
+  // Left side panel (contextual per phase)
+  const leftPanel = el('aside', 'side-panel hud-interactive hidden');
+  leftPanel.id = 'panel-left';
+
+  // Right side panel (dossier / cargo / workshop host)
+  const rightPanel = el('aside', 'side-panel hud-interactive hidden');
+  rightPanel.id = 'panel-right';
+
+  // Nebular Genesis centered lower card
+  const nebularCard = el('section', 'bigbang-banner hud-interactive hidden');
+  nebularCard.id = 'panel-nebular';
+  nebularCard.style.margin = 'auto auto 8px auto';
+  const nebTitle = el('h1', '', 'Nebular Genesis');
+  nebTitle.id = 'md-neb-title';
+  nebTitle.style.fontSize = '15px';
+  const nebStage = el('p', 'muted', 'Disk Collapse & Viscous Heating');
+  nebStage.id = 'md-neb-stage';
+  const nebTrack = el('div', 'progress-track');
+  const nebFill = el('div', 'progress-fill');
+  nebFill.id = 'md-neb-fill';
+  nebTrack.append(nebFill);
+  const nebStats = el('p', 'item-sub', '');
+  nebStats.id = 'md-neb-stats';
+  const nebBtns = el('div', 'btn-row');
+  const nebFast = el('button', 'btn primary', 'Complete Coalescence');
+  nebFast.id = 'btn-neb-complete';
+  nebFast.dataset.testid = 'neb-complete';
+  nebFast.addEventListener('click', () => callbacks.onCompleteNebula?.());
+  const nebBack = el('button', 'btn', 'Back to Galaxy');
+  nebBack.id = 'btn-neb-back';
+  nebBack.dataset.testid = 'neb-back-galaxy';
+  nebBack.addEventListener('click', () => callbacks.onBackToGalaxy?.());
+  nebBtns.append(nebFast, nebBack);
+  nebularCard.append(nebTitle, nebStage, nebTrack, nebStats, nebBtns);
+
+  middle.append(bigBangCard, leftPanel, nebularCard, rightPanel);
+
+  // --- Bottom bar ---
+  const bottom = el('footer', 'hud-bottom');
+  const hint = el('div', 'control-hint', 'Drag: Orbit · Wheel: Zoom · Click: Select Body');
+  hint.id = 'md-control-hint';
+  const toastEl = el('div', 'toast hidden', '');
+  toastEl.id = 'md-toast';
+  bottom.append(hint, toastEl);
+
+  rootEl.append(topbar, middle, bottom);
+
+  let toastTimer = null;
+  function showToast(message, kind = 'info', durationMs = 3800) {
+    toastEl.textContent = message;
+    toastEl.className = `toast ${kind}`;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.className = 'toast hidden';
+    }, durationMs);
+  }
+
+  let lastRenderedPhase = null;
+  let lastSelectionKey = '';
+
+  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem }) {
+    leftPanel.replaceChildren();
+    leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
+    leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Pick any galaxy or star system to collapse its nebula in realtime.'));
+
+    const galList = el('div', 'list-scroll');
+    galList.style.maxHeight = '145px';
+    for (const g of galaxies) {
+      const btn = el('button', `list-item${activeGalaxy?.id === g.id ? ' selected' : ''}`);
+      btn.dataset.testid = `galaxy-${g.id}`;
+      const pop = countsByGalaxy?.[g.id] || 0;
+      const top = el('div', 'item-top');
+      top.append(el('span', '', g.name), el('span', '', `${pop} plyr`));
+      btn.append(top, el('span', 'item-sub', `${g.isSpiral ? 'Spiral' : g.rawMorphology} · ${g.haloMassSolar.toExponential(2)} M☉`));
+      btn.addEventListener('click', () => callbacks.onSelectGalaxy?.(g.id));
+      galList.append(btn);
+    }
+    leftPanel.append(galList);
+
+    leftPanel.append(el('h3', '', `Star Systems in ${activeGalaxy?.name || 'Galaxy'}`));
+    const starList = el('div', 'list-scroll');
+    starList.style.maxHeight = '240px';
+    for (const s of starSystems) {
+      const isSel = s.id === selectedStarId;
+      const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
+      btn.dataset.testid = `star-${s.rosterIndex}`;
+      const top = el('div', 'item-top');
+      const starPop = countsBySystem?.[s.id] || 0;
+      const label = s.systemName || s.id;
+      top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(s.stars?.[0]?.massSolar || 1).toFixed(2)} M☉`));
+      btn.append(top, el('span', 'item-sub', `${s.stars?.[0]?.spectralType || 'G2V'} · ${s.architecture || 'single'} · [Fe/H] ${(s.metallicityFeH ?? 0).toFixed(2)}`));
+      btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
+      starList.append(btn);
+    }
+    leftPanel.append(starList);
+
+    // Right panel: selected star system dossier + Simulate button
+    rightPanel.replaceChildren();
+    const selStar = starSystems.find((s) => s.id === selectedStarId) || starSystems[0] || null;
+    rightPanel.append(el('h2', '', selStar?.systemName || 'Select a Star'));
+    if (selStar) {
+      const pStar = selStar.stars?.[0] || {};
+      const stats = el('div', 'ws-card');
+      stats.append(
+        el('div', 'item-sub', `Spectral: ${pStar.spectralType || 'G2V'} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
+        el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${(pStar.luminositySolar || 0) < 0.01 ? (pStar.luminositySolar || 0).toExponential(2) : (pStar.luminositySolar || 1).toFixed(2)} L☉`),
+        el('div', 'item-sub', `Metallicity [Fe/H]: ${(selStar.metallicityFeH ?? 0).toFixed(2)} · C/O: ${(selStar.cToO ?? 0.55).toFixed(2)}`),
+        el('div', 'item-sub', `Architecture: ${selStar.architecture || 'single'} · r_gal: ${(selStar.radiusGal * 1.65).toFixed(1)} kpc`)
+      );
+      rightPanel.append(stats);
+      const simBtn = el('button', 'btn primary', 'Simulate Star System (Nebular Theory)');
+      simBtn.id = 'btn-simulate-star';
+      simBtn.dataset.testid = 'simulate-star';
+      simBtn.addEventListener('click', () => callbacks.onSimulateStar?.(selStar.id));
+      rightPanel.append(simBtn);
+    }
+  }
+
+  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims }) {
+    leftPanel.replaceChildren();
+    leftPanel.append(el('h2', '', systemSummary?.systemName || 'Star System'));
+    leftPanel.append(el('p', 'muted', coolingProgress < 0.99
+      ? `Planets cooling from molten accretion: ${Math.round(coolingProgress * 100)}%`
+      : 'System cooled & settled! Click planets to inspect composition, or back out to simulate another star.'));
+
+    const bodyList = el('div', 'list-scroll');
+    bodyList.style.maxHeight = '360px';
+    for (const b of bodies) {
+      const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+      btn.dataset.testid = `body-${b.id}`;
+      const top = el('div', 'item-top');
+      top.append(el('span', '', b.name || b.id), el('span', '', b.isStar ? 'Star' : `${(b.aAu || 0).toFixed(2)} AU`));
+      btn.append(top, el('span', 'item-sub', `${b.planetClass || b.kind || 'world'} · ${Math.round(b.tempK || 250)} K`));
+      btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+      bodyList.append(btn);
+    }
+    leftPanel.append(bodyList);
+
+    const backBtn = el('button', 'btn warn', '← Back to Galaxy (Try Another Star)');
+    backBtn.id = 'btn-back-galaxy';
+    backBtn.dataset.testid = 'back-to-galaxy';
+    backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
+    leftPanel.append(backBtn);
+
+    // Right panel: selected body dossier + Deploy VNProbe button
+    rightPanel.replaceChildren();
+    const sel = bodies.find((b) => b.id === selectedBodyId) || bodies.find((b) => !b.isStar) || bodies[0];
+    rightPanel.append(el('h2', '', sel?.name || 'Inspect World'));
+    if (sel) {
+      const card = el('div', 'ws-card');
+      card.append(
+        el('div', 'item-sub', `Class: ${sel.planetClass || 'world'}`),
+        el('div', 'item-sub', `Orbit: ${(sel.aAu || 0).toFixed(3)} AU · Radius: ${Math.round((sel.radiusKm || 0))} km`),
+        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || 0)} K · P_surf: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
+      );
+      if (sel.spectroscopy?.biosignatureBadge) {
+        card.append(el('div', 'item-sub', sel.spectroscopy.biosignatureBadge));
+      }
+      rightPanel.append(card);
+
+      if (sel.elementalProfile?.topElements?.length) {
+        rightPanel.append(el('h3', '', 'Harvestable Elements (Mass %)'));
+        const grid = el('div', 'elem-grid');
+        for (const item of sel.elementalProfile.topElements) {
+          const chip = el('div', 'elem-chip');
+          chip.append(el('span', '', item.symbol), el('span', '', `${(item.fraction * 100).toFixed(1)}%`));
+          grid.append(chip);
+        }
+        rightPanel.append(grid);
+      }
+
+      const claim = claims?.[systemSummary?.systemId];
+      if (claim) {
+        rightPanel.append(el('p', 'muted', `Claimed by ${claim.ownerCallsign || claim.ownerPeerId}`));
+      }
+
+      const deployBtn = el('button', 'btn primary', 'Deploy VNProbe Here');
+      deployBtn.id = 'btn-deploy-probe';
+      deployBtn.dataset.testid = 'deploy-probe';
+      deployBtn.addEventListener('click', () => callbacks.onDeployProbe?.(sel.id));
+      rightPanel.append(deployBtn);
+    }
+  }
+
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount }) {
+    leftPanel.replaceChildren();
+    leftPanel.append(el('h2', '', 'VNProbe Flight'));
+    const stats = el('div', 'ws-card');
+    const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
+    stats.append(
+      el('div', 'item-sub', `Mass: ${formatMassKg(capabilities?.totalMassKg || 0)} · Thrust: ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN`),
+      el('div', 'item-sub', `Power: ${((capabilities?.powerW || 0) / 1000).toFixed(0)} kW · Speed: ${speedKms.toFixed(1)} km/s`),
+      el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
+      el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`)
+    );
+    leftPanel.append(stats);
+
+    leftPanel.append(el('h3', '', 'Navigation Targets'));
+    const targetList = el('div', 'list-scroll');
+    targetList.style.maxHeight = '210px';
+    for (const b of bodies) {
+      if (b.isStar) continue;
+      const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+      btn.dataset.testid = `nav-${b.id}`;
+      const top = el('div', 'item-top');
+      top.append(el('span', '', b.name || b.id), el('span', '', `${(b.aAu || 0).toFixed(2)} AU`));
+      btn.append(top, el('span', 'item-sub', b.elementalProfile?.topElements?.slice(0, 3).map((e) => e.symbol).join(' · ') || 'ore'));
+      btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+      targetList.append(btn);
+    }
+    leftPanel.append(targetList);
+
+    const actions = el('div', 'btn-row');
+    const warpBtn = el('button', 'btn', 'Approach Target');
+    warpBtn.id = 'btn-probe-approach';
+    warpBtn.dataset.testid = 'probe-approach';
+    warpBtn.addEventListener('click', () => callbacks.onApproachTarget?.());
+    const mineBtn = el('button', `btn ${probeState?.miningActive ? 'warn' : 'primary'}`, probeState?.miningActive ? 'Stop Mining' : 'Harvest Resources');
+    mineBtn.id = 'btn-probe-mine';
+    mineBtn.dataset.testid = 'probe-mine';
+    mineBtn.addEventListener('click', () => callbacks.onToggleMining?.());
+    actions.append(warpBtn, mineBtn);
+    leftPanel.append(actions);
+
+    const backBtn = el('button', 'btn', '← Back to Galaxy');
+    backBtn.dataset.testid = 'probe-back-galaxy';
+    backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
+    leftPanel.append(backBtn);
+
+    // Right panel: Elemental Cargo + Open Workshop Fabricator
+    rightPanel.replaceChildren();
+    rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
+    const cargoPct = Math.min(100, (inventorySnap.totalMassKg / Math.max(1, inventorySnap.maxCapacityKg)) * 100);
+    rightPanel.append(el('div', 'item-sub', `${formatMassKg(inventorySnap.totalMassKg)} / ${formatMassKg(inventorySnap.maxCapacityKg)} (${cargoPct.toFixed(1)}%)`));
+    const track = el('div', 'progress-track');
+    const fill = el('div', 'progress-fill');
+    fill.style.width = `${cargoPct.toFixed(1)}%`;
+    track.append(fill);
+    rightPanel.append(track);
+
+    const entries = Object.entries(inventorySnap.elementsKg || {}).sort((a, b) => b[1] - a[1]);
+    if (entries.length === 0) {
+      rightPanel.append(el('p', 'muted', 'Cargo bay empty! Select a planet or belt cluster, approach it, and activate Harvest Resources to gather elements before building in the Workshop.'));
+    } else {
+      const grid = el('div', 'elem-grid');
+      for (const [sym, kg] of entries.slice(0, 14)) {
+        const chip = el('div', 'elem-chip');
+        chip.append(el('span', '', sym), el('span', '', formatMassKg(kg)));
+        grid.append(chip);
+      }
+      rightPanel.append(grid);
+    }
+
+    const wsBtn = el('button', 'btn primary', 'Open Workshop Fabricator');
+    wsBtn.id = 'btn-open-workshop';
+    wsBtn.dataset.testid = 'open-workshop';
+    wsBtn.addEventListener('click', () => callbacks.onOpenWorkshop?.());
+    rightPanel.append(wsBtn);
+  }
+
+  function update(ctx) {
+    const {
+      phase,
+      scaleChart,
+      cosmicAgeGyr,
+      cmbTempK,
+      netSnap,
+      cosmologyState,
+      nebularState,
+      forceRebuild = false
+    } = ctx;
+
+    phaseBadge.textContent = phase.replace(/_/g, ' ');
+    document.getElementById('md-metric-age').textContent = `${cosmicAgeGyr.toFixed(2)} Gyr`;
+    document.getElementById('md-metric-cmb').textContent = cmbTempK >= 100 ? `${Math.round(cmbTempK)} K` : `${cmbTempK.toFixed(2)} K`;
+    document.getElementById('md-metric-scale').textContent = formatSiLengthM(scaleChart.workingScaleM);
+    document.getElementById('md-metric-regime').textContent = scaleChart.regimeLabel;
+
+    const online = netSnap.transportMode === 'p2p-mesh' || netSnap.transportMode === 'relay-online' || netSnap.transportMode === 'local-broadcast';
+    netDot.className = `net-dot${online ? ' online' : ''}`;
+    netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
+
+    // Visibility toggles
+    bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
+    nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
+    leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
+    rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
+    rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
+
+    if (phase === GAME_PHASES.BIG_BANG && cosmologyState) {
+      bbClock.textContent = `${cosmologyState.ageGyr.toFixed(3)} Gyr`;
+      bbSub.textContent = `z = ${cosmologyState.redshiftZ.toFixed(cosmologyState.redshiftZ > 10 ? 0 : 2)} · T_CMB = ${Math.round(cosmologyState.cmbTempK)} K · Era: ${cosmologyState.eraId} · ${cosmologyState.particleCount} TreePM parcels`;
+      bbFill.style.width = `${(cosmologyState.progress * 100).toFixed(1)}%`;
+      hint.textContent = 'Simulating Big Bang expansion & cooling to 16.0 Gyr...';
+    } else if (phase === GAME_PHASES.NEBULAR_GENESIS && nebularState) {
+      nebTitle.textContent = `Nebular Genesis: ${ctx.selectedStarName || 'Star System'}`;
+      nebStage.textContent = nebularState.stageLabel;
+      nebFill.style.width = `${(nebularState.progress * 100).toFixed(1)}%`;
+      nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} coalescing cores`;
+      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Realtime GPU protoplanetary disk coalescence';
+    } else if (phase === GAME_PHASES.GALAXY_SELECT) {
+      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click any star beacon or list item';
+    } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
+      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click planets to inspect before deploying VNProbe';
+    } else if (phase === GAME_PHASES.PROBE_PLAY) {
+      hint.textContent = 'WASD/Arrows: Thrust · Shift: Boost · Space/C: Up/Down · Drag: Orbit · H: Harvest';
+    } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+      hint.textContent = 'Drag: Orbit Probe · Wheel: Zoom · Resource-Gated ULG2 Workshop Builder';
+    }
+
+    // Structural panel rebuilds only when phase or key selection changes
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}`;
+    if (forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey)) {
+      lastRenderedPhase = phase;
+      lastSelectionKey = selKey;
+      if (phase === GAME_PHASES.GALAXY_SELECT) {
+        renderGalaxyPanels({
+          galaxies: ctx.galaxies || [],
+          activeGalaxy: ctx.activeGalaxy,
+          starSystems: ctx.starSystems || [],
+          selectedStarId: ctx.selectedStarId,
+          countsByGalaxy: netSnap.countsByGalaxy,
+          countsBySystem: netSnap.countsBySystem
+        });
+      } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
+        renderSystemPreviewPanels({
+          systemSummary: ctx.systemSummary,
+          bodies: ctx.bodies || [],
+          selectedBodyId: ctx.selectedBodyId,
+          coolingProgress: ctx.coolingProgress ?? 1,
+          claims: netSnap.claims
+        });
+      } else if (phase === GAME_PHASES.PROBE_PLAY) {
+        renderProbePanels({
+          bodies: ctx.bodies || [],
+          selectedBodyId: ctx.selectedBodyId,
+          probeState: ctx.probeState,
+          capabilities: ctx.capabilities,
+          inventorySnap: ctx.inventorySnap,
+          structures: netSnap.structures,
+          systemId: ctx.systemSummary?.systemId,
+          peerCount: (netSnap.countsBySystem?.[ctx.systemSummary?.systemId] || 1)
+        });
+      } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+        rightPanel.replaceChildren(workshopMountEl);
+      }
+    }
+  }
+
+  return Object.freeze({
+    update,
+    showToast
+  });
+}
