@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNebularSceneOverlays } from '../../src/render/nebularSceneBuilder.js';
 import { computeNebularDiskAgeMyr } from '../../src/sim/nebularGenesisSim.js';
+import { createAudioSynth } from '../../src/ui/audioSynth.js';
 import {
+  formatGalaxyMorphologyLabel,
   formatGalaxySettleLabel,
   formatNebularStageLine,
   formatNebularStatsLine,
@@ -178,4 +180,28 @@ test('buildNebularSceneOverlays scales starRadiusWorld from active primary star 
   const dwarfR = captureRadius({ massSolar: 0.4 });
   assert.ok(brightR > dwarfR, `Expected bright star radius (${brightR}) > dwarf (${dwarfR})`);
   assert.ok(Math.abs(brightR - (2.0 * 6.9634e8) / 1e10) < 1e-6);
+});
+
+test('formatGalaxyMorphologyLabel maps ULG2 morphology codes cleanly to display labels', () => {
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: true, rawMorphology: 'sphere' }), 'Spiral');
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: false, rawMorphology: 'sphere' }), 'Elliptical');
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: false, rawMorphology: 'elliptical' }), 'Elliptical');
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: false, rawMorphology: 'lenticular' }), 'Lenticular');
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: false, rawMorphology: 'irregular' }), 'Irregular');
+  assert.equal(formatGalaxyMorphologyLabel({ isSpiral: false, rawMorphology: 'dwarf' }), 'Dwarf');
+  assert.equal(formatGalaxyMorphologyLabel(null), 'Halo');
+  assert.equal(formatGalaxyMorphologyLabel({}), 'Halo');
+});
+
+test('createAudioSynth degrades gracefully in headless Node and cleans up via dispose()', () => {
+  const synth = createAudioSynth();
+  assert.equal(synth.isMuted(), false);
+  synth.playMoteSelectPing();
+  synth.setMiningHum(true);
+  synth.setThrustRumble(0.5, { nuclear: true });
+  synth.setWindAmbience(12, 1.2);
+  synth.setMuted(true);
+  assert.equal(synth.isMuted(), true);
+  synth.dispose();
+  assert.equal(synth.isMuted(), true);
 });

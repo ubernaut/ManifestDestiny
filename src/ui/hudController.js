@@ -18,6 +18,7 @@ import {
   formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
+  formatGalaxyMorphologyLabel,
   formatGalaxySettleLabel,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
@@ -61,6 +62,7 @@ export {
   formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
+  formatGalaxyMorphologyLabel,
   formatGalaxySettleLabel,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
@@ -564,7 +566,10 @@ export function createHudController({
       const pop = countsByGalaxy?.[g.id] || 0;
       const top = el('div', 'item-top');
       top.append(el('span', '', g.name), el('span', '', `${pop} plyr`));
-      btn.append(top, el('span', 'item-sub', `${g.isSpiral ? 'Spiral' : g.rawMorphology} · ${g.haloMassSolar.toExponential(2)} M☉`));
+      const morphLabel = formatGalaxyMorphologyLabel(g);
+      const overden = Number.isFinite(Number(g.overdensity)) ? ` · δ=${Number(g.overdensity).toFixed(2)}` : '';
+      btn.title = `${g.name} · ${g.morphologyLabel || morphLabel} · Halo ${g.haloMassSolar.toExponential(2)} M☉${overden}`;
+      btn.append(top, el('span', 'item-sub', `${morphLabel} · ${g.haloMassSolar.toExponential(2)} M☉`));
       btn.addEventListener('click', () => callbacks.onSelectGalaxy?.(g.id));
       galList.append(btn);
     }

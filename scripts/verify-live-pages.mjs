@@ -43,6 +43,11 @@ async function main() {
     throw new Error('relay-config.json missing bootstrapPeers');
   }
   console.log(`[verify-live-pages] OK relay-config.json (${parsed.bootstrapPeers.length} peer)`);
+  const faviconSvg = await checkUrl(`${BASE_URL}favicon.svg`);
+  if (!faviconSvg.includes('<svg')) {
+    throw new Error('favicon.svg did not return valid SVG content');
+  }
+  console.log(`[verify-live-pages] OK favicon.svg (${faviconSvg.length} B)`);
   console.log(`[verify-live-pages] ALL LIVE ASSETS OK — ${BASE_URL}`);
 }
 

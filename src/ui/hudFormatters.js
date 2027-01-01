@@ -705,3 +705,14 @@ export function formatGalaxySettleLabel(galaxySettle) {
   if (galaxySettle?.settled) return 'Galaxy slow drift (0.06×)';
   return `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)…`;
 }
+
+export function formatGalaxyMorphologyLabel(galaxy) {
+  if (!galaxy) return 'Halo';
+  if (galaxy.isSpiral) return 'Spiral';
+  const raw = String(galaxy.rawMorphology || galaxy.morphology || '').trim().toLowerCase();
+  if (!raw) return 'Halo';
+  if (raw === 'sphere' || raw === 'elliptical') return 'Elliptical';
+  if (raw === 'lenticular' || raw === 's0') return 'Lenticular';
+  if (raw === 'irregular' || raw === 'irr') return 'Irregular';
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}

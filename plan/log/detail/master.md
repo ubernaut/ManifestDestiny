@@ -1075,3 +1075,12 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/colonyProgression.test.mjs`, `tests/unit/nebularSceneBuilder.test.mjs`: Added negative/`NaN`/`Infinity` `formatPowerW` assertions and a unit test verifying `starRadiusWorld` scaling across bright vs. dwarf stars.
 - **Verification:** Unused-import scan **0 unused**; `npm test` **199/199 passing** (`2.18s`); `npm run build:pages` OK (`docs/` verified, `1.13s`, `7683.1 KiB`, `index-Cjw6GF4u.js` `411.91 kB` / `135.55 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
 - **Next (Milestone 100 candidates):** ~24m remaining until `2027-01-01T09:24:18-09:00` — celebrate **Milestone 100** with final polish/docs sync (`199` tests -> `200+`!), final comprehensive screenshot spot-check, clean working tree check, and live GH Pages verification past `2027-01-01T09:24:18-09:00`!
+
+## Milestone 100 — Centennial Polish: Galaxy Morphology Labels, Vector Favicon, Live Asset Check & 201 Unit Tests (Deploy #97)
+- **Changes:**
+  - `src/ui/hudFormatters.js`, `src/ui/hudController.js`: Exported `formatGalaxyMorphologyLabel` mapping `'sphere' -> 'Elliptical'`, `'lenticular' -> 'Lenticular'`, `'irregular' -> 'Irregular'`, `'spiral' -> 'Spiral'`, and wired Dressler morphology + halo overdensity (`δ`) tooltips onto galaxy roster buttons.
+  - `public/favicon.svg`, `index.html`, `scripts/verify-live-pages.mjs`: Added crisp spiral-galaxy vector favicon (strictly relative `./favicon.svg` eliminating `/favicon.ico` 404s on GH Pages), `theme-color` and `description` meta tags, and live SVG verification in `verify-live-pages.mjs`.
+  - `README.md`: Updated unit test count (`201 tests`) and app entry chunk (`~412 kB`).
+  - `tests/unit/nebularSceneBuilder.test.mjs`: Added 2 unit tests crossing the 200+ test mark covering `formatGalaxyMorphologyLabel` and graceful headless `createAudioSynth().dispose()`.
+- **Verification:** `npm test` **201/201 passing** (`2.05s`); `npm run build:pages` OK (`docs/` verified, `1.21s`, `7683.5 KiB`, `index-v-SgBFtj.js` `412.39 kB` / `135.71 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually re-audited **`10-multiplayer-two-tabs.png`** (`M-6744`: `Elliptical · 1.12e+15 M☉` spotless!).
+- **Next:** ~18m remaining until `2027-01-01T09:24:18-09:00` — run final thorough wrap-up verification past the 12-hour minimum target (`>= 2027-01-01T09:24:18-09:00`) before presenting final summary!
