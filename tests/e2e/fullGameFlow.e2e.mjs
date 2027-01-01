@@ -172,6 +172,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     const canLandHab = await page.getByTestId('deploy-and-land').isVisible().catch(() => false)
       && await page.getByTestId('deploy-and-land').isEnabled().catch(() => false);
     if (canLandHab) {
+      const landTip = await page.getByTestId('deploy-and-land').getAttribute('title');
+      expect(landTip).toContain('Entry:');
+      expect(landTip).toContain('Return Δv');
       await page.getByTestId('deploy-and-land').click();
       await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
       await page.waitForTimeout(600);

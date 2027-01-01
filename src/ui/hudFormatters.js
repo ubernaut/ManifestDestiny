@@ -619,3 +619,44 @@ export function filterSystemBodies(bodies = [], filterMode = 'all', { hz = null,
   }
   return [...list];
 }
+
+export function formatSphStatusLine(inspectionState) {
+  const intr = inspectionState?.interior;
+  const shortLabel = inspectionState?.status === 'ready'
+    ? 'SPH Ready'
+    : (inspectionState?.status === 'computing' ? 'SPH Sim...' : 'Interior');
+  const fullLabel = inspectionState?.status === 'ready'
+    ? '3D SPH Geology Ready'
+    : (inspectionState?.status === 'computing' ? 'Running 3D SPH...' : 'Analytic Interior');
+  const gStr = (Number(intr?.surfaceGravityMS2) || 0).toFixed(1);
+  const vStr = (Number(intr?.escapeVelKmS) || 0).toFixed(1);
+  return {
+    text: `${shortLabel} · g ${gStr} m/s² · v_e ${vStr} km/s`,
+    title: `${fullLabel} · Surface gravity ${gStr} m/s² · Escape velocity ${vStr} km/s`
+  };
+}
+
+export function formatTectonicsSummaryLine(geology) {
+  const fullRegime = String(geology?.tectonicRegime || 'Stagnant-Lid');
+  const shortRegime = fullRegime.replace(/\s+Tectonics$/i, '').trim();
+  const plates = Math.max(0, Math.round(Number(geology?.plateCountEst) || 0));
+  const volc = Math.max(0, Math.round(Number(geology?.activeVolcanoCount) || 0));
+  const plateLabel = plates === 1 ? '1 plate' : `${plates} plates`;
+  return {
+    text: `${shortRegime} · ${plateLabel} · 🔥 ${volc}`,
+    title: `${fullRegime} · ${plateLabel} · ${volc} active ${volc === 1 ? 'volcano' : 'volcanoes'}`
+  };
+}
+
+export function formatColonyMetricsLines(colony) {
+  const claims = Math.max(0, Math.round(Number(colony?.claimedSystemCount) || 0));
+  const beacons = Math.max(0, Math.round(Number(colony?.structureCount) || 0));
+  const fleet = Math.max(0, Math.round(Number(colony?.childProbeCount) || 0));
+  const explored = Math.max(0, Math.round(Number(colony?.exploredCount) || 0));
+  const landed = Math.max(0, Math.round(Number(colony?.landedCount) || 0));
+  const assays = Math.max(0, Math.round(Number(colony?.assayCount) || 0));
+  return {
+    assetsLine: `Claims ${claims} · Beacons ${beacons} · Fleet ${fleet}`,
+    worldsLine: `Surveyed ${explored} · Landed ${landed} · Assays ${assays}`
+  };
+}

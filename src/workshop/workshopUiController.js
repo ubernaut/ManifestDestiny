@@ -564,7 +564,7 @@ export function createWorkshopUiController({
     // Complete Ship Class Refits (strictly resource-gated via tryAdoptBlueprintAssembly!)
     root.append(el('h3', '', 'Ship Class Refits (Resource-Gated)'));
     const presetList = el('div', 'list-scroll');
-    presetList.style.maxHeight = '165px';
+    presetList.style.maxHeight = '216px';
     for (const pr of VNPROBE_SHIP_PRESETS) {
       let asm = presetAsmCache.get(pr.id);
       if (!asm) {
@@ -643,8 +643,9 @@ export function createWorkshopUiController({
     }
     const wingsSel = el('select');
     wingsSel.setAttribute('aria-label', 'Wings3D Shape');
+    wingsSel.title = 'Wings3D procedural B-rep hull shape';
     for (const ws of WINGS_SHAPE_OPTIONS) {
-      const opt = el('option', '', `Wings: ${ws}`);
+      const opt = el('option', '', ws);
       opt.value = ws;
       if (ws === customWingsShape) opt.selected = true;
       wingsSel.append(opt);

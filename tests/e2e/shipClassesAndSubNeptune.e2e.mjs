@@ -150,6 +150,8 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
   await expect(page.getByTestId('jettison-excess-cargo')).toHaveCount(0);
 
   // Scroll Ship Class Refit cards into view and capture desktop visual audit screenshot
+  const wingsSelectedText = await page.locator('select[aria-label="Wings3D Shape"] option:checked').textContent();
+  expect(wingsSelectedText).toBe('Icosahedron');
   await page.evaluate(() => {
     const target = document.querySelector('[data-testid="preset-fusion-tug"]');
     if (target) target.scrollIntoView({ block: 'center' });

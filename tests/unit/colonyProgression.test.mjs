@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeColonyProgression, formatPowerW } from '../../src/core/colonyProgression.js';
 import { buildColonySnapshot, buildDebugStateSnapshot } from '../../src/core/sessionHelpers.js';
+import { formatColonyMetricsLines, formatSphStatusLine, formatTectonicsSummaryLine } from '../../src/ui/hudFormatters.js';
 
 test('formatPowerW renders SI prefixes cleanly from W to PW', () => {
   assert.equal(formatPowerW(420), '420 W');
@@ -97,4 +98,45 @@ test('buildDebugStateSnapshot preserves schema, clamps transferProgress, exposes
   assert.equal(posM[0], 1);
   assert.equal(velMS[0], 4);
   assert.equal(assays.length, 1);
+});
+
+test('formatSphStatusLine stays single-line with full tooltip across ready, computing, and Super-Earth values', () => {
+  const ready = formatSphStatusLine({ status: 'ready', interior: { surfaceGravityMS2: 21.4, escapeVelKmS: 19.8 } });
+  assert.equal(ready.text, 'SPH Ready · g 21.4 m/s² · v_e 19.8 km/s');
+  assert.ok(ready.text.length <= 39, `Expected <=39 chars, got ${ready.text.length}`);
+  assert.match(ready.title, /3D SPH Geology Ready/);
+
+  const sim = formatSphStatusLine({ status: 'computing', interior: { surfaceGravityMS2: 2.2, escapeVelKmS: 3.2 } });
+  assert.equal(sim.text, 'SPH Sim... · g 2.2 m/s² · v_e 3.2 km/s');
+  assert.ok(sim.text.length <= 39);
+
+  const analytic = formatSphStatusLine({ status: 'analytic-only', interior: { surfaceGravityMS2: 9.8, escapeVelKmS: 11.2 } });
+  assert.equal(analytic.text, 'Interior · g 9.8 m/s² · v_e 11.2 km/s');
+  assert.ok(analytic.text.length <= 39);
+});
+
+test('formatTectonicsSummaryLine strips redundant Tectonics suffix and handles singular counts', () => {
+  const tidal = formatTectonicsSummaryLine({ tectonicRegime: 'Tidal Magmatic Tectonics', plateCountEst: 20, activeVolcanoCount: 1 });
+  assert.equal(tidal.text, 'Tidal Magmatic · 20 plates · 🔥 1');
+  assert.ok(tidal.text.length <= 39);
+  assert.equal(tidal.title, 'Tidal Magmatic Tectonics · 20 plates · 1 active volcano');
+
+  const single = formatTectonicsSummaryLine({ tectonicRegime: 'Mobile-Lid Plate Tectonics', plateCountEst: 1, activeVolcanoCount: 3 });
+  assert.equal(single.text, 'Mobile-Lid Plate · 1 plate · 🔥 3');
+  assert.equal(single.title, 'Mobile-Lid Plate Tectonics · 1 plate · 3 active volcanoes');
+});
+
+test('formatColonyMetricsLines fits high counts cleanly into two compact lines', () => {
+  const lines = formatColonyMetricsLines({
+    claimedSystemCount: 12,
+    structureCount: 95,
+    childProbeCount: 14,
+    exploredCount: 42,
+    landedCount: 11,
+    assayCount: 49
+  });
+  assert.equal(lines.assetsLine, 'Claims 12 · Beacons 95 · Fleet 14');
+  assert.equal(lines.worldsLine, 'Surveyed 42 · Landed 11 · Assays 49');
+  assert.ok(lines.assetsLine.length <= 39);
+  assert.ok(lines.worldsLine.length <= 39);
 });

@@ -15,6 +15,7 @@ import {
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
   formatCargoBayRatioLine,
+  formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
   formatHabitableZoneRange,
@@ -28,6 +29,7 @@ import {
   formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatSphStatusLine,
   formatStarArchAndSnowLine,
   formatStarArchLabel,
   formatStarEvolutionTooltip,
@@ -40,6 +42,7 @@ import {
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
+  formatTectonicsSummaryLine,
   getMobilePanelTabSpec,
   sortStarCatalog
 } from './hudFormatters.js';
@@ -51,6 +54,7 @@ export {
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
   formatCargoBayRatioLine,
+  formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
   formatHabitableZoneRange,
@@ -64,6 +68,7 @@ export {
   formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatSphStatusLine,
   formatStarArchAndSnowLine,
   formatStarArchLabel,
   formatStarEvolutionTooltip,
@@ -76,6 +81,7 @@ export {
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
+  formatTectonicsSummaryLine,
   getMobilePanelTabSpec,
   sortStarCatalog
 };
@@ -637,18 +643,25 @@ export function createHudController({
     if (colony) {
       const cCard = el('div', 'ws-card');
       cCard.dataset.testid = 'colony-kardashev-card';
+      const cm = formatColonyMetricsLines(colony);
       cCard.append(
         el('h3', '', 'Von Neumann Colony'),
         el('div', 'item-top', colony.tierLabel),
         el('div', 'item-sub', `Kardashev K=${colony.kardashevIndex.toFixed(3)} · ${colony.powerLabel}`),
-        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount} · Surveys: ${colony.assayCount || 0}`),
-        el('div', 'item-sub', `Worlds: ${colony.exploredCount || 0} surveyed · ${colony.landedCount || 0} landed`)
+        el('div', 'item-sub', cm.assetsLine),
+        el('div', 'item-sub', cm.worldsLine)
       );
       const sharedAssays = Object.values(assays || {})
         .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
         .slice(0, 2);
       for (const a of sharedAssays) {
-        cCard.append(el('div', 'item-sub', `[${a.ownerCallsign || 'peer'}] ${a.mineralName} · ${a.coordsLabel || a.biome}`));
+        const aText = `[${a.ownerCallsign || 'peer'}] ${a.mineralName} · ${a.coordsLabel || a.biome}`;
+        const aRow = el('div', 'item-sub', aText);
+        aRow.style.overflow = 'hidden';
+        aRow.style.textOverflow = 'ellipsis';
+        aRow.style.whiteSpace = 'nowrap';
+        aRow.title = aText;
+        cCard.append(aRow);
       }
       rightPanel.append(cCard);
     }
@@ -882,14 +895,12 @@ export function createHudController({
       // Interior Structure & SPH Geology Status
       if (inspectionState?.interior) {
         const intr = inspectionState.interior;
-        const sphLabel = inspectionState.status === 'ready'
-          ? '3D SPH Geology Ready'
-          : (inspectionState.status === 'computing' ? 'Running 3D SPH...' : 'Analytic Interior');
+        const sphStat = formatSphStatusLine(inspectionState);
         const iCard = el('div', 'ws-card');
         iCard.dataset.testid = 'sph-status-card';
-        if (jeans) iCard.title = jeans.summary;
+        iCard.title = jeans ? `${sphStat.title} · ${jeans.summary}` : sphStat.title;
         iCard.append(
-          el('div', 'item-sub', `${sphLabel} · g=${intr.surfaceGravityMS2.toFixed(1)} m/s² · v_esc=${intr.escapeVelKmS.toFixed(1)} km/s`),
+          el('div', 'item-sub', sphStat.text),
           el('div', 'item-sub', `Core ${Math.round(intr.layers.coreFrac * 100)}% · Mantle ${Math.round(intr.layers.mantleFrac * 100)}% · Crust/Ice ${Math.round(intr.layers.crustOceanFrac * 100)}%`),
           el('div', 'item-sub', `P_c: ${intr.centralPressureGpa.toFixed(1)} GPa · Dynamo: ${intr.dynamoActive ? 'Active' : 'Weak'}`)
         );
@@ -923,11 +934,14 @@ export function createHudController({
 
       if (inspectionState?.geology) {
         const geo = inspectionState.geology;
+        const tec = formatTectonicsSummaryLine(geo);
+        const tecEl = el('div', 'item-sub', tec.text);
+        tecEl.title = tec.title;
         const gCard = el('div', 'ws-card');
         gCard.dataset.testid = 'geology-minerals-card';
         gCard.append(
           el('h3', '', 'SPH Tectonics, Volcanism & Minerals'),
-          el('div', 'item-sub', `${geo.tectonicRegime} · ${geo.plateCountEst} plates · 🔥 ${geo.activeVolcanoCount} active`),
+          tecEl,
           el('div', 'item-sub', `Diff: ${Math.round((geo.differentiationIndex || 0) * 100)}% · Flux: ${geo.volcanicFluxTW} TW · Ocean: ${Math.round((geo.oceanFrac || 0) * 100)}%`)
         );
         if (geo.minerals?.length) {
