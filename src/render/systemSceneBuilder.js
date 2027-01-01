@@ -141,7 +141,11 @@ export function buildSystemBodyScenePrimitives({
         radius: Math.max(0.002, proj.radiusChart),
         color0: b.color0 || [0.7, 0.65, 0.6],
         color1: b.color1 || [0.25, 0.24, 0.28],
-        kind: b.isStar ? 0 : ((b.isMinorBody || b.isCluster) ? 3 : ((clsLower.includes('gas') || clsLower.includes('giant')) ? 2 : 1)),
+        kind: b.isStar
+          ? 0
+          : ((b.isMinorBody || b.isCluster)
+            ? 3
+            : ((clsLower.includes('gas') || clsLower.includes('giant') || clsLower.includes('jupiter') || clsLower.includes('neptune') || clsLower.includes('hycean') || (Number(b.radiusM) || 0) >= 1.6e7) ? 2 : 1)),
         atm: b.atm ?? 0.22,
         cooling: b.isStar ? 1.0 : cool,
         emissive: b.isStar ? 1.4 : 0,

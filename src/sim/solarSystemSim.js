@@ -11,6 +11,62 @@ import { derivePlanetaryElementalProfile } from './resourceEconomy.js';
 const SECONDS_PER_YEAR = 365.25 * 86400;
 const AU_YR_TO_MS = AU_M / SECONDS_PER_YEAR;
 const COOLING_DURATION_S = 3.2;
+const M_EARTH_KG = 5.9722e24;
+
+function replaceParenLabel(name, tag) {
+  const s = String(name || 'Body').trim();
+  if (/\s*\([^)]*\)\s*$/.test(s)) {
+    return s.replace(/\s*\([^)]*\)\s*$/, ` (${tag})`);
+  }
+  return `${s} (${tag})`;
+}
+
+/**
+ * Reconciles physical body taxonomy when GPU-coalesced radius/mass/envelope
+ * fractions outgrow a fallback archetype tag (e.g., 55,000 km "Cryo Dwarf").
+ */
+export function reconcileBodyPhysicalTaxonomy(spec) {
+  if (!spec || spec.isStar || spec.isMinorBody || spec.isCluster) return spec;
+  const radiusKm = Number(spec.radiusKm) || (Number(spec.radiusM) || 0) / 1000;
+  const massEarth = ((Number(spec.massSolar) || 0) * M_SUN_KG) / M_EARTH_KG;
+  const gasFrac = Number(spec.coalescedComposition?.gasEnvelopeFrac) || 0;
+  const tempK = Number(spec.tempK) || 200;
+  const cls = String(spec.planetClass || '').toLowerCase();
+
+  if (radiusKm >= 28_000 || massEarth >= 45 || (gasFrac >= 0.30 && radiusKm >= 16_000)) {
+    if (!cls.includes('gas') && !cls.includes('jupiter')) {
+      const isHot = tempK >= 750;
+      return {
+        ...spec,
+        planetClass: isHot ? 'hot-jupiter' : 'gas-giant',
+        name: replaceParenLabel(spec.name, isHot ? 'Hot Jupiter' : 'Gas Giant'),
+        kind: 2,
+        atm: Math.max(Number(spec.atm) || 0, 0.45),
+        color0: isHot ? [0.84, 0.52, 0.34] : [0.82, 0.72, 0.56],
+        color1: isHot ? [0.42, 0.20, 0.14] : [0.46, 0.36, 0.26]
+      };
+    }
+    return spec;
+  }
+
+  if (radiusKm >= 16_000 || (gasFrac >= 0.14 && radiusKm >= 12_500)) {
+    if (!cls.includes('giant') && !cls.includes('neptune') && !cls.includes('hycean')) {
+      const isIceGiant = radiusKm >= 20_000;
+      return {
+        ...spec,
+        planetClass: isIceGiant ? 'ice-giant' : 'sub-neptune',
+        name: replaceParenLabel(spec.name, isIceGiant ? 'Ice Giant' : 'Sub-Neptune'),
+        kind: 2,
+        atm: Math.max(Number(spec.atm) || 0, 0.40),
+        color0: [0.52, 0.74, 0.90],
+        color1: [0.22, 0.38, 0.62]
+      };
+    }
+    return spec;
+  }
+
+  return spec;
+}
 
 export function createSolarSystemSim(device, synthesizedSystem, {
   asteroidCount = 512,
@@ -35,7 +91,8 @@ export function createSolarSystemSim(device, synthesizedSystem, {
   };
 
   // Enrich every massive catalog body with spectroscopy & mass-conserving resource profile
-  const bodies = engine.catalog.slice(0, engine.massiveCount).map((spec, idx) => {
+  const bodies = engine.catalog.slice(0, engine.massiveCount).map((rawSpec, idx) => {
+    const spec = reconcileBodyPhysicalTaxonomy(rawSpec);
     const state64 = engine.getMassiveBodyState64(idx);
     const posAu = state64?.posAu || [spec.aAu || 0, 0, 0];
     const velAuPerYr = state64?.velAuPerYr || [0, 0, 0];

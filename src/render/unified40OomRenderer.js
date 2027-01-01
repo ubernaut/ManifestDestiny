@@ -609,7 +609,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     }
     if (cool < 0.99) {
       let crack = smoothstep(0.58, 0.72, fbm(n * 7.2 + vec3<f32>(seed, 0.0, 0.0)));
-      crackGlow = crack * (1.0 - cool) * 2.0;
+      crackGlow = crack * (1.0 - cool) * select(2.0, 0.12, inst.extra.y > 0.5);
     }
   }
 

@@ -915,9 +915,15 @@ export function createHudController({
     }
 
     const tgtSolid = Boolean(selBody && !selBody.isStar && (Number(selBody.radiusM) || 0) < 1.6e7);
+    const tgtCls = String(selBody?.planetClass || '').toLowerCase();
+    const nonSolidLabel = tgtCls.includes('ice-giant')
+      ? 'No Solid Crust (Ice Giant)'
+      : ((tgtCls.includes('neptune') || tgtCls.includes('hycean'))
+        ? 'No Solid Crust (Sub-Neptune)'
+        : 'No Solid Crust (Gas Giant)');
     const landLabel = selBody?.isStar
       ? 'Stellar Photosphere (No Landing)'
-      : (tgtSolid ? 'Land on Planet Surface' : 'No Solid Crust (Gas Giant)');
+      : (tgtSolid ? 'Land on Planet Surface' : nonSolidLabel);
     const landBtn = el('button', 'btn warn', landLabel);
     landBtn.dataset.testid = 'land-on-planet';
     landBtn.disabled = !tgtSolid;

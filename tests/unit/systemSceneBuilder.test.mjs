@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSystemBodyScenePrimitives } from '../../src/render/systemSceneBuilder.js';
+import { reconcileBodyPhysicalTaxonomy } from '../../src/sim/solarSystemSim.js';
 import { AU_M, M_EARTH_KG, M_SUN_KG } from '../../src/core/universeConstants.js';
 
 test('buildSystemBodyScenePrimitives builds binary lighting, rings, SPH index, asteroid kind=3, and focus pins', () => {
@@ -107,4 +108,71 @@ test('buildSystemBodyScenePrimitives builds binary lighting, rings, SPH index, a
     auToChart: AU_M / 1e6
   });
   assert.ok(astRes.spheres.some((s) => s.kind === 3));
+});
+
+test('reconcileBodyPhysicalTaxonomy upgrades mislabeled oversized giants while preserving genuine dwarfs', () => {
+  const giantFix = reconcileBodyPhysicalTaxonomy({
+    name: 'Centauri-392 c (Cryo Dwarf)',
+    planetClass: 'icy-dwarf',
+    radiusKm: 55_000,
+    massSolar: (110 * M_EARTH_KG) / M_SUN_KG,
+    tempK: 165,
+    kind: 3,
+    atm: 0.05,
+    coalescedComposition: { gasEnvelopeFrac: 0.42 }
+  });
+  assert.equal(giantFix.name, 'Centauri-392 c (Gas Giant)');
+  assert.equal(giantFix.planetClass, 'gas-giant');
+  assert.equal(giantFix.kind, 2);
+  assert.ok(giantFix.atm >= 0.45);
+  assert.ok(giantFix.color0[0] > 0.7 && giantFix.color0[2] < 0.7);
+
+  const iceFix = reconcileBodyPhysicalTaxonomy({
+    name: 'Outer-1 (Cryo Dwarf)',
+    planetClass: 'icy-dwarf',
+    radiusKm: 22_000,
+    massSolar: (14 * M_EARTH_KG) / M_SUN_KG,
+    tempK: 95,
+    kind: 3,
+    atm: 0.05
+  });
+  assert.equal(iceFix.name, 'Outer-1 (Ice Giant)');
+  assert.equal(iceFix.planetClass, 'ice-giant');
+  assert.equal(iceFix.kind, 2);
+
+  const subFix = reconcileBodyPhysicalTaxonomy({
+    name: 'Outer-2 (Cryo Dwarf)',
+    planetClass: 'icy-dwarf',
+    radiusKm: 17_500,
+    massSolar: (7 * M_EARTH_KG) / M_SUN_KG,
+    tempK: 140,
+    kind: 3,
+    atm: 0.05
+  });
+  assert.equal(subFix.name, 'Outer-2 (Sub-Neptune)');
+  assert.equal(subFix.planetClass, 'sub-neptune');
+  assert.equal(subFix.kind, 2);
+
+  const realDwarf = { name: 'Pluto-1 (Cryo Dwarf)', planetClass: 'icy-dwarf', radiusKm: 2_400, massSolar: 0.002 * (M_EARTH_KG / M_SUN_KG), tempK: 48, kind: 3 };
+  assert.equal(reconcileBodyPhysicalTaxonomy(realDwarf), realDwarf);
+
+  const star = { name: 'Sol', isStar: true, radiusKm: 696_340, planetClass: 'star' };
+  const minor = { name: 'Belt 1', isMinorBody: true, radiusKm: 50, planetClass: 'iron-asteroid' };
+  assert.equal(reconcileBodyPhysicalTaxonomy(star), star);
+  assert.equal(reconcileBodyPhysicalTaxonomy(minor), minor);
+
+  // Also verify systemSceneBuilder emits kind === 2 for sub-neptune / ice-giant / oversized worlds
+  const giantParity = buildSystemBodyScenePrimitives({
+    bodies: [
+      { id: 's', isStar: true, radiusM: 6.96e8, posM: [0, 0, 0] },
+      { id: 'sn', isStar: false, planetClass: 'sub-neptune', radiusM: 1.75e7, posM: [AU_M, 0, 0] },
+      { id: 'ig', isStar: false, planetClass: 'ice-giant', radiusM: 2.2e7, posM: [AU_M + 8e7, 0, 0] },
+      { id: 'ov', isStar: false, planetClass: 'icy-dwarf', radiusM: 1.8e7, posM: [AU_M - 8e7, 0, 0] }
+    ],
+    cam: { focusWorldM: [AU_M, 0, 0], eyeChart: [0, 0, 300], chartScaleM: 1e6, fovYRad: 0.9 },
+    viewportHeight: 720,
+    starPosM: [0, 0, 0],
+    auToChart: AU_M / 1e6
+  });
+  assert.equal(giantParity.spheres.filter((s) => s.kind === 2).length, 3);
 });
