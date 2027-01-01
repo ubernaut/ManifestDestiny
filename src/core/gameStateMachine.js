@@ -9,6 +9,7 @@ export const GAME_PHASES = Object.freeze({
   NEBULAR_GENESIS: 'NEBULAR_GENESIS',
   SYSTEM_PREVIEW: 'SYSTEM_PREVIEW',
   PROBE_PLAY: 'PROBE_PLAY',
+  PLANET_SURFACE: 'PLANET_SURFACE',
   WORKSHOP_BUILD: 'WORKSHOP_BUILD'
 });
 
@@ -24,16 +25,24 @@ export const LEGAL_TRANSITIONS = Object.freeze({
   ]),
   [GAME_PHASES.SYSTEM_PREVIEW]: Object.freeze([
     GAME_PHASES.PROBE_PLAY,
+    GAME_PHASES.PLANET_SURFACE,
     GAME_PHASES.GALAXY_SELECT,
     GAME_PHASES.NEBULAR_GENESIS
   ]),
   [GAME_PHASES.PROBE_PLAY]: Object.freeze([
     GAME_PHASES.WORKSHOP_BUILD,
+    GAME_PHASES.PLANET_SURFACE,
     GAME_PHASES.SYSTEM_PREVIEW,
     GAME_PHASES.GALAXY_SELECT
   ]),
+  [GAME_PHASES.PLANET_SURFACE]: Object.freeze([
+    GAME_PHASES.PROBE_PLAY,
+    GAME_PHASES.WORKSHOP_BUILD,
+    GAME_PHASES.GALAXY_SELECT
+  ]),
   [GAME_PHASES.WORKSHOP_BUILD]: Object.freeze([
-    GAME_PHASES.PROBE_PLAY
+    GAME_PHASES.PROBE_PLAY,
+    GAME_PHASES.PLANET_SURFACE
   ])
 });
 
@@ -75,6 +84,9 @@ export function createGameStateMachine(initialState = {}) {
     }
     if (nextPhase === GAME_PHASES.PROBE_PLAY && !nextSystemId) {
       throw new Error('Transition to PROBE_PLAY requires selectedSystemId');
+    }
+    if (nextPhase === GAME_PHASES.PLANET_SURFACE && !nextSystemId) {
+      throw new Error('Transition to PLANET_SURFACE requires selectedSystemId');
     }
 
     state = Object.freeze({

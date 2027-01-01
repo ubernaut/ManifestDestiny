@@ -25,9 +25,9 @@ test('computeInteriorSummary matches Earth surface gravity, escape velocity, and
   assert.equal(earth.dynamoActive, true);
 });
 
-test('isEligibleForSphGeology excludes stars, gas giants, ice giants, and asteroid clusters', () => {
+test('isEligibleForSphGeology excludes stars, gas giants, and ice giants while allowing solid bodies', () => {
   assert.equal(isEligibleForSphGeology({ isStar: true }), false);
-  assert.equal(isEligibleForSphGeology({ isCluster: true }), false);
+  assert.equal(isEligibleForSphGeology({ isCluster: true, planetClass: 'iron-asteroid' }), true);
   assert.equal(isEligibleForSphGeology({ planetClass: 'gas-giant' }), false);
   assert.equal(isEligibleForSphGeology({ planetClass: 'ice-giant' }), false);
   assert.equal(isEligibleForSphGeology({ planetClass: 'earth-like' }), true);

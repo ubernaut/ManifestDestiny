@@ -4,6 +4,7 @@
 import { createPlanetaryGenesisSphSessionWebGpu } from '@ulg/src/runtime/astrophysics/planetaryGenesisSphGpu.js';
 import { G_SI, M_EARTH_KG, M_SUN_KG } from '../core/universeConstants.js';
 import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+import { analyzeSphGeologySnapshot } from './planetaryGeologyEngine.js';
 
 /**
  * Pure deterministic planetary interior structure & gravity summary derived from
@@ -78,7 +79,7 @@ export function computeInteriorSummary(bodySpec = {}) {
 }
 
 export function isEligibleForSphGeology(bodySpec) {
-  if (!bodySpec || bodySpec.isStar || bodySpec.isCluster) return false;
+  if (!bodySpec || bodySpec.isStar) return false;
   const cls = String(bodySpec.planetClass || '').toLowerCase();
   if (cls.includes('gas-giant') || cls.includes('jupiter') || cls.includes('ice-giant') || cls.includes('neptune')) {
     return false;
@@ -91,6 +92,7 @@ export function createPlanetInspectionManager(device) {
   let activeBodyId = null;
   let activeSession = null;
   let activeInterior = null;
+  let activeGeology = null;
   let activeStatus = 'idle'; // 'idle' | 'computing' | 'ready' | 'analytic-only' | 'error'
   let requestSeq = 0;
   let disposed = false;
@@ -107,11 +109,12 @@ export function createPlanetInspectionManager(device) {
     activeBodyKey = null;
     activeBodyId = null;
     activeInterior = null;
+    activeGeology = null;
     activeStatus = 'idle';
     clearSession();
   }
 
-  async function inspectBody(bodySpec, { systemId = '', onReady = null } = {}) {
+  async function inspectBody(bodySpec, { systemId = '', nebulaEnv = null, systemAgeGyr = 4.5, onReady = null } = {}) {
     if (disposed || !bodySpec) return null;
     const key = `${systemId || 'sys'}:${bodySpec.id}`;
     if (key === activeBodyKey && (activeStatus === 'ready' || activeStatus === 'computing' || activeStatus === 'analytic-only')) {
@@ -121,9 +124,22 @@ export function createPlanetInspectionManager(device) {
     activeBodyKey = key;
     activeBodyId = bodySpec.id;
     activeInterior = computeInteriorSummary(bodySpec);
+    activeGeology = null;
     clearSession();
 
     if (!device || !isEligibleForSphGeology(bodySpec)) {
+      activeGeology = analyzeSphGeologySnapshot({
+        genesisParams: {
+          feCoreFrac: activeInterior.layers.coreFrac,
+          felsicCrustFrac: activeInterior.layers.crustOceanFrac,
+          tempK: bodySpec.tempK,
+          hasOcean: false,
+          isCryoWorld: (Number(bodySpec.tempK) || 288) < 205,
+          tectonicMobility: 0.1
+        },
+        bodySpec,
+        nebulaEnv
+      });
       activeStatus = 'analytic-only';
       onReady?.(getState());
       return getState();
@@ -133,11 +149,13 @@ export function createPlanetInspectionManager(device) {
     try {
       const seed = hashStringToSeed(key);
       const session = createPlanetaryGenesisSphSessionWebGpu(device, bodySpec, {
-        parcelCount: 2048,
+        parcelCount: 3072,
         gridN: 24,
         mapWidth: 256,
         mapHeight: 128,
-        targetSteps: 36,
+        targetSteps: 40,
+        nebulaEnv,
+        systemAgeGyr,
         seed,
         label: `md-sph-${bodySpec.id || 'world'}`
       });
@@ -146,11 +164,11 @@ export function createPlanetInspectionManager(device) {
         return null;
       }
       activeSession = session;
-      await session.stepBurst({
-        totalSubsteps: 36,
-        chunkSize: 18,
+      const sphTel = await session.stepBurst({
+        totalSubsteps: 40,
+        chunkSize: 20,
         dt: 0.032,
-        erosionPasses: 8,
+        erosionPasses: 12,
         readTelemetry: true
       });
       if (disposed || seq !== requestSeq) {
@@ -158,15 +176,47 @@ export function createPlanetInspectionManager(device) {
         else session.dispose();
         return null;
       }
+      const geoF32 = await session.exportGeologyMapSnapshot();
+      if (disposed || seq !== requestSeq) {
+        if (activeSession === session) clearSession();
+        else session.dispose();
+        return null;
+      }
+      activeGeology = analyzeSphGeologySnapshot({
+        geoF32,
+        width: session.mapWidth,
+        height: session.mapHeight,
+        genesisParams: session.genesisParams,
+        sphTelemetry: sphTel,
+        bodySpec,
+        nebulaEnv
+      });
       activeStatus = 'ready';
       onReady?.(getState());
       return getState();
     } catch (err) {
       console.warn('[planetInspectionSim] SPH geology unavailable:', err?.message || err);
       clearSession();
+      activeGeology = analyzeSphGeologySnapshot({ bodySpec, nebulaEnv });
       activeStatus = 'error';
       onReady?.(getState());
       return getState();
+    }
+  }
+
+  async function extractLandingPatch(landingSite = null) {
+    if (disposed || !activeSession || activeStatus !== 'ready') return null;
+    try {
+      return await activeSession.extractLocalSurfacePatch({
+        latDeg: Number(landingSite?.latDeg) || 24.0,
+        lonDeg: Number(landingSite?.lonDeg) || 0.0,
+        patchN: 128,
+        angularSpanRad: 0.36,
+        erosionPasses: 14
+      });
+    } catch (err) {
+      console.warn('[planetInspectionSim] extractLocalSurfacePatch failed:', err?.message || err);
+      return null;
     }
   }
 
@@ -191,6 +241,7 @@ export function createPlanetInspectionManager(device) {
       bodyId: activeBodyId,
       status: activeStatus,
       interior: activeInterior,
+      geology: activeGeology,
       sphReady: activeStatus === 'ready' && Boolean(activeSession)
     };
   }
@@ -203,6 +254,7 @@ export function createPlanetInspectionManager(device) {
 
   return Object.freeze({
     inspectBody,
+    extractLandingPatch,
     getActiveSphMap,
     getState,
     clear,

@@ -150,6 +150,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   if (rockyBodyId) {
     await page.getByTestId(`body-${rockyBodyId}`).click();
     await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
+    await expect(page.getByTestId('geology-minerals-card')).toBeVisible({ timeout: 5_000 });
     await page.getByTestId('toggle-planet-focus').click();
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
     await page.waitForTimeout(500);
@@ -191,6 +192,20 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(probeCam.log10SpanM).toBeGreaterThan(0.6);
   expect(probeCam.log10SpanM).toBeLessThan(1.7);
   await page.screenshot({ path: `${shotDir}/06-probe-4m-true-scale.png` });
+
+  // 7b. Land VNProbe directly on the planetary surface (SPH geology patch + curved ULG2 GPU terrain!)
+  const canLand = await page.getByTestId('land-on-planet').isEnabled();
+  if (canLand) {
+    await page.getByTestId('land-on-planet').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
+    await page.getByTestId('surface-drill').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().inventory.totalMassKg > 200, { timeout: 25_000 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: `${shotDir}/15-planet-surface-landed.png` });
+    await page.getByTestId('launch-to-orbit').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
+    await page.waitForTimeout(400);
+  }
 
   // 8. Open Workshop Fabricator (NO hard cut! Transparent PBR overlay at ~8 m) -> verify build blocked
   await page.getByTestId('open-workshop').click();

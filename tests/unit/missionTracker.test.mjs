@@ -6,11 +6,11 @@ import {
   evaluateMissionProgress
 } from '../../src/core/missionTracker.js';
 
-test('missionTracker: empty context starts at 0/8 with genesis_16gyr active', () => {
+test('missionTracker: empty context starts at 0/9 with genesis_16gyr active', () => {
   const res = evaluateMissionProgress({});
-  assert.equal(MISSION_STEPS.length, 8);
+  assert.equal(MISSION_STEPS.length, 9);
   assert.equal(res.completedCount, 0);
-  assert.equal(res.totalCount, 8);
+  assert.equal(res.totalCount, 9);
   assert.equal(res.allComplete, false);
   assert.equal(res.currentStep?.id, 'genesis_16gyr');
   assert.equal(res.steps.filter((s) => s.active).length, 1);
@@ -18,7 +18,7 @@ test('missionTracker: empty context starts at 0/8 with genesis_16gyr active', ()
   assert.equal(res.steps[0].done, false);
 });
 
-test('missionTracker: progresses monotonically through each stage', () => {
+test('missionTracker: progresses monotonically through landing and each stage', () => {
   const s1 = evaluateMissionProgress({ reached16Gyr: true });
   assert.equal(s1.completedCount, 1);
   assert.equal(s1.currentStep?.id, 'pick_mote');
@@ -35,7 +35,18 @@ test('missionTracker: progresses monotonically through each stage', () => {
     hasDeployedProbe: true
   });
   assert.equal(s3.completedCount, 5);
-  assert.equal(s3.currentStep?.id, 'harvest_ore');
+  assert.equal(s3.currentStep?.id, 'land_planet');
+
+  const s4 = evaluateMissionProgress({
+    reached16Gyr: true,
+    hasPickedStar: true,
+    hasSystem: true,
+    hasInspectedBody: true,
+    hasDeployedProbe: true,
+    hasLandedOnPlanet: true
+  });
+  assert.equal(s4.completedCount, 6);
+  assert.equal(s4.currentStep?.id, 'harvest_ore');
 });
 
 test('missionTracker: enforces exact 10,000 kg harvest threshold', () => {
@@ -44,7 +55,8 @@ test('missionTracker: enforces exact 10,000 kg harvest threshold', () => {
     hasPickedStar: true,
     hasSystem: true,
     hasInspectedBody: true,
-    hasDeployedProbe: true
+    hasDeployedProbe: true,
+    hasLandedOnPlanet: true
   };
   const justBelow = evaluateMissionProgress({ ...base, peakHarvestedKg: HARVEST_TARGET_KG - 1 });
   assert.equal(justBelow.steps.find((s) => s.id === 'harvest_ore')?.done, false);
@@ -55,19 +67,20 @@ test('missionTracker: enforces exact 10,000 kg harvest threshold', () => {
   assert.equal(exact.currentStep?.id, 'fabricate_upgrade');
 });
 
-test('missionTracker: marks allComplete when all 8 objectives finish', () => {
+test('missionTracker: marks allComplete when all 9 objectives finish', () => {
   const res = evaluateMissionProgress({
     reached16Gyr: true,
     hasPickedStar: true,
     hasSystem: true,
     hasInspectedBody: true,
     hasDeployedProbe: true,
+    hasLandedOnPlanet: true,
     peakHarvestedKg: 25_000,
     fabricatedCount: 2,
     childProbeCount: 1
   });
-  assert.equal(res.completedCount, 8);
-  assert.equal(res.totalCount, 8);
+  assert.equal(res.completedCount, 9);
+  assert.equal(res.totalCount, 9);
   assert.equal(res.allComplete, true);
   assert.equal(res.currentStep, null);
   assert.equal(res.steps.filter((s) => s.active).length, 0);

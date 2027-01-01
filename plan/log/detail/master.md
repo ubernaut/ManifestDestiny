@@ -170,10 +170,24 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7186.3 KiB`, zero leaked paths).
 - `npm run test:e2e`: **3/3 passing** (`cycleStability` 9.0 s, `fullGameFlow` 46.9 s, `multiplayerTwoTabs` 5.8 s; 0 console/page errors; `14-asteroid-jagged-closeup.png` and `09-workshop-built.png` visually spotless!).
 
-### Next (Milestone 13)
+### Milestone 13 (Live GH Pages Deploy #12)
 
-- **Galaxy Settling & Dramatic Slowdown** after short simulation burst so players can effortlessly click star motes.
-- **First-Principles 3D Planetary SPH Mineralogy, Plate Tectonics, Volcanism & Landing Sites** (`planetaryGeologyEngine.js` + `planetInspectionSim.js` + orbital globe volcanic/tectonic shading).
-- **Planetary Landing & Surface VNProbe Ops** (`PLANET_SURFACE` phase wrapping ULG2's `planetarySurfaceVehiclesGpu.js`, zero-copy `SURFACE_TERRAIN_WGSL`, atmospheric sky dome, surface core drilling, and Field Workshop on terrain).
+- **Settling Spiral Galaxy & Effortless Mote Clicking:** Added pure `computeGalaxySettleFactor` (`src/sim/galaxySim.js`) running a short `2.6 s` spiral formation burst then quintically easing down (~83× slower to `0.012×` drift), paused idle camera orbit once settled or hovering a mote, and added `[data-testid="galaxy-settle-status"]` badge in `GALAXY_SELECT`.
+- **First-Principles 3D Planetary SPH Mineralogy, Tectonics & Volcanism:** Created `src/sim/planetaryGeologyEngine.js` (`analyzeSphGeologySnapshot`, `applySiteMineralEnrichment`), upgraded `src/sim/planetInspectionSim.js` to `3072` parcels / `40` substeps (including differentiated minor bodies/asteroids), exported `geoF32` + extracted 1-to-1 `128×128` local SPH surface patches (`extractLandingPatch`), and added tectonic slope shading + glowing volcanic hotspots in `SPHERE_WGSL`. Kept rocky/volcanic/iron moons strictly out of the cryo clathrate mineral branch so `Norma-367 b-I` reports `Forsterite 31% / Plagioclase 19% / Basaltic 19% / Ilmenite 16%`.
+- **Planetary Landing & Surface Core Drilling:** Added `GAME_PHASES.PLANET_SURFACE`, created `src/sim/planetSurfaceSim.js` wrapping ULG2's `createPlanetarySurfaceSessionWebGpu` (2-ring GPU terrain clipmap fed directly by the planet's SPH geology patch, powered retro-burn touchdown, hover/skim traversal, `drillRequested` arming during descent, `2.5×` mineral-enriched core drill), added zero-copy `SURFACE_TERRAIN_WGSL` + smooth pinpoint vacuum stars + geological strata in `src/render/unified40OomRenderer.js`, wired Field Workshop directly over live planetary terrain, and extended `missionTracker.js` to 9 steps (`land_planet`).
+- **Bugs caught & fixed during verification:** Separated `leftPanel` / `rightPanel` HUD rebuild keys in `src/ui/hudController.js` so high-rate core drilling never detaches `↑ Launch to Orbit`; separated `drillRequested` vs `drillFiring` so pressing Core Drill while descending auto-lands and starts drilling immediately at `<= 8.5 m`.
+
+### Verification (Milestone 13)
+
+- `npm test`: **49/49 passing** (including `galaxySettleAndGeology.test.mjs` and 9-step `missionTracker.test.mjs`).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `7512.6 KiB`, zero leaked paths).
+- `npm run test:e2e`: **3/3 passing** (`cycleStability` 8.6 s, `fullGameFlow` 45.7 s including landing + core-drill harvest + launch-to-orbit, `multiplayerTwoTabs` 6.2 s; 0 console/page errors; `02`, `11`, `15` screenshots visually audited!).
+
+### Next (Milestone 14 candidates)
+
+- Surface **ambient dust/exhaust plumes** from `surfaceSession.getResidentPlumesBuffer()` during landing retro-burn and hover flight.
+- **Deployable surface mining outposts / beacons** visible both on terrain and from orbit via PeerCompute.
+- **Volcano & tectonic plate overlay toggle** on the orbital globe (`SYSTEM_PREVIEW`).
+- **Live surface landing-site biome color/elevation preview** + mineral enrichment badges right on the landing site cards.
 
 

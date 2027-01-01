@@ -6,9 +6,28 @@ import { createGalacticParticleMeshEngineWebGpu } from '@ulg/src/runtime/astroph
 import { createRealisticSpiralGalaxyBodies } from '@ulg/src/demos/ulgUniversesPhysics.js';
 import { deriveStarSystemFromGalacticLocation } from '@ulg/src/runtime/astrophysics/causalNebularSystemGenerator.js';
 import { COSMIC_STATE_AT_16_GYR } from '../core/universeConstants.js';
-import { hashCoords, mulberry32 } from '../core/deterministicRng.js';
+import { clamp, hashCoords, mulberry32 } from '../core/deterministicRng.js';
 
 const FEATURED_STAR_COUNT = 12;
+
+/**
+ * Computes the spiral-galaxy simulation speed multiplier over wall-clock time.
+ * Runs a brief lively burst so spiral arms form organically, then quintically
+ * eases down (~83x slower) so star motes sit nearly still for effortless clicking!
+ */
+export function computeGalaxySettleFactor(elapsedS, {
+  burstDurationS = 2.6,
+  settleDurationS = 2.4,
+  minSpeedFactor = 0.012
+} = {}) {
+  const t = Math.max(0, Number(elapsedS) || 0);
+  if (t <= burstDurationS) return 1.0;
+  const endT = burstDurationS + Math.max(0.01, settleDurationS);
+  if (t >= endT) return minSpeedFactor;
+  const u = clamp((t - burstDurationS) / (endT - burstDurationS), 0, 1);
+  const ease = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+  return 1.0 + (minSpeedFactor - 1.0) * ease;
+}
 
 export function createGalaxySim(device, galaxy, {
   bodyCount = 8192,
@@ -102,6 +121,8 @@ export function createGalaxySim(device, galaxy, {
   }
 
   let frameCounter = 0;
+  let elapsedS = 0;
+  let lastSpeedFactor = 1.0;
   let stepInFlight = false;
   let readbackInFlight = false;
   let disposed = false;
@@ -131,14 +152,21 @@ export function createGalaxySim(device, galaxy, {
 
   function step(dtS) {
     if (disposed) return;
-    const dt = Math.max(0.0008, Math.min(0.012, (Number(dtS) || 0.016) * 0.25));
+    const rawDt = Math.max(0, Math.min(0.1, Number(dtS) || 0.016));
+    elapsedS += rawDt;
+    const speedFactor = computeGalaxySettleFactor(elapsedS);
+    lastSpeedFactor = speedFactor;
+    const settled = speedFactor <= 0.02;
+    const dt = clamp(rawDt * 0.25 * speedFactor, 0.00001, 0.012);
     frameCounter += 1;
+
+    if (settled && (frameCounter % 4 !== 0)) return;
 
     if (!stepInFlight) {
       stepInFlight = true;
-      const doRead = (frameCounter % 24 === 0) && !readbackInFlight;
+      const doRead = (frameCounter % (settled ? 48 : 24) === 0) && !readbackInFlight;
       if (doRead) readbackInFlight = true;
-      engine.step({ dt, substeps: 2, readback: doRead })
+      engine.step({ dt, substeps: settled ? 1 : 2, readback: doRead })
         .then(() => {
           if (doRead && !disposed) syncStarPositionsFromHost();
         })
@@ -150,6 +178,15 @@ export function createGalaxySim(device, galaxy, {
           if (doRead) readbackInFlight = false;
         });
     }
+  }
+
+  function getSettleState() {
+    return Object.freeze({
+      elapsedS,
+      speedFactor: lastSpeedFactor,
+      settled: lastSpeedFactor <= 0.02,
+      progress: clamp(elapsedS / 5.0, 0, 1)
+    });
   }
 
   function getStarById(id) {
@@ -218,6 +255,7 @@ export function createGalaxySim(device, galaxy, {
     resolveStarSystemForMote,
     updateTrackedMotePosition,
     getSampleVisibleMote,
+    getSettleState,
     getGalaxy: () => galaxy,
     dispose
   });

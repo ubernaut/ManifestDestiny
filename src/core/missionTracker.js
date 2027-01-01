@@ -1,5 +1,5 @@
 // Pure, zero-DOM explorer mission tracker guiding players across the full
-// Manifest Destiny 40-OOM loop from Big Bang genesis to self-replication.
+// Manifest Destiny 40-OOM loop from Big Bang genesis to landing & self-replication.
 
 export const MISSION_STEPS = Object.freeze([
   Object.freeze({
@@ -10,7 +10,7 @@ export const MISSION_STEPS = Object.freeze([
   Object.freeze({
     id: 'pick_mote',
     title: 'Pick a Spiral Star Mote',
-    hint: 'Click any luminous live star mote directly in the spiral galaxy.'
+    hint: 'Wait for spiral arms to settle, then click any luminous star mote.'
   }),
   Object.freeze({
     id: 'nebula_coalesce',
@@ -20,7 +20,7 @@ export const MISSION_STEPS = Object.freeze([
   Object.freeze({
     id: 'inspect_world',
     title: 'Inspect Cooled World',
-    hint: 'Click a cooled planet or moon to inspect its 3D SPH geology & spectrum.'
+    hint: 'Click a cooled planet or moon to inspect its 3D SPH geology, minerals & tectonics.'
   }),
   Object.freeze({
     id: 'deploy_probe',
@@ -28,9 +28,14 @@ export const MISSION_STEPS = Object.freeze([
     hint: 'Deploy your 4-meter Von Neumann probe beside a target world.'
   }),
   Object.freeze({
+    id: 'land_planet',
+    title: 'Land VNProbe on a Planet',
+    hint: 'Descend onto a solid planet, moon, or asteroid to core-drill SPH minerals.'
+  }),
+  Object.freeze({
     id: 'harvest_ore',
     title: 'Harvest 10 t Elements',
-    hint: 'Activate the mining laser (H) to gather at least 10,000 kg of elements.'
+    hint: 'Activate the mining laser or surface core drill (H) to gather 10,000 kg.'
   }),
   Object.freeze({
     id: 'fabricate_upgrade',
@@ -57,6 +62,7 @@ export function evaluateMissionProgress(ctx = {}) {
     nebula_coalesce: Boolean(ctx.hasSystem),
     inspect_world: Boolean(ctx.hasInspectedBody),
     deploy_probe: Boolean(ctx.hasDeployedProbe),
+    land_planet: Boolean(ctx.hasLandedOnPlanet),
     harvest_ore: peakHarvestedKg >= HARVEST_TARGET_KG,
     fabricate_upgrade: fabricatedCount >= 1,
     replicate_probe: childProbeCount >= 1

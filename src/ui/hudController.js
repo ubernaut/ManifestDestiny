@@ -284,12 +284,20 @@ export function createHudController({
 
   let lastRenderedPhase = null;
   let lastSelectionKey = '';
+  let lastRightCargoKey = '';
+  let lastLeftRebuildMs = 0;
   let lastMissionSig = '';
   let lastSysSpeed = 1;
 
-  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem }) {
+  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
+    const settleBadge = el('div', 'item-sub', galaxySettle?.settled
+      ? 'Galaxy settled (0.01× drift) — click any star mote'
+      : `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)...`);
+    settleBadge.dataset.testid = 'galaxy-settle-status';
+    settleBadge.style.color = galaxySettle?.settled ? 'var(--good)' : 'var(--accent-2)';
+    leftPanel.append(settleBadge);
     leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Click any luminous star mote directly in the galaxy (double-click to dive) or pick from the catalog.'));
 
     const galList = el('div', 'list-scroll');
@@ -352,7 +360,7 @@ export function createHudController({
     }
   }
 
-  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState }) {
+  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState, selectedLandingSiteId }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', systemSummary?.systemName || 'Star System'));
     leftPanel.append(el('p', 'muted', coolingProgress < 0.99
@@ -471,16 +479,63 @@ export function createHudController({
         rightPanel.append(grid);
       }
 
+      if (inspectionState?.geology) {
+        const geo = inspectionState.geology;
+        const gCard = el('div', 'ws-card');
+        gCard.dataset.testid = 'geology-minerals-card';
+        gCard.append(
+          el('h3', '', 'SPH Tectonics, Volcanism & Minerals'),
+          el('div', 'item-sub', `${geo.tectonicRegime} · ${geo.plateCountEst} plates · 🔥 ${geo.activeVolcanoCount} active`),
+          el('div', 'item-sub', `Diff: ${Math.round((geo.differentiationIndex || 0) * 100)}% · Flux: ${geo.volcanicFluxTW} TW · Ocean: ${Math.round((geo.oceanFrac || 0) * 100)}%`)
+        );
+        if (geo.minerals?.length) {
+          const mGrid = el('div', 'elem-grid');
+          for (const min of geo.minerals.slice(0, 4)) {
+            const chip = el('div', 'elem-chip');
+            chip.title = `${min.name} (${min.formula}) → ${min.workshopMaterials.join(', ')}`;
+            chip.append(el('span', '', min.name.split(' ')[0]), el('span', '', `${Math.round(min.fraction * 100)}%`));
+            mGrid.append(chip);
+          }
+          gCard.append(mGrid);
+        }
+        if (geo.workshopMaterials?.length) {
+          gCard.append(el('div', 'item-sub', `Workshop Mat: ${geo.workshopMaterials.slice(0, 6).join(' · ')}`));
+        }
+        if (geo.landingSites?.length && !sel.isStar && (Number(sel.radiusM) || 0) < 1.6e7) {
+          gCard.append(el('h3', '', 'SPH Landing Sites'));
+          for (const site of geo.landingSites) {
+            const active = selectedLandingSiteId === site.id || (!selectedLandingSiteId && site === geo.landingSites[0]);
+            const sBtn = el('button', `list-item${active ? ' selected' : ''}`);
+            sBtn.dataset.testid = `site-${site.id}`;
+            sBtn.style.padding = '4px 6px';
+            sBtn.append(
+              el('div', 'item-top', site.name),
+              el('div', 'item-sub', `${site.biome} · ${site.latDeg.toFixed(0)}°, ${site.lonDeg.toFixed(0)}°`)
+            );
+            sBtn.addEventListener('click', () => callbacks.onSelectLandingSite?.(site.id));
+            gCard.append(sBtn);
+          }
+        }
+        rightPanel.append(gCard);
+      }
+
       const claim = claims?.[systemSummary?.systemId];
       if (claim) {
         rightPanel.append(el('p', 'muted', `Claimed by ${claim.ownerCallsign || claim.ownerPeerId}`));
       }
 
+      const isSolidWorld = !sel.isStar && (Number(sel.radiusM) || 0) < 1.6e7;
       const deployBtn = el('button', 'btn primary', 'Deploy VNProbe Here');
       deployBtn.id = 'btn-deploy-probe';
       deployBtn.dataset.testid = 'deploy-probe';
       deployBtn.addEventListener('click', () => callbacks.onDeployProbe?.(sel.id));
       rightPanel.append(deployBtn);
+      if (isSolidWorld) {
+        const landBtn = el('button', 'btn warn', 'Deploy & Land VNProbe');
+        landBtn.dataset.testid = 'deploy-and-land';
+        landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(sel.id, selectedLandingSiteId));
+        rightPanel.append(landBtn);
+      }
     }
   }
 
@@ -595,6 +650,13 @@ export function createHudController({
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
     leftPanel.append(camBtn);
 
+    const tgtSolid = Boolean(selBody && !selBody.isStar && (Number(selBody.radiusM) || 0) < 1.6e7);
+    const landBtn = el('button', 'btn warn', tgtSolid ? 'Land on Planet Surface' : 'No Solid Crust (Gas Giant)');
+    landBtn.dataset.testid = 'land-on-planet';
+    landBtn.disabled = !tgtSolid;
+    landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(selBody?.id));
+    leftPanel.append(landBtn);
+
     const backBtn = el('button', 'btn', '← Back to Galaxy');
     backBtn.dataset.testid = 'probe-back-galaxy';
     backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
@@ -630,6 +692,84 @@ export function createHudController({
     rightPanel.append(wsBtn);
   }
 
+  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, rebuildLeft = true, rebuildRight = true }) {
+    if (rebuildLeft) {
+      leftPanel.replaceChildren();
+      leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
+      const stats = el('div', 'ws-card');
+      const alt = Number(surfaceState?.altitudeAglM) || 0;
+      const statusTxt = surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING');
+      stats.append(
+        el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
+        el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m AGL`),
+        el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K`),
+        el('div', 'item-sub', `P = ${((surfaceState?.pressurePa || 0) / 101325).toFixed(3)} atm`),
+        el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
+        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`)
+      );
+      leftPanel.append(stats);
+
+      if (surfaceState?.geology?.minerals?.length) {
+        const mCard = el('div', 'ws-card');
+        mCard.append(el('h3', '', 'Local SPH Mineral Matrix'));
+        mCard.append(el('div', 'item-sub', `${surfaceState.geology.tectonicRegime}`));
+        const mGrid = el('div', 'elem-grid');
+        for (const m of surfaceState.geology.minerals.slice(0, 4)) {
+          const chip = el('div', 'elem-chip');
+          chip.append(el('span', '', m.name.split(' ')[0]), el('span', '', `${Math.round(m.fraction * 100)}%`));
+          mGrid.append(chip);
+        }
+        mCard.append(mGrid);
+        leftPanel.append(mCard);
+      }
+
+      const row1 = el('div', 'btn-row');
+      const drillBtn = el('button', `btn ${(surfaceState?.drillActive || surfaceState?.drillRequested) ? 'warn' : 'primary'}`, surfaceState?.drillActive ? 'Stop Core Drill' : (surfaceState?.drillRequested ? 'Drill Armed (Descending)' : 'Core Drill Minerals (H)'));
+      drillBtn.dataset.testid = 'surface-drill';
+      drillBtn.addEventListener('click', () => callbacks.onToggleSurfaceDrill?.());
+      const tdBtn = el('button', 'btn', surfaceState?.landed ? 'Hover (L)' : 'Touchdown (L)');
+      tdBtn.dataset.testid = 'surface-touchdown';
+      tdBtn.addEventListener('click', () => callbacks.onToggleSurfaceTouchdown?.());
+      row1.append(drillBtn, tdBtn);
+      leftPanel.append(row1);
+
+      const launchBtn = el('button', 'btn', '↑ Launch to Orbit');
+      launchBtn.dataset.testid = 'launch-to-orbit';
+      launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
+      leftPanel.append(launchBtn, makeCommsCard(comms));
+    }
+
+    if (rebuildRight) {
+      rightPanel.replaceChildren();
+      rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
+      const cargoPct = Math.min(100, (inventorySnap.totalMassKg / Math.max(1, inventorySnap.maxCapacityKg)) * 100);
+      rightPanel.append(el('div', 'item-sub', `${formatMassKg(inventorySnap.totalMassKg)} / ${formatMassKg(inventorySnap.maxCapacityKg)} (${cargoPct.toFixed(1)}%)`));
+      const track = el('div', 'progress-track');
+      const fill = el('div', 'progress-fill');
+      fill.style.width = `${cargoPct.toFixed(1)}%`;
+      track.append(fill);
+      rightPanel.append(track);
+
+      const entries = Object.entries(inventorySnap.elementsKg || {}).sort((a, b) => b[1] - a[1]);
+      if (entries.length === 0) {
+        rightPanel.append(el('p', 'muted', 'Land and activate Core Drill Minerals (H) to harvest enriched surface minerals at 2.5× rate!'));
+      } else {
+        const grid = el('div', 'elem-grid');
+        for (const [sym, kg] of entries.slice(0, 14)) {
+          const chip = el('div', 'elem-chip');
+          chip.append(el('span', '', sym), el('span', '', formatMassKg(kg)));
+          grid.append(chip);
+        }
+        rightPanel.append(grid);
+      }
+
+      const wsBtn = el('button', 'btn primary', 'Open Field Workshop');
+      wsBtn.dataset.testid = 'open-workshop';
+      wsBtn.addEventListener('click', () => callbacks.onOpenWorkshop?.());
+      rightPanel.append(wsBtn);
+    }
+  }
+
   function update(ctx) {
     const {
       phase,
@@ -655,8 +795,8 @@ export function createHudController({
     // Update 40-OOM Scale Ladder active pill & enablement
     const ls = Number(scaleChart.log10ScaleM) || 0;
     const activeStop = ls < 2.8 ? 'probe' : (ls < 10.2 ? 'planet' : (ls < 16.5 ? 'system' : (ls < 22.8 ? 'galaxy' : 'web')));
-    const canSys = phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD;
-    const canProbe = phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD;
+    const canSys = phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.PLANET_SURFACE || phase === GAME_PHASES.WORKSHOP_BUILD;
+    const canProbe = phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.PLANET_SURFACE || phase === GAME_PHASES.WORKSHOP_BUILD;
     const canGal = phase !== GAME_PHASES.BIG_BANG;
     for (const [id, btn] of Object.entries(ladderBtns)) {
       btn.classList.toggle('active', id === activeStop);
@@ -684,7 +824,7 @@ export function createHudController({
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
-    touchPad.classList.toggle('hidden', phase !== GAME_PHASES.PROBE_PLAY);
+    touchPad.classList.toggle('hidden', phase !== GAME_PHASES.PROBE_PLAY && phase !== GAME_PHASES.PLANET_SURFACE);
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
     rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
     rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
@@ -709,24 +849,35 @@ export function createHudController({
       hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom (1:1 SI) · Click planet to zoom in · Zoom out for Galaxy';
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
       hint.textContent = 'WASD: Thrust · Shift: Boost · Wheel: Zoom 4m↔AU · B: Workshop · H: Harvest';
+    } else if (phase === GAME_PHASES.PLANET_SURFACE) {
+      hint.textContent = 'WASD: Traverse · Space/C: Hover/Descend · L: Touchdown · H: Core Drill · B: Field Workshop';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
       hint.textContent = 'Drag: Orbit 4 m VNProbe · Wheel: Zoom · Resource-Gated ULG2 Workshop PBR Overlay';
     }
 
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
-    if (forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey)) {
+    const nowHudMs = performance.now();
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
+    const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
+    const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
+    if (leftChanged || rightChanged) {
       lastRenderedPhase = phase;
-      lastSelectionKey = selKey;
-      if (phase === GAME_PHASES.GALAXY_SELECT) {
+      if (leftChanged) lastSelectionKey = selKey;
+      if (rightChanged) {
+        lastRightCargoKey = cargoKey;
+        lastLeftRebuildMs = nowHudMs;
+      }
+      if (phase === GAME_PHASES.GALAXY_SELECT && leftChanged) {
         renderGalaxyPanels({
           galaxies: ctx.galaxies || [],
           activeGalaxy: ctx.activeGalaxy,
           starSystems: ctx.starSystems || [],
           selectedStarId: ctx.selectedStarId,
           countsByGalaxy: netSnap.countsByGalaxy,
-          countsBySystem: netSnap.countsBySystem
+          countsBySystem: netSnap.countsBySystem,
+          galaxySettle: ctx.galaxySettle
         });
-      } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
+      } else if (phase === GAME_PHASES.SYSTEM_PREVIEW && leftChanged) {
         renderSystemPreviewPanels({
           systemSummary: ctx.systemSummary,
           bodies: ctx.bodies || [],
@@ -734,9 +885,20 @@ export function createHudController({
           coolingProgress: ctx.coolingProgress ?? 1,
           claims: netSnap.claims,
           planetFocusMode: ctx.planetFocusMode,
-          inspectionState: ctx.inspectionState
+          inspectionState: ctx.inspectionState,
+          selectedLandingSiteId: ctx.selectedLandingSiteId
         });
-      } else if (phase === GAME_PHASES.PROBE_PLAY) {
+      } else if (phase === GAME_PHASES.PLANET_SURFACE) {
+        const bodySpec = (ctx.bodies || []).find((b) => b.id === ctx.selectedBodyId);
+        renderSurfacePanels({
+          surfaceState: ctx.surfaceState,
+          inventorySnap: ctx.inventorySnap,
+          bodySpec,
+          comms: netSnap.comms || [],
+          rebuildLeft: leftChanged,
+          rebuildRight: rightChanged
+        });
+      } else if (phase === GAME_PHASES.PROBE_PLAY && (leftChanged || rightChanged)) {
         const remotePeers = Object.values(netSnap.presence || {}).filter((p) => p.peerId !== ctx.selfPeerId);
         renderProbePanels({
           bodies: ctx.bodies || [],
@@ -753,7 +915,7 @@ export function createHudController({
           comms: netSnap.comms || [],
           targetRangeLabel: ctx.targetRangeLabel || ''
         });
-      } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+      } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
       }
     }

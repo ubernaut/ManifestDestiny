@@ -448,6 +448,11 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     let comp = clamp(g.y, 0.0, 1.0);
     let therm = clamp(g.z, 0.0, 1.0);
     let moist = clamp(g.w, 0.0, 1.0);
+    let ixR = (ix + 1u) % mw;
+    let iyD = min(mh - 1u, iy + 1u);
+    let eR = sphGeo[iy * mw + ixR].x;
+    let eD = sphGeo[iyD * mw + ix].x;
+    let ridgeSlope = clamp(length(vec2<f32>(eR - elev, eD - elev)) * 4.5, 0.0, 1.0);
     if (inst.extra.w > 0.5 && elev < seaLvl) {
       let depthF = clamp(elev / max(0.05, seaLvl), 0.0, 1.0);
       albedo = mix(vec3<f32>(0.02, 0.12, 0.36), vec3<f32>(0.08, 0.38, 0.64), depthF);
@@ -455,12 +460,14 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     } else {
       let highland = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(comp * 0.8 + (elev - seaLvl) * 1.4, 0.0, 1.0));
       let lush = mix(highland, vec3<f32>(0.18, 0.48, 0.24), clamp(moist * 0.65 * inst.extra.w, 0.0, 0.72));
-      albedo = lush;
+      let ridged = mix(lush, vec3<f32>(0.42, 0.37, 0.33), ridgeSlope * 0.55);
+      albedo = ridged;
       if (elev > seaLvl + 0.32 || abs(n.y) > 0.80) {
         albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), clamp((elev - seaLvl - 0.28) * 3.0 + (abs(n.y) - 0.78) * 3.5, 0.0, 0.88));
       }
     }
-    crackGlow = max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65);
+    // Active SPH volcanic hotspots & tectonic rifts glow even on cooled planets!
+    crackGlow = max(max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65), smoothstep(0.58, 0.85, therm) * 1.45);
   } else if (kind == 2u) {
     let warp = fbm(n * 3.1 + vec3<f32>(seed * 0.7, t * 0.02, 0.0));
     let swirl = fbm(n * 5.6 + vec3<f32>(warp * 2.1, seed, -t * 0.03));
@@ -722,6 +729,140 @@ fn vs_main(@builtin(vertex_index) vid : u32) -> VOut {
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let c = textureSample(uTex, uSampler, in.uv);
   return vec4<f32>(c.rgb, c.a * clamp(uOverlay.alphaPad.x, 0.0, 1.0));
+}
+`;
+
+const SURFACE_SKY_WGSL = /* wgsl */ `
+struct SkyU {
+  zenithOpt : vec4<f32>,  // rgb = skyZenithRgb, w = opticalDepth [0..1]
+  horizonSun : vec4<f32>, // rgb = skyHorizonRgb, w = timeS
+  sunDir : vec4<f32>,     // xyz = sun dir, w = pad
+};
+@group(0) @binding(0) var<uniform> uSky : SkyU;
+
+struct VOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) uv : vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid : u32) -> VOut {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var o : VOut;
+  o.pos = vec4<f32>(p[vid], 0.9999, 1.0);
+  o.uv = p[vid] * 0.5 + 0.5;
+  return o;
+}
+
+fn sh21(p : vec2<f32>) -> f32 {
+  var q = fract(p * vec2<f32>(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+
+@fragment
+fn fs_main(in : VOut) -> @location(0) vec4<f32> {
+  let y = clamp((in.uv.y - 0.15) * 1.25, 0.0, 1.0);
+  let opt = clamp(uSky.zenithOpt.w, 0.0, 1.0);
+  var col = mix(uSky.horizonSun.rgb, uSky.zenithOpt.rgb, pow(y, 0.65));
+  if (opt < 0.15) {
+    let sc = in.uv * vec2<f32>(110.0, 68.0);
+    let sp = floor(sc);
+    let sf = fract(sc) - 0.5;
+    let r = sh21(sp);
+    if (r > 0.988) {
+      let j = vec2<f32>(sh21(sp + 1.3), sh21(sp + 7.1)) * 0.45 - 0.225;
+      let d = length(sf - j);
+      let s = smoothstep(0.18, 0.02, d) * ((r - 0.988) / 0.012);
+      col += vec3<f32>(0.85, 0.92, 1.0) * s * (1.0 - opt * 6.0) * 1.15;
+    }
+  }
+  return vec4<f32>(col, 1.0);
+}
+`;
+
+const SURFACE_TERRAIN_WGSL = /* wgsl */ `
+struct SurfFrameU {
+  vp : mat4x4<f32>,
+  eye : vec4<f32>,
+  skyZen : vec4<f32>,
+  skyHor : vec4<f32>,
+  sunDir : vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> uS : SurfFrameU;
+
+struct VOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) wPos : vec3<f32>,
+  @location(1) norm : vec3<f32>,
+  @location(2) albedo : vec3<f32>,
+  @location(3) emiss : f32,
+  @location(4) tag : f32,
+};
+
+@vertex
+fn vs_main(
+  @location(0) posCurv : vec4<f32>,
+  @location(1) normTag : vec4<f32>,
+  @location(2) colEmiss : vec4<f32>
+) -> VOut {
+  var o : VOut;
+  o.pos = uS.vp * vec4<f32>(posCurv.xyz, 1.0);
+  o.wPos = posCurv.xyz;
+  o.norm = normTag.xyz;
+  o.albedo = colEmiss.rgb;
+  o.emiss = colEmiss.w;
+  o.tag = normTag.w;
+  return o;
+}
+
+fn surfHash2(p : vec2<f32>) -> f32 {
+  var q = fract(p * vec2<f32>(127.1, 311.7));
+  q += dot(q, q + 19.19);
+  return fract(q.x * q.y);
+}
+
+fn surfNoise2(p : vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(surfHash2(i), surfHash2(i + vec2<f32>(1.0, 0.0)), u.x),
+    mix(surfHash2(i + vec2<f32>(0.0, 1.0)), surfHash2(i + vec2<f32>(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+fn surfAces(x : vec3<f32>) -> vec3<f32> {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+@fragment
+fn fs_main(in : VOut) -> @location(0) vec4<f32> {
+  let n = normalize(in.norm);
+  let vVec = uS.eye.xyz - in.wPos;
+  let dist = length(vVec);
+  let v = vVec / max(1e-4, dist);
+  let lDir = normalize(uS.sunDir.xyz);
+  let ndl = max(0.0, dot(n, lDir));
+  let hVec = normalize(lDir + v);
+  let specPow = select(24.0, 72.0, in.tag > 1.5 && in.tag < 2.5);
+  let specGain = select(0.10, 0.58, in.tag > 1.5 && in.tag < 2.5);
+  let spec = pow(max(0.0, dot(n, hVec)), specPow) * specGain * ndl;
+  let amb = mix(uS.skyHor.rgb * 0.28 + vec3<f32>(0.06), uS.skyZen.rgb * 0.35 + vec3<f32>(0.08), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+  var surfAlbedo = in.albedo;
+  if (in.tag < 1.5 || in.tag > 2.5) {
+    let g1 = surfNoise2(in.wPos.xz * 0.24);
+    let g2 = surfNoise2(in.wPos.xz * 1.15 + vec2<f32>(7.3, -4.1));
+    let strata = sin(in.wPos.y * 1.65 + g1 * 2.4) * 0.05;
+    surfAlbedo = surfAlbedo * (0.78 + g1 * 0.28 + g2 * 0.14 + strata);
+  }
+  var lit = surfAlbedo * (amb + 1.15 * ndl) + vec3<f32>(spec) + surfAlbedo * (in.emiss * 1.45);
+  // Atmospheric distance haze toward horizon color
+  let opt = clamp(uS.skyZen.w, 0.0, 1.0);
+  let fog = (1.0 - exp(-dist * 0.00055 * (0.25 + opt * 1.8))) * clamp(opt * 1.15, 0.0, 0.85);
+  lit = mix(lit, uS.skyHor.rgb, fog);
+  return vec4<f32>(surfAces(lit * 1.08), 1.0);
 }
 `;
 
@@ -1009,6 +1150,45 @@ export function createUnified40OomRenderer(device, canvas) {
     primitive: { topology: 'triangle-list' }
   });
   const overlaySampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+
+  // Planetary Surface zero-copy terrain & Rayleigh/vacuum sky pipelines
+  const surfSkyUniformBuf = device.createBuffer({ label: 'md-surf-sky-u', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const surfFrameUniformBuf = device.createBuffer({ label: 'md-surf-frame-u', size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const surfSkyMod = device.createShaderModule({ code: SURFACE_SKY_WGSL });
+  const surfSkyPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: surfSkyMod, entryPoint: 'vs_main' },
+    fragment: { module: surfSkyMod, entryPoint: 'fs_main', targets: [{ format }] },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'always' }
+  });
+  const surfSkyBg = device.createBindGroup({
+    layout: surfSkyPipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: surfSkyUniformBuf } }]
+  });
+  const surfTerrMod = device.createShaderModule({ code: SURFACE_TERRAIN_WGSL });
+  const surfTerrPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: {
+      module: surfTerrMod,
+      entryPoint: 'vs_main',
+      buffers: [{
+        arrayStride: 48,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x4' },
+          { shaderLocation: 1, offset: 16, format: 'float32x4' },
+          { shaderLocation: 2, offset: 32, format: 'float32x4' }
+        ]
+      }]
+    },
+    fragment: { module: surfTerrMod, entryPoint: 'fs_main', targets: [{ format }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' }
+  });
+  const surfTerrBg = device.createBindGroup({
+    layout: surfTerrPipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: surfFrameUniformBuf } }]
+  });
 
   let depthTex = null;
   let depthW = 0;
@@ -1336,6 +1516,138 @@ export function createUnified40OomRenderer(device, canvas) {
     return { vp, eye, target, width: w, height: h };
   }
 
+  function renderSurfaceScene({
+    eye,
+    target = [0, 0, 0],
+    up = [0, 1, 0],
+    fovYRad = 0.84,
+    timeS = 0,
+    skyEnv = null,
+    terrainVertBuf = null,
+    terrainIdxBuf = null,
+    indexCount = 0,
+    boulderVertBuf = null,
+    boulderVertCount = 0,
+    lineVerts = null,
+    workshopOverlay = null
+  }) {
+    const w = Math.max(1, canvas.width);
+    const h = Math.max(1, canvas.height);
+    const aspect = w / h;
+    const proj = mat4Perspective(fovYRad, aspect, 0.25, 14000.0);
+    const view = mat4LookAt(eye, target, up);
+    const vp = mat4Mul(proj, view);
+
+    const zen = Array.isArray(skyEnv?.skyZenithRgb) ? skyEnv.skyZenithRgb : [0.02, 0.04, 0.09];
+    const hor = Array.isArray(skyEnv?.skyHorizonRgb) ? skyEnv.skyHorizonRgb : [0.08, 0.14, 0.24];
+    const opt = Math.max(0, Math.min(1, Number(skyEnv?.skyOpticalDepth) || 0));
+    const sunDir = [0.58, 0.62, 0.52];
+
+    device.queue.writeBuffer(surfSkyUniformBuf, 0, new Float32Array([
+      zen[0], zen[1], zen[2], opt,
+      hor[0], hor[1], hor[2], timeS,
+      sunDir[0], sunDir[1], sunDir[2], 0
+    ]));
+    const sf = new Float32Array(32);
+    sf.set(vp, 0);
+    sf.set([eye[0], eye[1], eye[2], 1], 16);
+    sf.set([zen[0], zen[1], zen[2], opt], 20);
+    sf.set([hor[0], hor[1], hor[2], 1], 24);
+    sf.set([sunDir[0], sunDir[1], sunDir[2], 0], 28);
+    device.queue.writeBuffer(surfFrameUniformBuf, 0, sf);
+
+    // Frame uniform for surface drill lineVerts
+    const lf = new Float32Array(48);
+    lf.set(vp, 0);
+    lf.set([eye[0], eye[1], eye[2], 1], 16);
+    device.queue.writeBuffer(frameBuf, 0, lf);
+
+    let lineCount = 0;
+    if (lineVerts && lineVerts.length >= 14) {
+      lineCount = Math.min(MAX_LINE_VERTS, Math.floor(lineVerts.length / 7));
+      device.queue.writeBuffer(lineVertBuf, 0, lineVerts.subarray(0, lineCount * 7));
+    }
+
+    const showWorkshopOverlay = Boolean(workshopOverlay && workshopOverlay.compiled && (workshopOverlay.alpha ?? 0) > 0.01);
+    if (showWorkshopOverlay) {
+      const ovTex = ensureWorkshopOverlayTex(w, h);
+      device.queue.writeBuffer(overlayUniformBuf, 0, new Float32Array([workshopOverlay.alpha, 0, 0, 0]));
+      workshopRenderer.render({
+        ...workshopOverlay,
+        xrEyeView: {
+          colorView: ovTex.createView(),
+          colorFormat: format,
+          targetWidth: w,
+          targetHeight: h,
+          preserve: false,
+          transparentBg: true
+        }
+      });
+    }
+
+    const colorView = context.getCurrentTexture().createView();
+    const dView = ensureDepthTex(w, h).createView();
+    const enc = device.createCommandEncoder({ label: 'md-surface-render' });
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: colorView,
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: { r: zen[0], g: zen[1], b: zen[2], a: 1 }
+      }],
+      depthStencilAttachment: {
+        view: dView,
+        depthClearValue: 1.0,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'store'
+      }
+    });
+
+    pass.setPipeline(surfSkyPipe);
+    pass.setBindGroup(0, surfSkyBg);
+    pass.draw(3);
+
+    if (terrainVertBuf && terrainIdxBuf && indexCount > 0) {
+      pass.setPipeline(surfTerrPipe);
+      pass.setBindGroup(0, surfTerrBg);
+      pass.setVertexBuffer(0, terrainVertBuf);
+      pass.setIndexBuffer(terrainIdxBuf, 'uint32');
+      pass.drawIndexed(indexCount);
+    }
+
+    if (boulderVertBuf && boulderVertCount >= 3) {
+      pass.setPipeline(surfTerrPipe);
+      pass.setBindGroup(0, surfTerrBg);
+      pass.setVertexBuffer(0, boulderVertBuf);
+      pass.draw(boulderVertCount);
+    }
+
+    if (lineCount > 0) {
+      pass.setPipeline(linePipe);
+      pass.setBindGroup(0, lineBindGroup);
+      pass.setVertexBuffer(0, lineVertBuf);
+      pass.draw(lineCount);
+    }
+    pass.end();
+
+    if (showWorkshopOverlay && workshopOverlayBg) {
+      const ovPass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: colorView,
+          loadOp: 'load',
+          storeOp: 'store'
+        }]
+      });
+      ovPass.setPipeline(overlayPipe);
+      ovPass.setBindGroup(0, workshopOverlayBg);
+      ovPass.draw(3);
+      ovPass.end();
+    }
+
+    device.queue.submit([enc.finish()]);
+    return { vp, eye, target, width: w, height: h };
+  }
+
   function renderWorkshopScene(opts) {
     workshopRenderer.render(opts);
   }
@@ -1349,7 +1661,7 @@ export function createUnified40OomRenderer(device, canvas) {
       try { workshopOverlayTex.destroy(); } catch { /* ignore */ }
       workshopOverlayTex = null;
     }
-    for (const b of [frameBuf, cloudUniformBuf, overlayUniformBuf, dummyParticleBuf, dummySphGeoBuf, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
+    for (const b of [frameBuf, cloudUniformBuf, overlayUniformBuf, surfSkyUniformBuf, surfFrameUniformBuf, dummyParticleBuf, dummySphGeoBuf, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
       try { b.destroy(); } catch { /* ignore */ }
     }
     try { gpuPicker.dispose(); } catch { /* ignore */ }
@@ -1362,6 +1674,7 @@ export function createUnified40OomRenderer(device, canvas) {
     workshopRenderer,
     gpuPicker,
     renderSpaceScene,
+    renderSurfaceScene,
     renderWorkshopScene,
     dispose
   });

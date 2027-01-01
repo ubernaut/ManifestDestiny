@@ -32,6 +32,7 @@ import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
+import { createPlanetSurfaceSim } from './sim/planetSurfaceSim.js';
 import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
   bodyPositionM,
@@ -185,6 +186,9 @@ async function boot() {
   let residualNebulaSim = null;
   let residualNebulaFade = 0;
   let systemSim = null;
+  let surfaceSim = null;
+  let selectedLandingSiteId = null;
+  let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
   let activeGalaxy = null;
   let cosmoFocusMpc = [cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5, cosmologySim.getBoxLengthMpc() * 0.5];
   let galaxyFocusPos = [0, 0, 0];
@@ -216,6 +220,7 @@ async function boot() {
     hasPickedStar: false,
     hasInspectedBody: false,
     hasDeployedProbe: false,
+    hasLandedOnPlanet: false,
     fabricatedCount: 0,
     peakHarvestedKg: 0
   };
@@ -312,9 +317,12 @@ async function boot() {
     onReturnToFlight: () => {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
-      sm.transition(GAME_PHASES.PROBE_PLAY);
+      const destPhase = (workshopReturnPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
+        ? GAME_PHASES.PLANET_SURFACE
+        : GAME_PHASES.PROBE_PLAY;
+      sm.transition(destPhase);
       audio.playWarpWhoosh();
-      continuousCam.flyTo({ log10SpanM: 1.15, durationS: 0.9 });
+      continuousCam.flyTo({ log10SpanM: destPhase === GAME_PHASES.PLANET_SURFACE ? 1.08 : 1.15, durationS: 0.9 });
       hudRef?.update(buildHudContext(true));
     },
     onSelectPart: (_idx, part) => {
@@ -340,13 +348,29 @@ async function boot() {
     const body = systemSim.getBodyById(bodyId);
     if (!body) return;
     if (!body.isStar) missionFlags.hasInspectedBody = true;
-    const sysId = systemSim.getSystemSummary()?.systemId || '';
+    const sysSum = systemSim.getSystemSummary() || {};
     planetInspector.inspectBody(body, {
-      systemId: sysId,
+      systemId: sysSum.systemId || '',
+      nebulaEnv: {
+        metallicitySolar: Math.pow(10, Number(sysSum.metallicityFeH) || 0),
+        cToO: Number(sysSum.cToO ?? 0.55)
+      },
+      systemAgeGyr: 4.5,
       onReady: () => {
+        const sites = planetInspector.getState().geology?.landingSites;
+        if (Array.isArray(sites) && sites.length > 0 && !sites.some((s) => s.id === selectedLandingSiteId)) {
+          selectedLandingSiteId = sites[0].id;
+        }
         hudRef?.update(buildHudContext(true));
       }
     });
+  }
+
+  function disposeSurfaceSim() {
+    if (surfaceSim) {
+      try { surfaceSim.dispose(); } catch { /* ignore */ }
+      surfaceSim = null;
+    }
   }
 
   function disposeResidualNebula() {
@@ -378,6 +402,7 @@ async function boot() {
   function enterGalaxySelect(preferredGalaxyId = null) {
     missionFlags.reached16Gyr = true;
     disposeResidualNebula();
+    disposeSurfaceSim();
     if (nebularSim) { nebularSim.dispose(); nebularSim = null; }
     if (systemSim) { systemSim.dispose(); systemSim = null; }
     planetInspector.clear();
@@ -594,8 +619,74 @@ async function boot() {
     hudRef?.update(buildHudContext(true));
   }
 
-  function openWorkshopSmooth() {
+  async function landProbeOnBody(bodyId, siteId = null) {
+    if (!systemSim) return false;
+    const body = systemSim.getBodyById(bodyId || sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => !b.isStar && (Number(b.radiusM) || 0) < 1.6e7);
+    if (!body) return false;
+    if (body.isStar || (Number(body.radiusM) || 0) >= 1.6e7) {
+      hudRef?.showToast('Gas/ice giant has no solid crust — choose a rocky planet, moon, or asteroid!', 'error', 4200);
+      return false;
+    }
+    hudRef?.showToast(`Preparing SPH landing patch for ${body.name}...`, 'info', 2500);
+    const sysSum = systemSim.getSystemSummary() || {};
+    await planetInspector.inspectBody(body, {
+      systemId: sysSum.systemId || '',
+      nebulaEnv: {
+        metallicitySolar: Math.pow(10, Number(sysSum.metallicityFeH) || 0),
+        cToO: Number(sysSum.cToO ?? 0.55)
+      },
+      systemAgeGyr: 4.5
+    });
+    const insp = planetInspector.getState();
+    const sites = insp.geology?.landingSites || [];
+    const chosenSite = sites.find((s) => s.id === (siteId || selectedLandingSiteId)) || sites[0] || null;
+    if (chosenSite) selectedLandingSiteId = chosenSite.id;
+    const sphPatch = await planetInspector.extractLandingPatch(chosenSite);
+
+    disposeSurfaceSim();
     probeState.miningActive = false;
+    audio.setMiningHum(false);
+    surfaceSim = createPlanetSurfaceSim(device, {
+      bodySpec: body,
+      sphSurfacePatch: sphPatch,
+      landingSite: chosenSite,
+      geology: insp.geology
+    });
+    missionFlags.hasLandedOnPlanet = true;
+    missionFlags.hasDeployedProbe = true;
+    if (sm.getState().phase !== GAME_PHASES.PLANET_SURFACE) {
+      sm.transition(GAME_PHASES.PLANET_SURFACE, { selectedBodyId: body.id });
+    }
+    net.claimSystem(sysSum.systemId, activeGalaxy?.id);
+    audio.playWarpWhoosh();
+    continuousCam.flyTo({ log10SpanM: 1.15, pitch: 0.28, durationS: 0.9 });
+    net.publishPresence({
+      galaxyId: activeGalaxy?.id,
+      systemId: sysSum.systemId,
+      bodyId: body.id,
+      phase: GAME_PHASES.PLANET_SURFACE
+    });
+    hudRef?.showToast(`Descending to ${chosenSite?.name || body.name} (${insp.geology?.tectonicRegime || 'solid crust'})`, 'success', 3800);
+    hudRef?.update(buildHudContext(true));
+    return true;
+  }
+
+  function launchToOrbitFromSurface() {
+    if (!surfaceSim) return;
+    disposeSurfaceSim();
+    audio.setMiningHum(false);
+    audio.playWarpWhoosh();
+    sm.transition(GAME_PHASES.PROBE_PLAY);
+    continuousCam.flyTo({ log10SpanM: 1.05, pitch: 0.16, durationS: 1.0 });
+    hudRef?.showToast('Launched to orbit above surface!', 'success', 2600);
+    hudRef?.update(buildHudContext(true));
+  }
+
+  function openWorkshopSmooth() {
+    const curPhase = sm.getState().phase;
+    workshopReturnPhase = curPhase === GAME_PHASES.PLANET_SURFACE ? GAME_PHASES.PLANET_SURFACE : GAME_PHASES.PROBE_PLAY;
+    probeState.miningActive = false;
+    if (surfaceSim) surfaceSim.setDrillActive(false);
     audio.setMiningHum(false);
     sm.transition(GAME_PHASES.WORKSHOP_BUILD);
     continuousCam.flyTo({
@@ -703,6 +794,27 @@ async function boot() {
       },
       onDeployProbe: (bodyId) => {
         deployProbeAtSelectedBody(bodyId);
+      },
+      onSelectLandingSite: (siteId) => {
+        selectedLandingSiteId = siteId;
+        hudRef?.update(buildHudContext(true));
+      },
+      onLandOnPlanet: (bodyId, siteId) => {
+        landProbeOnBody(bodyId, siteId);
+      },
+      onToggleSurfaceDrill: () => {
+        if (!surfaceSim) return;
+        const s = surfaceSim.getSurfaceRenderState();
+        surfaceSim.setDrillActive(!(s.drillRequested || s.drillActive));
+        hudRef?.update(buildHudContext(true));
+      },
+      onToggleSurfaceTouchdown: () => {
+        if (!surfaceSim) return;
+        surfaceSim.toggleTouchdown();
+        hudRef?.update(buildHudContext(true));
+      },
+      onLaunchToOrbit: () => {
+        launchToOrbitFromSurface();
       },
       onApproachTarget: () => {
         probeState.autopilotApproach = true;
@@ -848,6 +960,9 @@ async function boot() {
       selectedStarName: selStar?.systemName || '',
       bodies,
       selectedBodyId: state.selectedBodyId,
+      selectedLandingSiteId,
+      galaxySettle: galaxySim?.getSettleState() || null,
+      surfaceState: surfaceSim?.getSurfaceRenderState() || null,
       systemSummary: systemSim?.getSystemSummary() || null,
       coolingProgress: systemSim?.getCoolingProgress() ?? 1,
       planetFocusMode,
@@ -870,13 +985,23 @@ async function boot() {
     if (e.code === 'KeyH' && curPhase === GAME_PHASES.PROBE_PLAY) {
       probeState.miningActive = !probeState.miningActive;
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyB' && curPhase === GAME_PHASES.PROBE_PLAY) {
+    } else if (e.code === 'KeyH' && curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+      const s = surfaceSim.getSurfaceRenderState();
+      surfaceSim.setDrillActive(!(s.drillRequested || s.drillActive));
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyL' && curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+      surfaceSim.toggleTouchdown();
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyB' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE)) {
       openWorkshopSmooth();
     } else if (e.code === 'KeyB' && curPhase === GAME_PHASES.WORKSHOP_BUILD) {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
-      sm.transition(GAME_PHASES.PROBE_PLAY);
-      continuousCam.flyTo({ log10SpanM: 1.15, durationS: 0.9 });
+      const destPhase = (workshopReturnPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
+        ? GAME_PHASES.PLANET_SURFACE
+        : GAME_PHASES.PROBE_PLAY;
+      sm.transition(destPhase);
+      continuousCam.flyTo({ log10SpanM: destPhase === GAME_PHASES.PLANET_SURFACE ? 1.08 : 1.15, durationS: 0.9 });
       hud.update(buildHudContext(true));
     } else if (e.code === 'KeyF' && curPhase === GAME_PHASES.SYSTEM_PREVIEW) {
       if (planetFocusMode) returnToSystemOverview();
@@ -1222,6 +1347,9 @@ async function boot() {
       await cosmologySim.skipTo16Gyr();
       if (sm.getState().phase === GAME_PHASES.BIG_BANG) enterGalaxySelect();
     },
+    landOnSelectedPlanet: (siteId = null) => landProbeOnBody(sm.getState().selectedBodyId, siteId),
+    launchToOrbit: () => launchToOrbitFromSurface(),
+    getGalaxySettle: () => galaxySim?.getSettleState() || null,
     completeNebula: async () => { if (nebularSim) { await nebularSim.completeNow(); enterSystemPreview(); } },
     selectGalaxy: (galId) => enterGalaxySelect(galId),
     publishTestStructure: (name = 'Orbital Beacon Relay') => {
@@ -1276,9 +1404,10 @@ async function boot() {
     const timeS = now * 0.001;
     const phase = sm.getState().phase;
 
-    // Gentle orbital camera drift when idle (stopped during flight/drag/probe/workshop)
-    if (!dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.GALAXY_SELECT || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
-      continuousCam.orbit(dtS * (phase === GAME_PHASES.GALAXY_SELECT ? 0.06 : 0.09), 0);
+    // Gentle orbital camera drift when idle (stops once spiral galaxy settles or hovering a mote!)
+    const galSettled = Boolean(galaxySim?.getSettleState()?.settled);
+    if (!dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
+      continuousCam.orbit(dtS * (phase === GAME_PHASES.GALAXY_SELECT ? 0.04 : 0.09), 0);
     }
 
     // Advance residual nebula fade-out cleanly into live N-body system
@@ -1928,6 +2057,124 @@ async function boot() {
     }
 
     // 5. Transparent ULG2 Workshop PBR VNProbe overlay — ZERO hard cut between Flight & Workshop!
+    const inSurfaceView = Boolean(surfaceSim && (phase === GAME_PHASES.PLANET_SURFACE || (workshopMode && workshopReturnPhase === GAME_PHASES.PLANET_SURFACE)));
+    if (inSurfaceView) {
+      let strafe = touchThrustVec[0];
+      let throttle = -touchThrustVec[2];
+      let ascend = touchThrustVec[1];
+      if (phase === GAME_PHASES.PLANET_SURFACE) {
+        if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
+        if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
+        if (keys.has('KeyW') || keys.has('ArrowUp')) throttle += 1;
+        if (keys.has('KeyS') || keys.has('ArrowDown')) throttle -= 1;
+        if (keys.has('Space')) ascend += 1;
+        if (keys.has('KeyC')) ascend -= 1;
+        surfaceSim.step(dtS, {
+          strafe,
+          throttle,
+          ascend,
+          boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight')
+        });
+      }
+      const sState = surfaceSim.getSurfaceRenderState();
+      const caps = workshopBridge.getCapabilities();
+      let drillLines = null;
+      let surfMiningOverlay = null;
+      if (phase === GAME_PHASES.PLANET_SURFACE && sState.drillActive) {
+        const body = systemSim?.getBodyById(sm.getState().selectedBodyId);
+        if (body) {
+          const depletions = net.getDepletionsMap();
+          const pseudoProbe = {
+            posM: [0, 0, 0],
+            miningActive: true
+          };
+          const pseudoBody = { id: body.id, posM: [0, 0, 0], radiusM: 0, massKg: body.massKg };
+          const boostCaps = { ...caps, miningRateKgS: (caps.miningRateKgS || 500) * 2.5 };
+          const res = stepResourceHarvesting(pseudoProbe, pseudoBody, sState.enrichedProfile, inventory, boostCaps, dtS, {
+            harvestRangeM: 1e6,
+            depletionsKg: depletions
+          });
+          if (res.harvestedKg > 0 && performance.now() - lastDepletionPushMs > 1800) {
+            lastDepletionPushMs = performance.now();
+            net.publishDepletion(body.id, depletions[body.id] || 0);
+          }
+          audio.setMiningHum(res.harvestedKg > 0);
+        }
+        const beamStart = sState.drillBeamWorld.start;
+        const beamEnd = sState.drillBeamWorld.end;
+        drillLines = new Float32Array([
+          beamStart[0], beamStart[1], beamStart[2], 0.25, 0.96, 1.0, 0.95,
+          beamEnd[0], beamEnd[1], beamEnd[2], 1.0, 0.85, 0.30, 0.95
+        ]);
+        surfMiningOverlay = { startChart: beamStart, endChart: beamEnd, timeS };
+      } else {
+        audio.setMiningHum(false);
+      }
+
+      if (workshopMode) {
+        workshopBridge.stepPhysicsTest(dtS);
+        workshopUi.updatePhysicsTelemetryLive();
+      }
+      const pPos = sState.probeWorldPos;
+      const distSurf = clamp(cam.workshopCamDistM, 5.5, 42.0);
+      const cp = Math.cos(cam.pitch);
+      const sp = Math.sin(cam.pitch);
+      const cy = Math.cos(cam.yaw);
+      const sy = Math.sin(cam.yaw);
+      const eyeSurf = [
+        pPos[0] + cp * sy * distSurf,
+        Math.max(sState.groundHeightM + 1.8, pPos[1] + sp * distSurf),
+        pPos[2] + cp * cy * distSurf
+      ];
+      const tgtSurf = [pPos[0], pPos[1] + 0.3, pPos[2]];
+
+      lastRenderFrame = renderer.renderSurfaceScene({
+        eye: eyeSurf,
+        target: tgtSurf,
+        fovYRad: cam.fovYRad,
+        timeS,
+        skyEnv: sState.skyEnv,
+        terrainVertBuf: sState.terrainVertBuf,
+        terrainIdxBuf: sState.terrainIdxBuf,
+        indexCount: sState.indexCount,
+        boulderVertBuf: sState.boulderVertBuf,
+        boulderVertCount: sState.boulderVertCount,
+        lineVerts: drillLines,
+        workshopOverlay: {
+          alpha: 1.0,
+          camera: {
+            yaw: cam.yaw,
+            pitch: cam.pitch,
+            distance: distSurf,
+            target: [0, 0, 0],
+            fovYRad: cam.fovYRad
+          },
+          compiled: workshopBridge.getCompiled(),
+          session: workshopMode ? workshopBridge.getPhysicsSession() : null,
+          selectedSubIdx: workshopMode ? workshopUi.getSelectedPartIndex() : -1,
+          gizmoPos: workshopMode ? selectedWorkshopGizmoPos : null,
+          overlayMode: workshopMode && workshopBridge.getPhysicsSession() ? 0 : 4,
+          lightTheme: false,
+          lightsOut: false,
+          blackbodyLights: true
+        }
+      });
+
+      reticles.render({
+        vp: lastRenderFrame.vp,
+        widthCss: window.innerWidth,
+        heightCss: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        log10SpanM: cam.log10SpanM,
+        rightPanelWide: workshopMode,
+        miningBeamOverlay: surfMiningOverlay
+      });
+
+      hud.update(buildHudContext(false));
+      requestAnimationFrame(frame);
+      return;
+    }
+
     let workshopOverlay = null;
     if (currentWeights.workshopProbe > 0.01) {
       if (workshopMode) {
