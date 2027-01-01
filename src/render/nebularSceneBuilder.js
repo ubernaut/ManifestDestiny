@@ -63,7 +63,11 @@ export function buildNebularSceneOverlays({
         offsetHi: focusChartOff
       });
     }
-    const starRadWorld = Math.max(0.015, (696340 * 1000) / cam.chartScaleM);
+    const primaryStar = nebularSim.getStarSystem()?.stars?.[0] || {};
+    const radiusSolar = (Number(primaryStar.radiusSolar) > 0 && Number.isFinite(Number(primaryStar.radiusSolar)))
+      ? Number(primaryStar.radiusSolar)
+      : Math.pow(Math.max(0.1, Number(primaryStar.massSolar) || 1.0), 0.8);
+    const starRadWorld = Math.max(0.015, (radiusSolar * 6.9634e8) / cam.chartScaleM);
     const rSpheres = nebularSim.getRenderSpheres({
       scale: nebDiskScale,
       linearAuBlend: linBlend,

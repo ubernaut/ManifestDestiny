@@ -10,6 +10,7 @@ import { clamp, hashStringToSeed, mulberry32 } from '../core/deterministicRng.js
 import { G_SI, M_EARTH_KG } from '../core/universeConstants.js';
 import { applySiteMineralEnrichment } from './planetaryGeologyEngine.js';
 import { stepProbeHeadingYaw } from './probePhysics.js';
+import { starVisualColor } from '../core/sessionHelpers.js';
 
 /**
  * Formats a clean, numbered, parenthetical-free astronomical name for a
@@ -219,14 +220,6 @@ function cross3(a, b) {
   ];
 }
 
-function starTempRgb(tempK) {
-  const t = clamp((Number(tempK) || 5778) / 10000, 0.25, 1.5);
-  if (t < 0.4) return [1.0, 0.56, 0.30];
-  if (t < 0.65) return [1.0, 0.88, 0.64];
-  if (t < 0.95) return [0.95, 0.96, 1.0];
-  return [0.66, 0.82, 1.0];
-}
-
 /**
  * First-principles celestial sky ephemeris from a landed planetary surface.
  * Preserves exact 3D relative angular separation and sunlit phase directions
@@ -340,7 +333,7 @@ export function computeSurfaceSkyBodies(landedBody, allBodies = [], { skyDistM =
       : norm3([starPos[0] - op[0], starPos[1] - op[1], starPos[2] - op[2]]);
     const lightDir = other.isStar ? [0, 0, 0] : norm3(toLocal(lightWorld));
     const isGiant = String(other.planetClass || '').includes('gas') || String(other.planetClass || '').includes('giant');
-    const col0 = other.isStar ? starTempRgb(other.effectiveTempK) : (other.color0 || [0.76, 0.70, 0.58]);
+    const col0 = other.isStar ? starVisualColor(other.effectiveTempK) : (other.color0 || [0.76, 0.70, 0.58]);
     const col1 = other.isStar ? [1.0, 0.96, 0.88] : (other.color1 || [0.36, 0.30, 0.24]);
     const rec = {
       id: other.id,

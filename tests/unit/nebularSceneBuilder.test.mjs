@@ -143,3 +143,39 @@ test('formatNebularStageLine, formatNebularStatsTooltip, and formatGalaxySettleL
     'Snow 1.50 AU · 2048 parcels · 4 cores · PAUSED'
   );
 });
+
+test('buildNebularSceneOverlays scales starRadiusWorld from active primary star radiusSolar / massSolar', () => {
+  const captureRadius = (star) => {
+    let got = null;
+    const nebularSim = {
+      getStarSystem: () => ({ stars: [star] }),
+      getMhdJetAlpha: () => 0,
+      getMhdJetsBuffer: () => null,
+      getMhdTracerCount: () => 0,
+      getRenderSpheres: (opts) => {
+        got = opts.starRadiusWorld;
+        return [];
+      }
+    };
+    const activeNeb = {
+      getState: () => ({ rMaxStableAu: 12, progress: 0.5, snowLineAu: 2.5 }),
+      getLinearAuBlend: () => 0,
+      getResidentParcelsBuffer: () => ({ tag: 'neb' }),
+      getParcelCount: () => 1024
+    };
+    buildNebularSceneOverlays({
+      activeNeb,
+      residualNebulaSim: null,
+      nebularSim,
+      currentWeights: { nebula: 1.0 },
+      cam: { chartScaleM: 1e10, log10SpanM: 11.2, focusWorldM: [0, 0, 0] },
+      starVisualColorFn: () => [1, 1, 1],
+      buildOrbitRingVertsFn: () => []
+    });
+    return got;
+  };
+  const brightR = captureRadius({ radiusSolar: 2.0, massSolar: 2.2 });
+  const dwarfR = captureRadius({ massSolar: 0.4 });
+  assert.ok(brightR > dwarfR, `Expected bright star radius (${brightR}) > dwarf (${dwarfR})`);
+  assert.ok(Math.abs(brightR - (2.0 * 6.9634e8) / 1e10) < 1e-6);
+});

@@ -1065,3 +1065,13 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/saveStoreAndMaterialSwap.test.mjs`: Added unit test verifying `UO2 (U-235)` → `Ti` clears `isotope` and zeros `nuclearPowerW`, while explicit `UO2` + `U-235` restores it.
 - **Verification:** `npm test` **198/198 passing** (`2.05s`); `npm run build:pages` OK (`docs/` verified, `1.35s`, `7683.2 KiB`, `index-DpUYBR_v.js` `412.10 kB` / `135.44 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
 - **Next (Milestone 99 candidates):** ~29m remaining until `2027-01-01T09:24:18-09:00` — run final thorough audit of dead code, unused imports, docs accuracy, and final pre-12h full-suite + screenshot + live GH Pages smoke verification.
+
+## Milestone 99 — Zero-Unused-Import Cleanup, Helper Deduplication, Nebular Star Radius Scaling & `formatPowerW` Guard (Deploy #96)
+- **Changes:**
+  - `src/main.js`: Removed all 5 unused named imports (`assignNonOverlappingDistantShells`, `estimateProjectedRadiusPx`, `isCryoWorldEffective`, `computeSecondaryStarLight`, `formatStarSpectralCode`) — automated scan across all `src/**/*.js` now reports **`0` unused imports**.
+  - `src/render/systemSceneBuilder.js`, `src/sim/planetSurfaceSim.js`: Deduplicated local `buildTrueScaleOrbitRingVerts` and `starTempRgb` to reuse shared `buildTrueScaleOrbitRingVerts` and `starVisualColor` from `src/core/sessionHelpers.js`.
+  - `src/core/colonyProgression.js`: Guarded `formatPowerW` against negative, `NaN`, and `Infinity` values (`-> '0 W'`).
+  - `src/render/nebularSceneBuilder.js`: Scaled protostar `starRadiusWorld` from the active primary star's `radiusSolar` / `M^0.8` mass-radius relation instead of a fixed `1 R☉`.
+  - `tests/unit/colonyProgression.test.mjs`, `tests/unit/nebularSceneBuilder.test.mjs`: Added negative/`NaN`/`Infinity` `formatPowerW` assertions and a unit test verifying `starRadiusWorld` scaling across bright vs. dwarf stars.
+- **Verification:** Unused-import scan **0 unused**; `npm test` **199/199 passing** (`2.18s`); `npm run build:pages` OK (`docs/` verified, `1.13s`, `7683.1 KiB`, `index-Cjw6GF4u.js` `411.91 kB` / `135.55 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
+- **Next (Milestone 100 candidates):** ~24m remaining until `2027-01-01T09:24:18-09:00` — celebrate **Milestone 100** with final polish/docs sync (`199` tests -> `200+`!), final comprehensive screenshot spot-check, clean working tree check, and live GH Pages verification past `2027-01-01T09:24:18-09:00`!

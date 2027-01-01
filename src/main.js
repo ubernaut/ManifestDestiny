@@ -15,10 +15,8 @@ import { GAME_PHASES, createGameStateMachine } from './core/gameStateMachine.js'
 import { createScaleBridge40Oom } from './core/scaleBridge40Oom.js';
 import {
   GAL_UNIT_M,
-  assignNonOverlappingDistantShells,
   computeScaleBlendWeights,
   createContinuousCameraController,
-  estimateProjectedRadiusPx,
   idealBodyFramingLog10Span,
   projectTrueScaleBodyToChart
 } from './core/continuousCamera.js';
@@ -36,7 +34,7 @@ import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim, isSolidLandableBody } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
-import { isCryoWorldEffective, latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
+import { latLonDegToUnitNormal } from './sim/planetaryGeologyEngine.js';
 import {
   computeSurfaceSkyBodies,
   computeSurfaceTransitionVeil,
@@ -81,8 +79,7 @@ import {
   computeWorkshopCameraTarget,
   getWheelZoomBoundsForPhase
 } from './input/flightInput.js';
-import { computeSecondaryStarLight } from './core/multiStarLighting.js';
-import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode, formatStarSpectralSummary } from './ui/hudController.js';
+import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralSummary } from './ui/hudController.js';
 import {
   buildColonySnapshot,
   buildDebugStateSnapshot,

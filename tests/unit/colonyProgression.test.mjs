@@ -12,6 +12,9 @@ test('formatPowerW renders SI prefixes cleanly from W to PW', () => {
   assert.equal(formatPowerW(3.4e9), '3.40 GW');
   assert.equal(formatPowerW(1.2e12), '1.20 TW');
   assert.equal(formatPowerW(5e15), '5.00 PW');
+  assert.equal(formatPowerW(-100), '0 W');
+  assert.equal(formatPowerW(Number.NaN), '0 W');
+  assert.equal(formatPowerW(Infinity), '0 W');
 });
 
 test('computeColonyProgression matches Sagan-Kardashev formula and scales monotonically', () => {

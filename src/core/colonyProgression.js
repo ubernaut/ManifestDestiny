@@ -4,7 +4,8 @@
 // continuous Sagan-Kardashev scale: K = (log10(P_W) - 6) / 10.
 
 export function formatPowerW(watts) {
-  const p = Math.max(0, Number(watts) || 0);
+  const p = Number(watts);
+  if (!Number.isFinite(p) || p <= 0) return '0 W';
   if (p >= 1e15) return `${(p / 1e15).toFixed(2)} PW`;
   if (p >= 1e12) return `${(p / 1e12).toFixed(2)} TW`;
   if (p >= 1e9) return `${(p / 1e9).toFixed(2)} GW`;

@@ -11,22 +11,7 @@ import { computeHabitableZoneAu } from '../core/orbitalTelemetry.js';
 import { computeSecondaryStarLight } from '../core/multiStarLighting.js';
 import { bodyPositionM } from '../sim/probePhysics.js';
 import { isCryoWorldEffective, latLonDegToUnitNormal } from '../sim/planetaryGeologyEngine.js';
-
-function buildTrueScaleOrbitRingVerts(radiusChart, color = [0.35, 0.58, 0.92, 0.34], segs = 128, center = [0, 0, 0]) {
-  const out = [];
-  const cx = center[0] || 0;
-  const cy = center[1] || 0;
-  const cz = center[2] || 0;
-  for (let i = 0; i < segs; i += 1) {
-    const a0 = (i / segs) * Math.PI * 2;
-    const a1 = ((i + 1) / segs) * Math.PI * 2;
-    out.push(
-      cx + Math.cos(a0) * radiusChart, cy, cz + Math.sin(a0) * radiusChart, ...color,
-      cx + Math.cos(a1) * radiusChart, cy, cz + Math.sin(a1) * radiusChart, ...color
-    );
-  }
-  return out;
-}
+import { buildTrueScaleOrbitRingVerts } from '../core/sessionHelpers.js';
 
 function buildDashedOrbitRingVerts(radiusChart, color = [0.16, 0.92, 0.56, 0.50], segs = 96, center = [0, 0, 0]) {
   const out = [];
