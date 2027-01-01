@@ -22,3 +22,15 @@ A change is complete only when:
 - Read-only ULG2 detached worktree at `/home/cos/.cache/ulg-worktrees/ulg2-manifest-destiny` (mapped via `tests/node-alias-loader.mjs` and `vite.config.js`).
 - PeerCompute deterministic in-memory `testBus` (`createInMemoryUniverseBus`) for unit tests and local `BroadcastChannel` / `secretworkshop.net` relay in browser tests.
 - Vulkan headless Chromium flags (`--enable-unsafe-webgpu`, `--use-angle=vulkan`) configured in `tests/playwright.config.mjs`.
+
+## Game architecture evidence
+
+Run the original static wiring checks and the behavioral probe separately.
+Use ICC test execution receipts named `md-dependencies` for
+`icc architecture-verify --repo manifest-destiny --model .icc/dependency-model.yaml`
+and `md-gameplay-calls` for `npm run test:architecture`. The probe starts an
+isolated Vite server and collects V8 function counts through flight and a landing.
+Every listed function must execute. Re-run both on the clean release revision,
+then run `architecture-verify --model .icc/architecture-model.yaml --emit-trace`
+with the same repo. The release oracle also requires exact source matches on the
+two receipts alongside the regular unit, browser and build results.

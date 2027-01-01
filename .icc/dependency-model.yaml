@@ -1,0 +1,73 @@
+version: 1
+name: manifest-destiny-40oom-dependencies
+repo: manifest-destiny
+description: >
+  Static companion to architecture-model.yaml. Each original dependency must
+  be called in the assigning source file. The release also requires an executed
+  Chromium coverage check for every dependency.
+invariants:
+  - id: renderer-bridges-ulg2-workshop
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/render/unified40OomRenderer.js"
+      pattern: "createUnified40OomRenderer"
+    dependency:
+      constructor: "createWorkshopRendererWebGpu"
+      paths:
+        - "src/render/unified40OomRenderer.js"
+
+  - id: surface-uses-curved-triangle-height
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/sim/planetSurfaceSim.js"
+      pattern: "createPlanetSurfaceSim"
+    dependency:
+      constructor: "evaluateRenderedTerrainTriangleHeight"
+      paths:
+        - "src/sim/planetSurfaceSim.js"
+
+  - id: main-uses-camera-relative-controls
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "stepProbePhysics"
+    dependency:
+      constructor: "computeSurfaceDriveInput"
+      paths:
+        - "src/main.js"
+
+  - id: main-uses-space-motion-dust
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "stepProbePhysics"
+    dependency:
+      constructor: "buildSpaceMotionDustVerts"
+      paths:
+        - "src/main.js"
+
+  - id: main-observes-visible-viewport
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "createHudController"
+    dependency:
+      constructor: "observeGameViewport"
+      paths:
+        - "src/main.js"
+
+  - id: hud-uses-multitouch-pad
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/ui/hudController.js"
+      pattern: "createHudController"
+    dependency:
+      constructor: "createTouchFlightPad"
+      paths:
+        - "src/ui/hudController.js"

@@ -46,3 +46,9 @@ The two functions reported as removed from the main loop moved to
 Keep the previous fingerprinted entry points and referenced chunks for cached
 Pages HTML while deploying the rebuilt bundle. Check repeated builds for
 byte stability and verify both HTML versions can resolve their assets.
+
+The first architecture trace contained six static references and no runtime
+observations, so ICC correctly withheld completion. Preserved the six original
+wiring checks in a required companion model and added a real Chromium coverage
+test. It observes the renderer, terrain sampling, steering, motion dust, viewport
+and touch pad during a flight and landing. The release requires both checks.

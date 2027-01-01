@@ -107,69 +107,55 @@ components:
       - { path: "src/ui/reticleOverlay.js", symbol: "createReticleOverlay" }
     description: "Safe-DOM HUD (zero innerHTML), radar/reticle overlay, Planck/Wien spectrograph, interior cutaway, and WebAudio synthesis."
 
+# Keep static wiring in dependency-model.yaml and require that receipt in
+# completion-oracles.yaml. Each execution below must also have a positive V8
+# call count on the same browser journey. A static name alone cannot prove it.
 invariants:
   - id: renderer-bridges-ulg2-workshop
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/render/unified40OomRenderer.js"
-      pattern: "createUnified40OomRenderer"
-    dependency:
-      constructor: "createWorkshopRendererWebGpu"
-      paths:
-        - "src/render/unified40OomRenderer.js"
-
+    capability: createWorkshopRendererWebGpu
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'
   - id: surface-uses-curved-triangle-height
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/sim/planetSurfaceSim.js"
-      pattern: "createPlanetSurfaceSim"
-    dependency:
-      constructor: "evaluateRenderedTerrainTriangleHeight"
-      paths:
-        - "src/sim/planetSurfaceSim.js"
-
+    capability: evaluateRenderedTerrainTriangleHeight
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'
   - id: main-uses-camera-relative-controls
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/main.js"
-      pattern: "stepProbePhysics"
-    dependency:
-      constructor: "computeSurfaceDriveInput"
-      paths:
-        - "src/main.js"
-
+    capability: computeSurfaceDriveInput
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'
   - id: main-uses-space-motion-dust
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/main.js"
-      pattern: "stepProbePhysics"
-    dependency:
-      constructor: "buildSpaceMotionDustVerts"
-      paths:
-        - "src/main.js"
-
+    capability: buildSpaceMotionDustVerts
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'
   - id: main-observes-visible-viewport
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/main.js"
-      pattern: "createHudController"
-    dependency:
-      constructor: "observeGameViewport"
-      paths:
-        - "src/main.js"
-
+    capability: observeGameViewport
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'
   - id: hud-uses-multitouch-pad
-    kind: dependency-presence
+    kind: exercise
     severity: high
-    arming:
-      path: "src/ui/hudController.js"
-      pattern: "createHudController"
-    dependency:
-      constructor: "createTouchFlightPad"
-      paths:
-        - "src/ui/hudController.js"
+    capability: createTouchFlightPad
+    window_days: 1
+    evidence:
+      trace_event_kind: test_result
+      trace_name_pattern: '^md-gameplay-calls$'

@@ -75,3 +75,21 @@ oracles:
         label: "Production paths use the real WebGPU renderer"
         classifications: [production_fallback, synthetic_model_only, not_exercised_by_real_smoke]
         action: wire_real_path_or_mark_fallback
+      - id: md-dependencies
+        kind: runtime_event
+        severity: high
+        label: "All six dependency-presence checks hold in their original source files"
+        event_kinds: [test_result]
+        event_schemas: [icc.test_execution.v1]
+        event_names: [md-dependencies]
+        event_statuses: [PASS]
+        event_source_policy: exact_clean_current
+      - id: md-gameplay-calls
+        kind: runtime_event
+        severity: high
+        label: "Chromium observes all six live calls during a WebGPU flight and landing"
+        event_kinds: [test_result]
+        event_schemas: [icc.test_execution.v1]
+        event_names: [md-gameplay-calls]
+        event_statuses: [PASS]
+        event_source_policy: exact_clean_current
