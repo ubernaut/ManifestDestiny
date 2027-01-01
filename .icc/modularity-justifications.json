@@ -1,0 +1,17 @@
+{
+  "justifications": [
+    {
+      "path": "src/main.js",
+      "reason": "Temporary co-location keeps ownership of the live GPU frame, camera, landing requests and simulation transitions together. Splitting those mutable references during the HUD changes could leave a disposed surface in the next frame.",
+      "mitigation": "Keep device startup, viewport measurement, session actions and touch handling in separate UI modules. Next extract the read-only HUD context from the frame loop, then move phase changes behind a single transition boundary.",
+      "task_id": "ux-graphics-release-103",
+      "status": "partial extraction",
+      "migration_evidence": [
+        "src/ui/gameViewport.js owns projection sizing and ResizeObserver delivery.",
+        "src/ui/graphicsStartup.js owns adapter selection and retry UI.",
+        "src/ui/sessionActions.js owns invite, fresh-start and room reset behavior.",
+        "tests/e2e/hudNavigation.e2e.mjs exercises resizing, room reset and Workshop departure."
+      ]
+    }
+  ]
+}

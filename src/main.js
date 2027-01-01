@@ -77,9 +77,10 @@ import {
   computeSpaceFlightInput,
   computeSurfaceDriveInput,
   computeWorkshopCameraMatrices,
-  computeWorkshopCameraTarget,
   getWheelZoomBoundsForPhase
 } from './input/flightInput.js';
+import { observeGameViewport } from './ui/gameViewport.js';
+import { buildInviteUrl, consumeFreshStart, copyInvite, resetSession } from './ui/sessionActions.js';
 import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralSummary } from './ui/hudController.js';
 import {
   buildColonySnapshot,
@@ -109,18 +110,7 @@ import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
 
-function showWebGpuFallback(message) {
-  const div = document.createElement('div');
-  div.className = 'webgpu-fallback';
-  const box = document.createElement('div');
-  const h1 = document.createElement('h1');
-  h1.textContent = 'WebGPU Required';
-  const p = document.createElement('p');
-  p.textContent = message;
-  box.append(h1, p);
-  div.append(box);
-  document.body.append(div);
-}
+import { requestGraphicsDevice, showWebGpuFallback } from './ui/graphicsStartup.js';
 
 async function boot() {
   const canvas = document.getElementById('md-canvas');
@@ -128,42 +118,15 @@ async function boot() {
   const hudRoot = document.getElementById('md-hud');
   if (!canvas || !hudRoot) return;
 
-  if (!navigator.gpu) {
-    showWebGpuFallback('Manifest Destiny runs real-time ULG2 WebGPU astrophysics & Workshop shaders. Please use a WebGPU-capable browser.');
-    return;
-  }
+  const device = await requestGraphicsDevice();
+  if (!device) return;
 
-  let adapter = null;
-  let device = null;
-  try {
-    adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) {
-      showWebGpuFallback('No compatible WebGPU adapter was found on this device.');
-      return;
-    }
-    device = await adapter.requestDevice();
-  } catch (err) {
-    showWebGpuFallback(`WebGPU initialization failed: ${err?.message || err}`);
-    return;
-  }
-
-  function resizeCanvas() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
-    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-  }
-  resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
-
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const urlParams = new URLSearchParams(window.location.search || '');
   const deepGalaxyId = urlParams.get('galaxy') || null;
   const deepSystemId = urlParams.get('system') || null;
   const customRoom = urlParams.get('room') || undefined;
-  const freshStart = urlParams.get('fresh') === '1';
+  const freshStart = consumeFreshStart(new URL(window.location.href));
 
   const savedState = (!freshStart && !customRoom) ? loadGameState() : null;
   const preferredSavedGalaxyId = deepGalaxyId || savedState?.activeGalaxyId || null;
@@ -207,6 +170,9 @@ async function boot() {
   let galaxyFocusPos = [0, 0, 0];
   let probeState = createProbeState();
   let lastRenderFrame = null;
+  let workshopCamera = null;
+  let landingRequest = 0;
+  let resetting = false;
   let hudRef = null;
   let lastPresencePushMs = 0;
   let lastDepletionPushMs = 0;
@@ -222,6 +188,7 @@ async function boot() {
   let systemTimeScale = 1.0;
   let touchThrustVec = [0, 0, 0];
   let touchBoost = false;
+  let touchBrake = false;
   let planetFocusMode = false;
   let followProbeCamera = true;
   let selectedWorkshopGizmoPos = null;
@@ -231,6 +198,7 @@ async function boot() {
   const missionFlags = {
     reached16Gyr: false,
     hasPickedStar: false,
+    hasSystem: false,
     hasInspectedBody: false,
     hasDeployedProbe: false,
     hasLandedOnPlanet: false,
@@ -243,7 +211,6 @@ async function boot() {
     missionFlags.peakHarvestedKg = Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg());
     return evaluateMissionProgress({
       ...missionFlags,
-      hasSystem: Boolean(systemSim),
       childProbeCount: childFleet.listProbes().length
     });
   }
@@ -295,6 +262,7 @@ async function boot() {
   });
 
   function persistProgressNow() {
+    if (resetting) return { ok: false, reason: 'reset' };
     if (customRoom) return { ok: false, reason: 'custom-room' };
     return saveGameState({
       inventorySnap: inventory.snapshot(),
@@ -403,11 +371,11 @@ async function boot() {
       if (!rec?.bodyId || !systemSim) return;
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
-      sm.updateSelection({ selectedBodyId: rec.bodyId });
       probeState.targetBodyId = rec.bodyId;
       probeState.freeOrbit = false;
-      triggerBodyInspection(rec.bodyId);
       if (workshopReturnPhase !== GAME_PHASES.PLANET_SURFACE) {
+        sm.updateSelection({ selectedBodyId: rec.bodyId });
+        triggerBodyInspection(rec.bodyId);
         sm.transition(GAME_PHASES.PROBE_PLAY);
         audio.playMoteSelectPing();
         continuousCam.flyTo({ log10SpanM: 1.15, durationS: 0.9 });
@@ -518,6 +486,7 @@ async function boot() {
   }
 
   function enterGalaxySelect(preferredGalaxyId = null) {
+    if (sm.getState().phase === GAME_PHASES.WORKSHOP_BUILD) leaveLocalView();
     missionFlags.reached16Gyr = true;
     disposeResidualNebula();
     disposeSurfaceSim();
@@ -597,14 +566,14 @@ async function boot() {
       .filter((p) => p.peerId !== net.peerId && p.galaxyId === activeGalaxy.id)
       .length;
     hudRef?.showToast(
-      `16.0 Gyr — ${activeGalaxy.name} (${otherCnt} other player${otherCnt === 1 ? '' : 's'}) · Click any star mote`,
+      `${activeGalaxy.name} · ${otherCnt + 1} online · Select a star`,
       'success'
     );
     hudRef?.update(buildHudContext(true));
   }
 
   function startNebularGenesis(starId) {
-    if (!galaxySim) return;
+    if (!galaxySim || !sm.canTransition(GAME_PHASES.NEBULAR_GENESIS)) return;
     const star = galaxySim.getStarById(starId) || galaxySim.getStarSystems()[0];
     if (!star) return;
     missionFlags.hasPickedStar = true;
@@ -655,6 +624,7 @@ async function boot() {
     if (systemSim) systemSim.dispose();
     planetInspector.clear();
     systemSim = createSolarSystemSim(device, synth);
+    missionFlags.hasSystem = true;
 
     // Keep finished nebula alive briefly for smooth dust photoevaporation crossfade into N-body orbits!
     disposeResidualNebula();
@@ -754,6 +724,9 @@ async function boot() {
       return false;
     }
     hudRef?.showToast(`Preparing SPH landing patch for ${body.name}...`, 'info', 2500);
+    const request = ++landingRequest;
+    const origin = sm.getState();
+    const isCurrent = () => request === landingRequest && origin === sm.getState() && !autoReturnPending;
     const sysSum = systemSim.getSystemSummary() || {};
     await planetInspector.inspectBody(body, {
       systemId: sysSum.systemId || '',
@@ -763,11 +736,20 @@ async function boot() {
       },
       systemAgeGyr: 4.5
     });
+    if (!isCurrent()) return false;
     const insp = planetInspector.getState();
     const sites = insp.geology?.landingSites || [];
     const chosenSite = sites.find((s) => s.id === (siteId || selectedLandingSiteId)) || sites[0] || null;
     if (chosenSite) selectedLandingSiteId = chosenSite.id;
     const sphPatch = await planetInspector.extractLandingPatch(chosenSite);
+    if (!isCurrent()) return false;
+    if (origin.phase === GAME_PHASES.SYSTEM_PREVIEW) {
+      probeState = createProbeState({
+        posM: buildProbeStandOffPosM(body), velMS: [...(body.velMS || [0, 0, 0])], targetBodyId: body.id
+      });
+    }
+    probeState.autopilotApproach = false;
+    probeState.transferPlan = null;
 
     disposeSurfaceSim();
     probeState.miningActive = false;
@@ -837,11 +819,9 @@ async function boot() {
       durationS: 0.65,
       pressurePa,
       onDone: () => {
-        disposeSurfaceSim();
-        probeState.freeOrbit = false;
+        leaveLocalView();
         audio.setMiningHum(false);
         audio.playWarpWhoosh();
-        sm.transition(GAME_PHASES.PROBE_PLAY);
         continuousCam.flyTo({ log10SpanM: 1.15, pitch: 0.16, durationS: 0.85 });
         hudRef?.showToast(`Launched to orbit above ${surfBody?.name || 'surface'}${launchNote}!`, 'success', 2800);
         hudRef?.update(buildHudContext(true));
@@ -849,7 +829,24 @@ async function boot() {
     };
   }
 
+  // The Workshop returns through flight before changing scale. A field
+  // workshop keeps the landing body selected until the actual departure.
+  function leaveLocalView() {
+    const phase = sm.getState().phase;
+    if (phase !== GAME_PHASES.WORKSHOP_BUILD && phase !== GAME_PHASES.PLANET_SURFACE) return;
+    workshopBridge.stopLivePhysicsTest();
+    selectedWorkshopGizmoPos = null;
+    if (surfaceSim) {
+      persistProgressNow();
+      disposeSurfaceSim();
+      probeState.freeOrbit = false;
+      followProbeCamera = true;
+    }
+    sm.transition(GAME_PHASES.PROBE_PLAY, { selectedBodyId: probeState.targetBodyId || sm.getState().selectedBodyId });
+  }
+
   function openWorkshopSmooth() {
+    if (surfaceTransition?.mode === 'launch' || autoReturnPending) return;
     const curPhase = sm.getState().phase;
     workshopReturnPhase = curPhase === GAME_PHASES.PLANET_SURFACE ? GAME_PHASES.PLANET_SURFACE : GAME_PHASES.PROBE_PLAY;
     probeState.miningActive = false;
@@ -867,7 +864,9 @@ async function boot() {
   }
 
   function backOutToGalaxySmooth() {
-    if (autoReturnPending) return;
+    if (autoReturnPending && continuousCam.getSnapshot().isFlying) return;
+    leaveLocalView();
+    landingRequest += 1;
     autoReturnPending = true;
     const starId = sm.getState().selectedSystemId;
     const curSpan = continuousCam.getSnapshot().log10SpanM;
@@ -892,7 +891,7 @@ async function boot() {
     });
   }
 
-  const hud = createHudController({
+  const hudOptions = {
     rootEl: hudRoot,
     workshopMountEl: workshopUi.el,
     callbacks: {
@@ -908,7 +907,7 @@ async function boot() {
       onSelectStar: (starId) => {
         if (!galaxySim) return;
         const s = galaxySim.getStarById(starId);
-        if (s) selectStarMote(s, { announce: false });
+        if (s) selectStarMote(s, { announce: true });
       },
       onSimulateStar: (starId) => {
         startNebularGenesis(starId);
@@ -925,9 +924,14 @@ async function boot() {
         const v = Number(mult);
         systemTimeScale = Number.isFinite(v) ? clamp(v, 0, 16) : 1.0;
       },
-      onTouchThrust: (vec, boost) => {
+      onOverlayOpen: () => {
+        clearAllFlightInputs();
+        if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+      },
+      onTouchThrust: (vec, boost, brake) => {
         touchThrustVec = Array.isArray(vec) ? [Number(vec[0]) || 0, Number(vec[1]) || 0, Number(vec[2]) || 0] : [0, 0, 0];
         touchBoost = Boolean(boost);
+        touchBrake = Boolean(brake);
       },
       onBackToGalaxy: () => {
         backOutToGalaxySmooth();
@@ -974,6 +978,7 @@ async function boot() {
       },
       onToggleProbeCamera: () => {
         followProbeCamera = !followProbeCamera;
+        planetFocusMode = false;
         if (followProbeCamera) {
           continuousCam.flyTo({ log10SpanM: 1.15, durationS: 1.2 });
         } else {
@@ -1047,7 +1052,7 @@ async function boot() {
         const oc = surfaceSim.setTargetOutcrop(outcropId);
         if (oc) {
           audio.playMoteSelectPing();
-          hudRef?.showToast(`Autopilot cruising to ${oc.name} (2.5× bonus)`, 'info', 2800);
+          hudRef?.showToast(`Autopilot cruising to ${oc.name} (3.5× drill rate)`, 'info', 2800);
           hudRef?.update(buildHudContext(true));
         }
       },
@@ -1150,15 +1155,7 @@ async function boot() {
       onOpenWorkshop: () => {
         openWorkshopSmooth();
       },
-      onCopyInvite: () => {
-        const u = new URL(window.location.href);
-        if (activeGalaxy?.id) u.searchParams.set('galaxy', activeGalaxy.id);
-        const sysId = sm.getState().selectedSystemId;
-        if (sysId) u.searchParams.set('system', sysId);
-        if (customRoom) u.searchParams.set('room', customRoom);
-        navigator.clipboard?.writeText(u.toString()).catch(() => {});
-        hudRef?.showToast(`Invite link copied for ${activeGalaxy?.name || 'universe'}!`, 'success');
-      },
+      onCopyInvite: () => copyInvite(buildInviteUrl(location.href, activeGalaxy?.id, sm.getState().selectedSystemId, customRoom)),
       onSetCallsign: (raw) => {
         const clean = sanitizeCallsign(raw);
         if (!clean) return;
@@ -1184,45 +1181,30 @@ async function boot() {
         hudRef?.showToast('PeerCompute mesh sync requested', 'info', 2200);
       },
       onResetSave: () => {
-        clearGameState();
-        const u = new URL(window.location.href);
-        u.searchParams.set('fresh', '1');
-        window.location.href = u.toString();
+        const result = resetSession(customRoom, clearGameState);
+        if (result === false) hudRef.showToast('Unable to erase this local save.', 'error');
+        resetting = result === true;
       },
       onScaleJump: (stopId) => {
         const curPhase = sm.getState().phase;
-        if (stopId === 'probe' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.WORKSHOP_BUILD)) {
+        if (stopId !== 'galaxy') autoReturnPending = false;
+        if (stopId === 'probe' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.WORKSHOP_BUILD || curPhase === GAME_PHASES.PLANET_SURFACE)) {
           followProbeCamera = true;
           continuousCam.flyTo({ log10SpanM: 1.05, durationS: 1.1 });
         } else if (stopId === 'planet' && systemSim) {
           const sel = systemSim.getBodyById(sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => !b.isStar);
           if (sel) {
-            if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
-              workshopBridge.stopLivePhysicsTest();
-              sm.transition(GAME_PHASES.PROBE_PLAY);
-            } else if (curPhase === GAME_PHASES.PLANET_SURFACE) {
-              disposeSurfaceSim();
-              probeState.freeOrbit = false;
-              sm.transition(GAME_PHASES.PROBE_PLAY);
-            }
+            leaveLocalView();
             followProbeCamera = false;
             focusBodySmooth(sel);
             continuousCam.setTrackedFocusWorldM(bodyPositionM(sel));
           }
         } else if (stopId === 'system' && systemSim) {
-          if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
-            workshopBridge.stopLivePhysicsTest();
-            sm.transition(GAME_PHASES.PROBE_PLAY);
-          } else if (curPhase === GAME_PHASES.PLANET_SURFACE) {
-            disposeSurfaceSim();
-            probeState.freeOrbit = false;
-            sm.transition(GAME_PHASES.PROBE_PLAY);
-          }
+          leaveLocalView();
           followProbeCamera = false;
           returnToSystemOverview();
         } else if (stopId === 'galaxy') {
           if (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE || curPhase === GAME_PHASES.WORKSHOP_BUILD || curPhase === GAME_PHASES.NEBULAR_GENESIS) {
-            if (curPhase === GAME_PHASES.WORKSHOP_BUILD) workshopBridge.stopLivePhysicsTest();
             backOutToGalaxySmooth();
           } else {
             continuousCam.flyTo({ log10SpanM: 21.15, pitch: 0.56, focusWorldM: [0, 0, 0], durationS: 1.2 });
@@ -1261,12 +1243,17 @@ async function boot() {
         audio.playMoteSelectPing();
       }
     }
-  });
+  };
+  const hudActions = hudOptions.callbacks;
+  const hud = createHudController(hudOptions);
   hudRef = hud;
-  sm.subscribe(() => {
-    keys.clear();
-    touchThrustVec = [0, 0, 0];
-    touchBoost = false;
+  const viewport = observeGameViewport(canvas, reticleCanvas, hudRoot, device);
+  let previousPhase = sm.getState().phase;
+  sm.subscribe(({ phase }) => {
+    if (phase === previousPhase) return;
+    previousPhase = phase;
+    clearAllFlightInputs();
+    workshopCamera = null;
     if (document.pointerLockElement === canvas) {
       try { document.exitPointerLock?.(); } catch { /* ignore */ }
     }
@@ -1364,22 +1351,10 @@ async function boot() {
       hud.setMissionPopoverVisible?.(false);
     },
     onToggleHelp: () => hud.toggleHelpModal(),
-    onToggleSpaceMining: () => {
-      probeState.miningActive = !probeState.miningActive;
-      hud.update(buildHudContext(true));
-    },
-    onToggleSurfaceDrill: () => {
-      if (!surfaceSim) return;
-      const s = surfaceSim.getSurfaceRenderState();
-      surfaceSim.setDrillActive(!(s.drillRequested || s.drillActive));
-      hud.update(buildHudContext(true));
-    },
-    onToggleSurfaceTouchdown: () => {
-      if (!surfaceSim) return;
-      surfaceSim.toggleTouchdown();
-      hud.update(buildHudContext(true));
-    },
-    onOpenWorkshop: () => openWorkshopSmooth(),
+    onToggleSpaceMining: hudActions.onToggleMining,
+    onToggleSurfaceDrill: hudActions.onToggleSurfaceDrill,
+    onToggleSurfaceTouchdown: hudActions.onToggleSurfaceTouchdown,
+    onOpenWorkshop: openWorkshopSmooth,
     onCloseWorkshop: () => {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
@@ -1390,24 +1365,9 @@ async function boot() {
       continuousCam.flyTo({ log10SpanM: destPhase === GAME_PHASES.PLANET_SURFACE ? 1.08 : 1.15, durationS: 0.9 });
       hud.update(buildHudContext(true));
     },
-    onToggleSystemFocus: () => {
-      if (planetFocusMode) returnToSystemOverview();
-      else {
-        const sel = systemSim?.getBodyById(sm.getState().selectedBodyId);
-        if (sel) focusBodySmooth(sel);
-      }
-      hud.update(buildHudContext(true));
-    },
-    onToggleProbeFollow: () => {
-      followProbeCamera = !followProbeCamera;
-      continuousCam.flyTo({
-        log10SpanM: followProbeCamera ? 1.15 : 12.6,
-        focusWorldM: followProbeCamera ? undefined : [0, 0, 0],
-        durationS: 1.2
-      });
-      hud.update(buildHudContext(true));
-    },
-    onBackToGalaxy: () => backOutToGalaxySmooth(),
+    onToggleSystemFocus: hudActions.onTogglePlanetFocus,
+    onToggleProbeFollow: hudActions.onToggleProbeCamera,
+    onBackToGalaxy: backOutToGalaxySmooth,
     onToggleMouseLook: () => {
       if (document.pointerLockElement === canvas) {
         try { document.exitPointerLock?.(); } catch { /* ignore */ }
@@ -1480,8 +1440,14 @@ async function boot() {
     keys.clear();
     touchThrustVec = [0, 0, 0];
     touchBoost = false;
+    touchBrake = false;
+    hud.clearTouches();
   };
   window.addEventListener('blur', clearAllFlightInputs);
+  window.matchMedia('(max-width: 900px)').addEventListener('change', clearAllFlightInputs);
+  hudRoot.addEventListener('focusin', e => {
+    if (e.target.matches('input, textarea, select')) clearAllFlightInputs();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearAllFlightInputs();
   });
@@ -1499,6 +1465,7 @@ async function boot() {
     const ndcX = (sx / canvas.width) * 2 - 1;
     const ndcY = 1 - (sy / canvas.height) * 2;
     const camNow = continuousCam.getSnapshot();
+    const sourceGalaxy = galaxySim;
     const p = renderer.gpuPicker.pickEntity({
       buffer: galaxySim.getResidentBuffer(),
       count: galaxySim.getBodyCount(),
@@ -1521,7 +1488,7 @@ async function boot() {
     } finally {
       if (activePickPromise === p) activePickPromise = null;
     }
-    if (!hit) return null;
+    if (!hit || sm.getState().phase !== GAME_PHASES.GALAXY_SELECT || galaxySim !== sourceGalaxy) return null;
     const starSys = galaxySim.resolveStarSystemForMote(
       hit.index,
       [hit.vec0[0], hit.vec0[1], hit.vec0[2]],
@@ -1530,10 +1497,15 @@ async function boot() {
     return { hit, starSys };
   }
 
+  function zoomBy(deltaY) {
+    autoReturnPending = false;
+    const phase = sm.getState().phase;
+    const localField = phase === GAME_PHASES.WORKSHOP_BUILD && surfaceSim;
+    continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(localField ? GAME_PHASES.PLANET_SURFACE : phase));
+  }
+
   const pointerGestures = createPointerGestureController({
-    onPinchZoom: (deltaY) => {
-      continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
-    },
+    onPinchZoom: zoomBy,
     onOrbit: (dx, dy) => {
       if (sm.getState().phase === GAME_PHASES.PLANET_SURFACE) {
         continuousCam.orbit(-dx * 0.007, dy * 0.006, { minPitch: 0.06, maxPitch: 1.25 });
@@ -1558,9 +1530,7 @@ async function boot() {
     onClick: (clientX, clientY, ev) => {
       if (lastRenderFrame) handleCanvasClick(clientX, clientY, ev);
     },
-    onWheelZoom: (deltaY) => {
-      continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
-    }
+    onWheelZoom: zoomBy
   });
   canvas.addEventListener('pointerdown', pointerGestures.onPointerDown);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1607,31 +1577,31 @@ async function boot() {
   });
   canvas.addEventListener('wheel', pointerGestures.onWheel, { passive: false });
 
+  function workshopProjection() {
+    return computeWorkshopCameraMatrices(workshopCamera, canvas.width / canvas.height);
+  }
+
   async function handleCanvasClick(clientX, clientY, ev = null) {
     if (!lastRenderFrame) return;
     const phase = sm.getState().phase;
     const rect = canvas.getBoundingClientRect();
     if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      const camNow = continuousCam.getSnapshot();
-      const aspect = canvas.width / Math.max(1, canvas.height);
-      const { eye, target, vp } = computeWorkshopCameraMatrices(
-        camNow,
-        aspect,
-        computeWorkshopCameraTarget(window.innerWidth, true)
-      );
+      if (!workshopCamera) return;
+      const { eye, target, vp } = workshopProjection();
       const { sx, sy, dpr, ray } = computeCanvasRayFromClientPoint(
         clientX,
         clientY,
         rect,
         canvas.width,
         canvas.height,
-        { eye, target, fovYRad: camNow.fovYRad }
+        { eye, target, fovYRad: workshopCamera.fovYRad }
       );
       const hit = pickWorkshopPartRay(workshopBridge.getAssembly().parts, ray, vp, canvas.width, canvas.height, sx, sy, {
         screenPickRadiusPx: 28 * dpr
       });
       if (hit) {
         workshopUi.selectPart(hit.index);
+        hud.revealWorkshopPart();
         audio.playMoteSelectPing();
       }
       return;
@@ -1652,7 +1622,7 @@ async function boot() {
         const picked = surfaceSim.setTargetOutcrop(ocHit.id);
         if (picked) {
           audio.playMoteSelectPing();
-          hud.showToast(`Autopilot cruising to ${picked.name} (2.5× bonus)`, 'info', 2600);
+          hud.showToast(`Autopilot cruising to ${picked.name} (3.5× drill rate)`, 'info', 2600);
           hud.update(buildHudContext(true));
         }
         return;
@@ -1809,8 +1779,8 @@ async function boot() {
       const ndc = projectWorldToNdc(lastRenderFrame.vp, posChart);
       if (!ndc) return null;
       return {
-        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
-        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight,
+        x: (ndc[0] * 0.5 + 0.5) * viewport.width,
+        y: (-ndc[1] * 0.5 + 0.5) * viewport.height,
         index: mote.bodyIndex,
         id: mote.id
       };
@@ -1822,8 +1792,8 @@ async function boot() {
       const ndc = projectWorldToNdc(lastRenderFrame.vp, pb.posChart);
       if (!ndc) return null;
       return {
-        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
-        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight,
+        x: (ndc[0] * 0.5 + 0.5) * viewport.width,
+        y: (-ndc[1] * 0.5 + 0.5) * viewport.height,
         projectedRadiusPx: pb.projectedRadiusPx
       };
     },
@@ -1831,20 +1801,15 @@ async function boot() {
       const parts = workshopBridge.getAssembly().parts;
       const part = parts[partIndex];
       if (!part) return null;
-      const camNow = continuousCam.getSnapshot();
-      const aspect = canvas.width / Math.max(1, canvas.height);
-      const { vp } = computeWorkshopCameraMatrices(
-        camNow,
-        aspect,
-        computeWorkshopCameraTarget(window.innerWidth, true)
-      );
+      if (!workshopCamera) return null;
+      const { vp } = workshopProjection();
       const ndc = projectWorldToNdc(vp, part.pos || [0, 0, 0]);
       if (!ndc || ndc[2] < 0 || ndc[2] > 1) return null;
       return {
         index: partIndex,
         id: part.id,
-        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
-        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight
+        x: (ndc[0] * 0.5 + 0.5) * viewport.width,
+        y: (-ndc[1] * 0.5 + 0.5) * viewport.height
       };
     },
     getProjectedHaloScreenPos: (galaxyId = null) => {
@@ -1856,8 +1821,8 @@ async function boot() {
       return {
         id: h.id,
         name: h.name,
-        x: (ndc[0] * 0.5 + 0.5) * window.innerWidth,
-        y: (-ndc[1] * 0.5 + 0.5) * window.innerHeight
+        x: (ndc[0] * 0.5 + 0.5) * viewport.width,
+        y: (-ndc[1] * 0.5 + 0.5) * viewport.height
       };
     },
     skipBigBang: async () => {
@@ -1956,14 +1921,19 @@ async function boot() {
 
   function frame(now) {
     if (disposed) return;
+    if (autoReturnPending && !continuousCam.getSnapshot().isFlying) autoReturnPending = false;
     const dtS = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
     lastTime = now;
     const timeS = now * 0.001;
     const phase = sm.getState().phase;
+    if ((phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.PLANET_SURFACE) && now - lastAutoSaveMs > 4000) {
+      lastAutoSaveMs = now;
+      persistProgressNow();
+    }
 
     // Gentle orbital camera drift when idle (stops once spiral galaxy settles or hovering a mote!)
     const galSettled = Boolean(galaxySim?.getSettleState()?.settled);
-    if (!pointerGestures.getState().dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
+    if (!reducedMotion.matches && !pointerGestures.getState().dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
       continuousCam.orbit(dtS * (phase === GAME_PHASES.BIG_BANG ? 0.035 : (phase === GAME_PHASES.GALAXY_SELECT ? 0.04 : 0.09)), 0);
     }
 
@@ -2145,7 +2115,7 @@ async function boot() {
       const sysScene = buildSystemBodyScenePrimitives({
         bodies,
         cam,
-        viewportHeight: window.innerHeight,
+        viewportHeight: viewport.height,
         starPosM,
         auToChart,
         cool,
@@ -2198,7 +2168,8 @@ async function boot() {
             keys,
             touchThrustVec,
             touchBoost,
-            gamepad: gp,
+            touchBrake,
+            gamepad: hud.isOverlayOpen() ? null : gp,
             cameraYawRad: cam.yaw,
             cameraPitchRad: cam.pitch
           });
@@ -2388,10 +2359,6 @@ async function boot() {
           { nuclear: (caps.nuclearPowerW || 0) > 1e5 }
         );
 
-        if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastAutoSaveMs > 4000) {
-          lastAutoSaveMs = performance.now();
-          persistProgressNow();
-        }
         if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastPresencePushMs > 1200) {
           lastPresencePushMs = performance.now();
           net.publishPresence({
@@ -2441,7 +2408,8 @@ async function boot() {
           keys,
           touchThrustVec,
           touchBoost,
-          gamepad: gp,
+          touchBrake,
+          gamepad: hud.isOverlayOpen() ? null : gp,
           cameraYawRad: cam.yaw,
           steerWithAD: !isMouseSteer
         });
@@ -2566,6 +2534,10 @@ async function boot() {
         return out;
       })();
 
+      const surfaceCamera = computeSurfaceWorkshopCamera(
+        pPos, eyeSurf, tgtSurf, WORKSHOP_OVERLAY_FOV_Y_RAD, workshopMode ? 0 : (sState.headingYaw || 0)
+      );
+      workshopCamera = workshopMode ? surfaceCamera : null;
       lastRenderFrame = renderer.renderSurfaceScene({
         eye: eyeSurf,
         target: tgtSurf,
@@ -2586,13 +2558,7 @@ async function boot() {
         lineVerts: mergedSurfLines,
         workshopOverlay: {
           alpha: 1.0,
-          camera: computeSurfaceWorkshopCamera(
-            pPos,
-            eyeSurf,
-            tgtSurf,
-            WORKSHOP_OVERLAY_FOV_Y_RAD,
-            workshopMode ? 0 : (sState.headingYaw || 0)
-          ),
+          camera: surfaceCamera,
           compiled: workshopBridge.getCompiled(),
           session: workshopMode ? workshopBridge.getPhysicsSession() : null,
           selectedSubIdx: workshopMode ? workshopUi.getSelectedPartIndex() : -1,
@@ -2633,9 +2599,9 @@ async function boot() {
 
       reticles.render({
         vp: lastRenderFrame.vp,
-        widthCss: window.innerWidth,
-        heightCss: window.innerHeight,
-        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        widthCss: viewport.width,
+        heightCss: viewport.height,
+        dpr: viewport.dpr,
         log10SpanM: cam.log10SpanM,
         rightPanelWide: workshopMode,
         surfaceMarkers,
@@ -2674,8 +2640,8 @@ async function boot() {
             : cam.yaw,
           pitch: cam.pitch,
           distance: clamp(cam.workshopCamDistM, 2.5, 450.0),
-          target: computeWorkshopCameraTarget(window.innerWidth, workshopMode),
-          fovYRad: cam.fovYRad
+          target: [0, 0, 0],
+          fovYRad: WORKSHOP_OVERLAY_FOV_Y_RAD
         },
         compiled: workshopBridge.getCompiled(),
         session: workshopMode ? workshopBridge.getPhysicsSession() : null,
@@ -2688,6 +2654,7 @@ async function boot() {
       };
     }
 
+    workshopCamera = workshopMode ? workshopOverlay?.camera : null;
     lastRenderFrame = renderer.renderSpaceScene({
       eye: cam.eyeChart,
       target: cam.targetChart,
@@ -2722,9 +2689,9 @@ async function boot() {
     // Crisp 2D tactical reticle & optical pinpoint glint overlay
     reticles.render({
       vp: lastRenderFrame.vp,
-      widthCss: window.innerWidth,
-      heightCss: window.innerHeight,
-      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      widthCss: viewport.width,
+      heightCss: viewport.height,
+      dpr: viewport.dpr,
       log10SpanM: cam.log10SpanM,
       rightPanelWide: workshopMode,
       cosmoAlpha: currentWeights.cosmo,
@@ -2751,6 +2718,15 @@ async function boot() {
     requestAnimationFrame(frame);
   }
 
+  document.getElementById('startup')?.remove();
+  device.lost.then(() => {
+    if (disposed) return;
+    disposed = true;
+    clearAllFlightInputs();
+    audio.dispose();
+    net.stop();
+    showWebGpuFallback('The graphics device disconnected. Reload to resume from your last local save.', 'Graphics connection lost');
+  });
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
@@ -2768,6 +2744,7 @@ async function boot() {
     systemSim?.dispose();
     planetInspector.dispose();
     workshopBridge.stopLivePhysicsTest();
+    reticles.dispose();
     renderer.dispose();
   });
 }
@@ -2780,4 +2757,7 @@ function activeSphMapOrNull(planetInspector) {
   }
 }
 
-boot();
+boot().catch(error => {
+  console.error(error);
+  showWebGpuFallback(error.message, 'The game could not start');
+});

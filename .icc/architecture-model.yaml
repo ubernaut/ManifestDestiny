@@ -93,6 +93,10 @@ components:
     role: ui
     modules:
       - "src/ui/hudController.js"
+      - "src/ui/gameViewport.js"
+      - "src/ui/graphicsStartup.js"
+      - "src/ui/sessionActions.js"
+      - "src/ui/touchFlightPad.js"
       - "src/ui/hudFormatters.js"
       - "src/ui/reticleOverlay.js"
       - "src/ui/spectrographCanvas.js"
@@ -147,3 +151,25 @@ invariants:
       constructor: "buildSpaceMotionDustVerts"
       paths:
         - "src/main.js"
+
+  - id: main-observes-visible-viewport
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/main.js"
+      pattern: "createHudController"
+    dependency:
+      constructor: "observeGameViewport"
+      paths:
+        - "src/main.js"
+
+  - id: hud-uses-multitouch-pad
+    kind: dependency-presence
+    severity: high
+    arming:
+      path: "src/ui/hudController.js"
+      pattern: "createHudController"
+    dependency:
+      constructor: "createTouchFlightPad"
+      paths:
+        - "src/ui/hudController.js"

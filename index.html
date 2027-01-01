@@ -10,8 +10,9 @@
     <link rel="stylesheet" href="./src/styles/app.css" />
   </head>
   <body>
-    <canvas id="md-canvas"></canvas>
-    <canvas id="md-reticle-canvas"></canvas>
+    <div id="startup" role="status">Initializing the universe…</div>
+    <canvas id="md-canvas" aria-label="Universe view. Drag to orbit and scroll or pinch to zoom."></canvas>
+    <canvas id="md-reticle-canvas" aria-hidden="true"></canvas>
     <div id="md-hud" class="hud-root"></div>
     <script type="module" src="./src/main.js"></script>
   </body>
