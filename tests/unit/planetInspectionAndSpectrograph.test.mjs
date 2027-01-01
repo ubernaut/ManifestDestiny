@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPH_SURFACE_PATCH_N, computeInteriorSummary, isEligibleForSphGeology } from '../../src/sim/planetInspectionSim.js';
+import { formatCentralPressureGpa, formatInteriorLegendRows } from '../../src/ui/interiorCanvas.js';
 import { formatBodyOrbitLabel, formatStarSpectralCode } from '../../src/ui/hudController.js';
 import { M_EARTH_KG, R_EARTH_M } from '../../src/core/universeConstants.js';
 
@@ -43,4 +44,40 @@ test('HUD label helpers show Moon instead of 0.00 AU and exact ULG2 spectralCode
 
 test('SPH_SURFACE_PATCH_N matches ULG2 sample_tectonic_field 256x256 stride', () => {
   assert.equal(SPH_SURFACE_PATCH_N, 256);
+});
+
+test('computeInteriorSummary preserves exact 0 gasEnvelopeFrac on airless iron asteroids', () => {
+  const ast = computeInteriorSummary({
+    planetClass: 'iron-asteroid',
+    radiusKm: 45,
+    massKg: 2.4e18,
+    coalescedComposition: {
+      feFrac: 0.48,
+      silicateFrac: 0.44,
+      carbonFrac: 0.06,
+      h2oIceFrac: 0.02,
+      superVolFrac: 0,
+      gasEnvelopeFrac: 0
+    }
+  });
+  assert.equal(ast.layers.envelopeFrac, 0);
+  assert.ok(Math.abs(ast.layers.coreFrac - 0.48) < 1e-6);
+  assert.ok(Math.abs(ast.layers.coreFrac + ast.layers.mantleFrac + ast.layers.crustOceanFrac - 1.0) < 1e-6);
+  assert.ok(ast.centralPressureGpa > 0.005 && ast.centralPressureGpa < 0.02, `expected ~11 MPa, got ${ast.centralPressureGpa} GPa`);
+});
+
+test('formatCentralPressureGpa and formatInteriorLegendRows format micro-G asteroids in MPa/kPa with 2-decimal g', () => {
+  assert.equal(formatCentralPressureGpa(0.0112), '11.2 MPa');
+  assert.equal(formatCentralPressureGpa(0.0004), '400 kPa');
+  assert.equal(formatCentralPressureGpa(118.84), '118.8 GPa');
+  const rows = formatInteriorLegendRows({
+    layers: { coreFrac: 0.48, mantleFrac: 0.47, crustOceanFrac: 0.05, envelopeFrac: 0 },
+    centralPressureGpa: 0.0112,
+    surfaceGravityMS2: 0.079,
+    meanDensityKgM3: 6290,
+    dynamoActive: false
+  }, false);
+  assert.ok(rows[2].text.includes('Env 0%'));
+  assert.ok(rows[3].text.includes('P_c 11.2 MPa · Weak'));
+  assert.ok(rows[4].text.includes('g=0.08 m/s²'));
 });

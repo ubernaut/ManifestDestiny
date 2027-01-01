@@ -28,12 +28,27 @@ export function computeInteriorSummary(bodySpec = {}) {
 
   const comp = bodySpec.coalescedComposition || {};
   const prof = bodySpec.elementalProfile?.condensates || {};
-  const fe = Math.max(0, Number(comp.feFrac ?? prof.feFrac) || 0.25);
-  const sil = Math.max(0, Number(comp.silicateFrac ?? comp.silFrac ?? prof.silFrac) || 0.45);
-  const carb = Math.max(0, Number(comp.carbonFrac ?? prof.carbonFrac) || 0.06);
-  const h2o = Math.max(0, Number(comp.h2oIceFrac ?? comp.h2oFrac ?? prof.h2oFrac) || 0.14);
-  const vol = Math.max(0, Number(comp.superVolFrac ?? prof.superVolFrac) || 0.05);
-  const gas = Math.max(0, Number(comp.gasEnvelopeFrac ?? comp.gasEnvFrac ?? prof.gasEnvFrac) || 0.05);
+  const rawVals = [
+    comp.feFrac ?? prof.feFrac,
+    comp.silicateFrac ?? comp.silFrac ?? prof.silFrac,
+    comp.carbonFrac ?? prof.carbonFrac,
+    comp.h2oIceFrac ?? comp.h2oFrac ?? prof.h2oFrac,
+    comp.superVolFrac ?? prof.superVolFrac,
+    comp.gasEnvelopeFrac ?? comp.gasEnvFrac ?? prof.gasEnvFrac
+  ];
+  const hasExplicitComp = rawVals.some((v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)));
+  const pickFrac = (v, fb) => {
+    if (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) {
+      return Math.max(0, Number(v));
+    }
+    return hasExplicitComp ? 0 : fb;
+  };
+  const fe = pickFrac(rawVals[0], 0.25);
+  const sil = pickFrac(rawVals[1], 0.45);
+  const carb = pickFrac(rawVals[2], 0.06);
+  const h2o = pickFrac(rawVals[3], 0.14);
+  const vol = pickFrac(rawVals[4], 0.05);
+  const gas = pickFrac(rawVals[5], 0.05);
   const sum = fe + sil + carb + h2o + vol + gas || 1;
 
   const coreFrac = fe / sum;

@@ -1046,3 +1046,13 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/continuousScaleAndMotePick.test.mjs`, `tests/unit/probeAndBlueprints.test.mjs`: Added 2 unit tests verifying exact `0` span/pitch preservation + yaw-only `endPitch` preservation, and Thorium nuclear power + exact 4-bucket mass conservation.
 - **Verification:** `npm test` **195/195 passing** (`2.00s`); `npm run build:pages` OK (`docs/` verified, `1.23s`, `7681.8 KiB`, `index-BKXE8NHd.js` `410.57 kB` / `134.91 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
 - **Next (Milestone 97 candidates):** ~42m remaining until `2027-01-01T09:24:18-09:00` — audit remaining UI/render/net files (`hudController.js`, `reticleOverlay.js`, `workshopUiController.js`, `README.md`) and keep GH Pages deployed & verified.
+
+## Milestone 97 — Airless Zero-Envelope Interior Layers, Micro-G MPa Pressure / g Parity, Wien Peak Marker & Docs Sync (Deploy #94)
+- **Changes:**
+  - `src/sim/planetInspectionSim.js`: Fixed falsy `|| 0.05` fallback in `computeInteriorSummary` so explicit `0` fractions (e.g., `gasEnvelopeFrac: 0` on airless iron asteroids) are preserved accurately instead of injecting fake `Env 5%` gas envelopes.
+  - `src/ui/interiorCanvas.js`, `src/ui/hudController.js`: Exported `formatCentralPressureGpa` (`kPa` / `MPa` / `GPa`) and `formatInteriorLegendRows` (`g=0.08 m/s²` micro-G precision, zero-fake-envelope parity), wired `formatCentralPressureGpa` into `sph-status-card`, added `intCanvas.title = sphStat.title`, and refreshed the `?` Flight & Physics Manual for Milestones 91–97.
+  - `src/ui/spectrographCanvas.js`: Added a subtle dashed golden Wien displacement peak (`λ_max`) guideline & diamond marker on stellar Planck continuum spectra.
+  - `README.md`: Synced unit test count (`197`), entry chunk (`~411 kB`), and feature list for Milestones 93–97.
+  - `tests/unit/planetInspectionAndSpectrograph.test.mjs`: Added 2 unit tests covering exact `0` `gasEnvelopeFrac` on iron asteroids and `kPa`/`MPa`/`GPa` + 2-decimal `g` formatting.
+- **Verification:** `npm test` **197/197 passing** (`1.90s`); `npm run build:pages` OK (`docs/` verified, `1.26s`, `7682.9 KiB`, `index-D7NkKj6_.js` `411.75 kB` / `135.35 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually re-audited **`14-asteroid-jagged-closeup.png`** (`Core 48% · Mantle 47% · Crust/Ice 5%`, `Env 0%`, `P_c 11.2 MPa · Weak`, `g=0.08 m/s² · ρ=6.29 g/cm³`!).
+- **Next (Milestone 98 candidates):** ~36m remaining until `2027-01-01T09:24:18-09:00` — run final audits across UI/net/workshop modules, verify clean builds & screenshots, and prepare final pre-12h wrap-up verification.

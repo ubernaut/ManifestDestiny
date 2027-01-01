@@ -151,6 +151,34 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
+  // Golden Wien displacement peak (λ_max) marker on stellar Planck curves
+  if (isStar && planck && planck.peakNm >= nmMin && planck.peakNm <= nmMax) {
+    const fPeak = (planck.peakNm - nmMin) / (nmMax - nmMin);
+    const peakX = padL + fPeak * plotW;
+    const peakY = plotY0 + (1 - Math.max(0.06, Math.min(0.96, 0.92))) * plotH;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.58)';
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.moveTo(peakX, peakY);
+    ctx.lineTo(peakX, barY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd166';
+    ctx.strokeStyle = '#070c18';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(peakX, peakY - 3.5);
+    ctx.lineTo(peakX + 3.5, peakY);
+    ctx.lineTo(peakX, peakY + 3.5);
+    ctx.lineTo(peakX - 3.5, peakY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Dashed NIR thermal blackbody emission overlay for hot magma/lava worlds (>= 950 K)
   if (!isStar && tempK >= 950 && planck) {
     const thScale = Math.max(0.25, Math.min(0.85, (tempK - 850) / 1400));

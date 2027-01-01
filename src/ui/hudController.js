@@ -7,7 +7,7 @@ import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
 import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, computeJeansAtmosphericRetention, computeStellarPreviewMetrics, detectOrbitalResonances } from '../core/orbitalTelemetry.js';
 import { computeWienPeakNm, drawOrbitalSpectrograph } from './spectrographCanvas.js';
-import { drawInteriorCrossSection } from './interiorCanvas.js';
+import { drawInteriorCrossSection, formatCentralPressureGpa } from './interiorCanvas.js';
 import {
   filterSystemBodies,
   formatAtmosphereEntryBrief,
@@ -440,8 +440,8 @@ export function createHudController({
   helpHead.append(helpClose);
     const sections = [
       { title: '40-OOM Continuous Navigation', text: 'Scroll wheel, 2-finger pinch, or bottom Scale Ladder pills (hover for SI span) zoom smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Watch flat ΛCDM Friedmann H(z) & q(z) expansion/cooling to 16.0 Gyr, then click golden/emerald galaxy halos to switch spiral galaxies (burst briefly then freeze in place). Sort the star roster by Catalog, Mass, [Fe/H], or Multi-star, inspect multi-star spectral & combined luminosity with Hayashi frost line / HZ previews, click ANY live star mote (double-click to dive), watch the protoplanetary disk Myr timeline & 3 condensation fronts (Tar 425 K, H₂O 170 K, CO₂ 75 K) during Nebular Genesis, or click the emerald HZ: button to frame a system’s Kopparapu Habitable Zone.' },
-      { title: '3D SPH Geology & Planetary Landing', text: 'Filter worlds by All, HZ, Solid, or Rich and inspect HZ/MMR/Tidal badges, Hill/Roche/rigidity-scaled tidal-lock & Peale-Cassen-Reynolds tidal heating, Jeans-escape physics, radiative T_eq/ΔT_GH balance, observatory VIS|NIR spectrograph, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then hover Deploy & Land / Land on Planet Surface for pre-landing atmospheric entry & return-Δv advisories before descending onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, track waypoint ETA, wind vane & contrast-pill 120m Surface Radar, hover ↑ Launch to Orbit (and Field Workshop Ascent Go/No-Go) for ascent Δv budget, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
-      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H harvest/drill, F follow/overview, G back to galaxy, B Workshop, context-aware Escape (overlays → part → autopilot). Features curved heliocentric & planetocentric Hohmann transfers with synodic launch-window highlights, next-window countdown tooltips, proportional thruster acoustics, zero-duplicate off-screen edge chevrons, geometric planetary umbra eclipses (3D shadow cones & indigo orbit arcs), 10-class harvesting, autonomous Child VNProbe fleets (auto-retargeting on node depletion), bulk-first Jettison Excess cargo trim, 49 ULG2 materials, 9 blueprints ([All|Ready|Eng|Ops], incl. SiC/C Thermal Radiators), 4 Ship Class Refits with live specs, 4-bucket craft mass bar, 3D part nudging + live mass/yaw transform readout + Mirror ±X / Clone / Rot Y 45° + resource-consistent Undo/Redo (Ctrl+Z/Y, Del recycle), mobile Tabbed HUD Drawer (<=900px), and topbar Invite Callsign & Room Switcher.' }
+      { title: '3D SPH Geology & Planetary Landing', text: 'Filter worlds by All, HZ, Solid, or Rich and inspect HZ/MMR/Tidal badges, Hill/Roche/rigidity-scaled tidal-lock & Peale-Cassen-Reynolds tidal heating, Jeans-escape physics (micro-G m/s precision), radiative T_eq/ΔT_GH balance, observatory VIS|NIR spectrograph with exact Planck/Wien λ_max curves & golden star peak markers, airless zero-envelope interiors with I/MR² & MPa/kPa central pressure, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then hover Deploy & Land / Land on Planet Surface for pre-landing atmospheric entry & return-Δv advisories before descending onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, track waypoint ETA, wind vane & contrast-pill 120m Surface Radar, hover ↑ Launch to Orbit (and Field Workshop Ascent Go/No-Go) for ascent Δv budget, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
+      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H harvest/drill, F follow/overview, G back to galaxy, B Workshop, context-aware Escape (overlays → part → autopilot). Features curved heliocentric & planetocentric Hohmann transfers with synodic launch-window highlights, next-window countdown tooltips, proportional thruster acoustics, zero-duplicate off-screen edge chevrons, geometric planetary umbra eclipses (3D shadow cones & indigo orbit arcs), 10-class harvesting (incl. sub-Neptune He-3), autonomous Child VNProbe fleets (auto-retargeting on node depletion), bulk-first Jettison Excess cargo trim (proportional isotope scaling), 49 ULG2 materials (incl. Thorium nuclear cells), 9 blueprints ([All|Ready|Eng|Ops], incl. SiC/C Thermal Radiators), 4 Ship Class Refits with live specs, 4-bucket craft mass bar, 3D part nudging + live mass/yaw transform readout + Mirror ±X / Clone / Rot Y 45° + resource-consistent Undo/Redo (Ctrl+Z/Y, Del recycle), mobile Tabbed HUD Drawer (<=900px), and topbar Invite Callsign & Room Switcher.' }
     ];
   helpCard.append(helpHead);
   for (const sec of sections) {
@@ -923,7 +923,7 @@ export function createHudController({
         iCard.append(
           el('div', 'item-sub', sphStat.text),
           el('div', 'item-sub', `Core ${Math.round(intr.layers.coreFrac * 100)}% · Mantle ${Math.round(intr.layers.mantleFrac * 100)}% · Crust/Ice ${Math.round(intr.layers.crustOceanFrac * 100)}%`),
-          el('div', 'item-sub', `P_c: ${intr.centralPressureGpa.toFixed(1)} GPa · Dynamo: ${intr.dynamoActive ? 'Active' : 'Weak'}`)
+          el('div', 'item-sub', `P_c: ${formatCentralPressureGpa(intr.centralPressureGpa)} · Dynamo: ${intr.dynamoActive ? 'Active' : 'Weak'}`)
         );
         rightPanel.append(iCard);
 
@@ -935,6 +935,7 @@ export function createHudController({
         intCanvas.style.borderRadius = '6px';
         intCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
         intCanvas.dataset.testid = 'interior-cutaway';
+        intCanvas.title = sphStat.title;
         drawInteriorCrossSection(intCanvas, intr, sel);
         rightPanel.append(intCanvas);
       }

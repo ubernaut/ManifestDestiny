@@ -2,6 +2,32 @@
 // Draws physically scaled core, silicate/ice mantle, crust/ocean, gas envelope,
 // and dipolar magnetic field arcs whenever `interior.dynamoActive` is true.
 
+export function formatCentralPressureGpa(pGpa) {
+  const p = Math.max(0, Number(pGpa) || 0);
+  if (p < 0.001) return `${Math.max(1, Math.round(p * 1e6))} kPa`;
+  if (p < 0.1) return `${(p * 1000).toFixed(1)} MPa`;
+  return `${p.toFixed(1)} GPa`;
+}
+
+export function formatInteriorLegendRows(interior, isGas = false) {
+  const layers = interior?.layers || {};
+  const coreFrac = Math.max(0, Number(layers.coreFrac) || 0);
+  const mantleFrac = Math.max(0, Number(layers.mantleFrac) || 0);
+  const crustFrac = Math.max(0, Number(layers.crustOceanFrac) || 0);
+  const envFrac = Math.max(0, Number(layers.envelopeFrac) || 0);
+  const g = Math.max(0, Number(interior?.surfaceGravityMS2) || 0);
+  const gStr = g < 1 ? g.toFixed(2) : g.toFixed(1);
+  const pStr = formatCentralPressureGpa(interior?.centralPressureGpa);
+  const rhoStr = ((Number(interior?.meanDensityKgM3) || 0) / 1000).toFixed(2);
+  return [
+    { color: '#ffb74d', text: `Core    ${Math.round(coreFrac * 100)}% (Fe/Ni)` },
+    { color: isGas ? '#7b9ec9' : '#c05a2d', text: `Mantle  ${Math.round(mantleFrac * 100)}%` },
+    { color: isGas ? '#8eb8e8' : '#5aa6e8', text: `Shell   ${Math.round(crustFrac * 100)}% · Env ${Math.round(envFrac * 100)}%` },
+    { color: interior?.dynamoActive ? '#4ec8ff' : '#93a7c8', text: `P_c ${pStr} · ${interior?.dynamoActive ? 'Dynamo ON' : 'Weak'}` },
+    { color: '#dbeeff', text: `g=${gStr} m/s² · ρ=${rhoStr} g/cm³` }
+  ];
+}
+
 export function drawInteriorCrossSection(canvas, interior, bodySpec = {}) {
   if (!canvas || !interior) return;
   const ctx = canvas.getContext('2d');
@@ -100,13 +126,7 @@ export function drawInteriorCrossSection(canvas, interior, bodySpec = {}) {
   ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
   ctx.textBaseline = 'middle';
 
-  const rows = [
-    { color: '#ffb74d', text: `Core    ${Math.round(coreFrac * 100)}% (Fe/Ni)` },
-    { color: isGas ? '#7b9ec9' : '#c05a2d', text: `Mantle  ${Math.round(mantleFrac * 100)}%` },
-    { color: isGas ? '#8eb8e8' : '#5aa6e8', text: `Shell   ${Math.round(crustFrac * 100)}% · Env ${Math.round(envFrac * 100)}%` },
-    { color: interior.dynamoActive ? '#4ec8ff' : '#93a7c8', text: `P_c ${interior.centralPressureGpa.toFixed(1)} GPa · ${interior.dynamoActive ? 'Dynamo ON' : 'Weak'}` },
-    { color: '#dbeeff', text: `g=${interior.surfaceGravityMS2.toFixed(1)} m/s² · ρ=${(interior.meanDensityKgM3 / 1000).toFixed(2)} g/cm³` }
-  ];
+  const rows = formatInteriorLegendRows(interior, isGas);
 
   rows.forEach((r, idx) => {
     const ry = 11 + idx * 14;
