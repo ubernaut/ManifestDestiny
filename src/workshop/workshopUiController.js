@@ -3,6 +3,7 @@
 // supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
 // 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
 import { formatMassKg } from '../sim/resourceEconomy.js';
+import { computeProbePropulsionBudget } from '../core/orbitalTelemetry.js';
 import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
 
 function el(tag, className = '', text = '') {
@@ -108,6 +109,12 @@ export function createWorkshopUiController({
     const flux = Number(getLocalFluxWM2?.()) || 1361;
     const caps = bridge.getCapabilities(flux);
     const invSnap = inventory.snapshot();
+    const propBudget = computeProbePropulsionBudget({
+      dryMassKg: caps.totalMassKg,
+      cargoMassKg: invSnap.totalMassKg,
+      thrustN: caps.thrustN,
+      powerW: caps.powerW
+    });
     const catalog = bridge.getCatalogChoices();
 
     const header = el('h2', '', 'Workshop Fabricator');
@@ -140,7 +147,7 @@ export function createWorkshopUiController({
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
       el('div', 'item-sub', `Power: ${(caps.powerW / 1000).toFixed(2)} kW (Solar ${(caps.solarPowerW / 1000).toFixed(2)} kW${caps.nuclearPowerW > 0 ? ` · Nuc ${(caps.nuclearPowerW / 1000).toFixed(0)} kW` : ''})`),
-      el('div', 'item-sub', `Cargo: ${formatMassKg(invSnap.totalMassKg)} / ${formatMassKg(invSnap.maxCapacityKg)}`)
+      el('div', 'item-sub', `Cargo: ${formatMassKg(invSnap.totalMassKg)} / ${formatMassKg(invSnap.maxCapacityKg)} · Δv ${(propBudget.deltaVMS / 1000).toFixed(1)} km/s (I_sp ${Math.round(propBudget.ispS)} s)`)
     );
     const shareRow = el('div', 'btn-row');
     const shareBtn = el('button', 'btn', 'Share Mesh');

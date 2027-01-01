@@ -128,6 +128,9 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
 
   // 5a. Capture habitable ocean / super-earth SPH world closeup if present in first system
   const habitableBodyId = await page.evaluate(() => {
+    const summary = window.__manifestDestiny.getState().bodiesSummary || [];
+    const atmo = summary.find((b) => !b.isStar && b.radiusKm < 16_000 && b.surfacePressurePa >= 500);
+    if (atmo) return atmo.id;
     const btns = Array.from(document.querySelectorAll('[data-testid^="body-"]'));
     for (const b of btns) {
       const txt = b.textContent?.toLowerCase() || '';

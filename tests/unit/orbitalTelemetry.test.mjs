@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
+import { G0_SI, G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -102,4 +102,32 @@ test('computeProbeThermalEquilibriumK flags Warm and Thermal Alert regimes accur
   assert.equal(hotStar.status, 'Warm');
   const reactorOverload = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 500_000, surfaceAreaM2: 18 });
   assert.equal(reactorOverload.status, 'Thermal Alert');
+});
+
+test('computeProbePropulsionBudget matches exact Tsiolkovsky formula and Earth TWR', () => {
+  const empty = computeProbePropulsionBudget({ dryMassKg: 10_000, cargoMassKg: 0, thrustN: 120_000, powerW: 15_000 });
+  assert.equal(empty.propellantKg, 0);
+  assert.equal(empty.deltaVMS, 0);
+  assert.ok(Math.abs(empty.ispS - empty.vExhaustMS / G0_SI) < 1e-6);
+
+  const ratio2 = computeProbePropulsionBudget({
+    dryMassKg: 10_000,
+    cargoMassKg: 40_000,
+    thrustN: 200_000,
+    powerW: 50_000,
+    localG: 9.81,
+    reactionMassFrac: 0.25
+  });
+  assert.equal(ratio2.propellantKg, 10_000);
+  assert.ok(Math.abs(ratio2.deltaVMS - ratio2.vExhaustMS * Math.LN2) < 1e-6);
+  assert.ok(Math.abs(ratio2.twr - 200_000 / (50_000 * 9.81)) < 1e-6);
+
+  const moreCargo = computeProbePropulsionBudget({
+    dryMassKg: 10_000,
+    cargoMassKg: 80_000,
+    thrustN: 200_000,
+    powerW: 50_000,
+    reactionMassFrac: 0.25
+  });
+  assert.ok(moreCargo.deltaVMS > ratio2.deltaVMS);
 });

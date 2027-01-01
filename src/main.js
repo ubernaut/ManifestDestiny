@@ -69,7 +69,12 @@ import {
   buildTransferArcPoints,
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
-import { computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbeThermalEquilibriumK } from './core/orbitalTelemetry.js';
+import {
+  computeLocalStellarFluxWM2,
+  computeProbeOrbitalTelemetry,
+  computeProbePropulsionBudget,
+  computeProbeThermalEquilibriumK
+} from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -1082,6 +1087,13 @@ async function boot() {
       wastePowerW: capsNow.powerW * (probeState.miningActive ? 0.35 : 0.14) + (capsNow.nuclearPowerW || 0) * 0.25,
       surfaceAreaM2: capsNow.radiatorAreaM2 || 18
     });
+    const propulsionBudget = computeProbePropulsionBudget({
+      dryMassKg: capsNow.totalMassKg,
+      cargoMassKg: inventory.totalMassKg(),
+      thrustN: capsNow.thrustN,
+      powerW: capsNow.powerW,
+      localG: orbitalTelemetry?.localG || 0
+    });
     const colony = computeColonyProgression({
       probePowerW: capsNow.powerW,
       childProbeCount: childFleet.listProbes().length,
@@ -1123,6 +1135,7 @@ async function boot() {
       capabilities: capsNow,
       localSolarFluxWM2,
       probeThermal,
+      propulsionBudget,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
       orbitalTelemetry,
@@ -1465,6 +1478,28 @@ async function boot() {
           surfaceAreaM2: c.radiatorAreaM2 || 18
         });
       })(),
+      propulsionBudget: (() => {
+        const fl = getCurrentLocalSolarFluxWM2();
+        const c = workshopBridge.getCapabilities(fl);
+        const tgt = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        const ot = tgt ? computeProbeOrbitalTelemetry(probeState, tgt) : null;
+        return computeProbePropulsionBudget({
+          dryMassKg: c.totalMassKg,
+          cargoMassKg: inventory.totalMassKg(),
+          thrustN: c.thrustN,
+          powerW: c.powerW,
+          localG: ot?.localG || 0
+        });
+      })(),
+      bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
+        id: b.id,
+        name: b.name || b.id,
+        planetClass: b.planetClass || b.kind || '',
+        isStar: Boolean(b.isStar),
+        radiusKm: Math.round(Number(b.radiusKm) || (Number(b.radiusM) || 0) / 1000),
+        surfacePressurePa: Math.round(Number(b.surfacePressurePa) || 0),
+        tempK: Math.round(Number(b.tempK) || 0)
+      })),
       net: net.getSnapshot(),
       colony: computeColonyProgression({
         probePowerW: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()).powerW,

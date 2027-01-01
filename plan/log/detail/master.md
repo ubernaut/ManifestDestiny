@@ -360,6 +360,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **73/73 passing**; `npm run build:pages` OK (`docs/` verified, `1.12s`, `7560.9 KiB`, `index` `286.84 kB`); `npm run test:e2e` **3/3 passing** (including `probe-thermal-readout` & `land-on-planet` bounding box checks); visually audited **`06-probe-4m-true-scale.png`** and **`15-planet-surface-landed.png`** (`15d` skipped because system 1 seed didn't include a matching atmospheric label).
 - **Next (Milestone 27 candidates):** Deterministically find/land on an atmospheric world in E2E (or print first-system planet classes to target `pressurePa > 200 Pa`) to visually audit `15d-atmospheric-surface-landing.png` Mie/Rayleigh twilight glow; carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance check on terrain; WebGPU memory/disposal audit across repeated landings.
 
+### Milestone 27 — Tsiolkovsky Delta-v Budget, Multi-Landing WebGPU Stress, Atmospheric Landing Audit & README Refresh (Deploy #26)
+
+- **First-principles propulsion budget (`src/core/orbitalTelemetry.js`, `src/main.js`, `src/ui/hudController.js`, `src/workshop/workshopUiController.js`):**
+  - Exported `G0_SI` and pure `computeProbePropulsionBudget` computing MPD/Lorentz `vExhaustMS`, `ispS`, `propellantKg`, `wetMassKg`, Tsiolkovsky `deltaVMS`, and local `twr`.
+  - Displayed compactly on `#md-probe-live-mass` (`10.49 t · 819 kN · Δv 0.0 km/s`, streamed in-place at 60 fps, keeping `Land on Planet Surface` cleanly above the 720p fold!) and inside the Workshop Fabricator `Cargo` summary (`Δv` & `I_sp`).
+- **Multi-landing WebGPU stress & atmospheric surface audit (`tests/e2e/cycleStability.e2e.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`, `src/main.js`):**
+  - Exposed compact `bodiesSummary` on `window.__manifestDestiny.getState()`.
+  - Extended `cycleStability.e2e.mjs` to perform `>= 2` full `PLANET_SURFACE` GPU terrain/SPH allocations & disposals across 4 star cycles with zero console/page errors (`47.3s`), and deterministically captured **`15d-atmospheric-surface-landing.png`** (**`Draco-553 b (Greenhouse)`**, **`61.093 atm · 781 K`**, amber Mie/Rayleigh sky + horizon haze + `ATMOSPHERIC ENTRY · RETRO-BURN` plasma veil!).
+  - Updated `README.md` documenting surface sky ephemeris, Keplerian/irradiance/thermal/Tsiolkovsky telemetry, `requestSync()`, and Vite 8 vendor chunk-splitting.
+- **Verification:** `npm test` **74/74 passing**; `npm run build:pages` OK (`docs/` verified, `1.31s`, `7562.7 KiB`, `index` `288.68 kB`); `npm run test:e2e` **3/3 passing** (`2.0m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`**, **`06-probe-4m-true-scale.png`**, and **`15c-field-workshop-on-surface.png`**.
+- **Next (Milestone 28 candidates):** Investigate floating/horizon boulder height offset spotted on **`15d-atmospheric-surface-landing.png`** (likely ULG2 `boulderVertBuf` Y placement vs curved planet horizon droop at `Alt: 31.6 m`); carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance check on terrain; tone-mapped `SURFACE_SKY_WGSL` contrast refinement under ultra-high pressure (`60+ atm`) greenhouse skies.
+
 
 
 

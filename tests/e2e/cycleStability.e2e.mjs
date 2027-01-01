@@ -18,6 +18,9 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
 
   const visitedStars = new Set();
+  let landedCount = 0;
+  let capturedAtmo = false;
+  const shotDir = 'test-results/screenshots';
   for (let cycle = 0; cycle < 4; cycle += 1) {
     await page.getByTestId(`star-${cycle}`).click();
     await page.getByTestId('simulate-star').click();
@@ -30,16 +33,47 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
 
     await page.getByTestId('neb-complete').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'SYSTEM_PREVIEW', { timeout: 30_000 });
+    await page.waitForTimeout(350);
     const st = await page.evaluate(() => window.__manifestDestiny.getState());
     const cam = await page.evaluate(() => window.__manifestDestiny.getCameraState());
     expect(Number.isFinite(cam.log10SpanM)).toBe(true);
     expect(st.system.planetCount).toBeGreaterThanOrEqual(1);
     visitedStars.add(st.sm.selectedSystemId);
 
+    const bodies = st.bodiesSummary || [];
+    const atmoBody = !capturedAtmo
+      ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000 && b.surfacePressurePa >= 500)
+      : null;
+    const landTarget = atmoBody
+      || ((cycle === 0 || cycle === 2) ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000) : null);
+
+    if (landTarget) {
+      await page.getByTestId(`body-${landTarget.id}`).click();
+      await page.waitForTimeout(250);
+      const canLand = await page.getByTestId('deploy-and-land').isVisible().catch(() => false)
+        && await page.getByTestId('deploy-and-land').isEnabled().catch(() => false);
+      if (canLand) {
+        await page.getByTestId('deploy-and-land').click();
+        await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
+        await page.waitForTimeout(600);
+        if (atmoBody && landTarget.id === atmoBody.id && !capturedAtmo) {
+          await page.screenshot({ path: `${shotDir}/15d-atmospheric-surface-landing.png` });
+          capturedAtmo = true;
+        }
+        landedCount += 1;
+        await page.getByTestId('launch-to-orbit').click();
+        await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
+        await page.getByTestId('probe-back-galaxy').click();
+        await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
+        continue;
+      }
+    }
+
     await page.getByTestId('back-to-galaxy').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
   }
 
   expect(visitedStars.size).toBe(4);
+  expect(landedCount).toBeGreaterThanOrEqual(2);
   expect(errors, `Stress test runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

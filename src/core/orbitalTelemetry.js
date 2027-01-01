@@ -2,6 +2,7 @@
 // for VNProbe relative to its system stars and target body.
 // Pure DOM-free module suitable for HUD telemetry, Workshop physics, and Node unit tests.
 export const G_SI = 6.67430e-11;
+export const G0_SI = 9.80665;
 export const L_SUN_W = 3.828e26;
 export const SIGMA_SB_SI = 5.670374419e-8;
 
@@ -63,6 +64,42 @@ export function computeProbeThermalEquilibriumK({
     absorbedSolarW,
     wasteHeatW,
     status
+  });
+}
+
+/**
+ * First-principles Tsiolkovsky delta-v & MPD/Lorentz electric propulsion budget.
+ * Uses a conservative fraction (`reactionMassFrac`) of harvested cargo as reaction mass.
+ */
+export function computeProbePropulsionBudget({
+  dryMassKg = 10_000,
+  cargoMassKg = 0,
+  thrustN = 120_000,
+  powerW = 15_000,
+  localG = 0,
+  reactionMassFrac = 0.25
+} = {}) {
+  const dry = Math.max(50, Number(dryMassKg) || 10_000);
+  const cargo = Math.max(0, Number(cargoMassKg) || 0);
+  const thrust = Math.max(1, Number(thrustN) || 120_000);
+  const power = Math.max(1, Number(powerW) || 15_000);
+  const frac = Math.max(0, Math.min(1, Number(reactionMassFrac) ?? 0.25));
+  const vExhaustMS = Math.max(18_000, Math.min(120_000, (2 * 0.72 * power) / Math.max(1, thrust * 0.002)));
+  const ispS = vExhaustMS / G0_SI;
+  const propellantKg = cargo * frac;
+  const wetMassKg = dry + propellantKg;
+  const deltaVMS = propellantKg > 0 ? vExhaustMS * Math.log(wetMassKg / dry) : 0;
+  const twr = (Number(localG) > 0 && Number.isFinite(Number(localG)))
+    ? thrust / ((dry + cargo) * Number(localG))
+    : null;
+  return Object.freeze({
+    dryMassKg: dry,
+    propellantKg,
+    wetMassKg,
+    vExhaustMS,
+    ispS,
+    deltaVMS,
+    twr
   });
 }
 
