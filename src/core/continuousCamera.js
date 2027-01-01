@@ -259,7 +259,7 @@ export function createContinuousCameraController({
       targetLog10SpanM = log10SpanM;
       targetYaw = yaw;
       targetPitch = pitch;
-      targetCenterBlend = centerBlend;
+      targetCenterBlend = log10SpanM < 23.0 ? 0.0 : centerBlend;
       targetFocusWorldM = [...focusWorldM];
     }
   }
@@ -287,7 +287,9 @@ export function createContinuousCameraController({
     const startPitch = pitch;
     const endPitch = toPitch !== undefined ? clamp(Number(toPitch), -1.42, 1.42) : startPitch;
     const startCenterBlend = centerBlend;
-    const endCenterBlend = toCenterBlend !== undefined ? clamp(Number(toCenterBlend), 0, 1) : startCenterBlend;
+    const endCenterBlend = toCenterBlend !== undefined
+      ? clamp(Number(toCenterBlend), 0, 1)
+      : (endSpan < 23.0 ? 0.0 : targetCenterBlend);
     const startFocus = [...focusWorldM];
     const endFocus = Array.isArray(toFocus)
       ? [Number(toFocus[0]) || 0, Number(toFocus[1]) || 0, Number(toFocus[2]) || 0]
@@ -421,6 +423,9 @@ export function createContinuousCameraController({
       log10SpanM += (targetLog10SpanM - log10SpanM) * k;
       yaw += (targetYaw - yaw) * k;
       pitch += (targetPitch - pitch) * k;
+      if (log10SpanM < 22.8 && targetCenterBlend > 0) {
+        targetCenterBlend = 0.0;
+      }
       centerBlend += (targetCenterBlend - centerBlend) * k;
       // Lock focusWorldM directly onto live target so moving planets & 4 m probes never lag out of frame!
       focusWorldM = [...targetFocusWorldM];

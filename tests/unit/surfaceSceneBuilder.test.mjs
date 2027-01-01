@@ -8,7 +8,8 @@ import {
 import {
   formatOrbitalDisplay,
   formatProbePowerLine,
-  formatProbeTargetLine
+  formatProbeTargetLine,
+  formatProbeThermalDisplay
 } from '../../src/ui/hudController.js';
 
 test('formatProbePowerLine switches to compact Warp without superluminal speed', () => {
@@ -25,6 +26,29 @@ test('formatProbePowerLine switches to compact Warp without superluminal speed',
   assert.equal(cruising, 'Power: 15.1 kW (Solar 0.1) · Warp');
   assert.ok(cruising.length <= 40);
   assert.ok(!cruising.includes('km/s'));
+
+  const nucOnly = formatProbePowerLine(
+    { powerW: 11_377_000, solarPowerW: 0, nuclearPowerW: 11_362_000 },
+    { autopilotApproach: true, transferPlan: { elapsedS: 0.5, durationS: 3.5 } }
+  );
+  assert.equal(nucOnly, 'Power: 11.4 MW (Nuc 11.4M) · Warp');
+  assert.ok(nucOnly.length <= 40);
+
+  const nucMixed = formatProbePowerLine(
+    { powerW: 13_100_000, solarPowerW: 1_700_000, nuclearPowerW: 11_400_000 },
+    { autopilotApproach: true, transferPlan: { elapsedS: 0.5, durationS: 3.5 } }
+  );
+  assert.equal(nucMixed, 'Power: 13.1 MW (1.7M·Nuc 11.4M) · Warp');
+  assert.ok(nucMixed.length <= 40);
+
+  const nucUmbra = formatProbeThermalDisplay(
+    0,
+    { equilibriumTempK: 1512, status: 'Thermal Alert', absorbedSolarW: 0, wasteHeatW: 2_840_000 },
+    null,
+    { inUmbra: true, occluderName: 'Aurelia-395 b' }
+  );
+  assert.match(nucUmbra.title, /Reactor waste heat \(in Aurelia-395 b umbra\)/);
+  assert.equal(nucUmbra.color, '#ff7b88');
 });
 
 test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line transfer telemetry', () => {

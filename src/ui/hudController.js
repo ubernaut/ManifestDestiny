@@ -69,7 +69,11 @@ export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solar
     ? '#ff7b88'
     : (status === 'Warm' ? '#fbbf24' : '');
   let extraTitle = '';
-  if (status !== 'Thermal Alert') {
+  if (status === 'Thermal Alert' && flux < 50 && (Number(probeThermal?.wasteHeatW) || 0) > 10_000) {
+    extraTitle = eclipse?.inUmbra
+      ? ` · Reactor waste heat (in ${eclipse.occluderName || 'Planet'} umbra)`
+      : ' · Reactor waste heat';
+  } else if (status !== 'Thermal Alert') {
     if (eclipse?.inUmbra) {
       status = 'Umbra';
       color = '#93c5fd';
@@ -158,9 +162,24 @@ export function formatProbePowerLine(capabilities, probeState) {
   const powerW = Number(capabilities?.powerW) || 0;
   const solarW = Number(capabilities?.solarPowerW) || 0;
   const nucW = Number(capabilities?.nuclearPowerW) || 0;
-  const pStr = powerW >= 100_000 ? `${(powerW / 1000).toFixed(0)} kW` : `${(powerW / 1000).toFixed(1)} kW`;
-  const solStr = solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}` : `${(solarW / 1000).toFixed(1)}`;
-  const detail = nucW > 0 ? `Sol ${solStr} · Nuc ${(nucW / 1000).toFixed(0)}` : `Solar ${solStr}`;
+  const pStr = powerW >= 1e6
+    ? `${(powerW / 1e6).toFixed(1)} MW`
+    : (powerW >= 100_000 ? `${(powerW / 1000).toFixed(0)} kW` : `${(powerW / 1000).toFixed(1)} kW`);
+  let detail;
+  if (nucW > 0) {
+    const nucStr = nucW >= 1e6 ? `${(nucW / 1e6).toFixed(1)}M` : `${(nucW / 1000).toFixed(0)}`;
+    if (solarW < Math.max(500, nucW * 0.01)) {
+      detail = `Nuc ${nucStr}`;
+    } else {
+      const solBrief = solarW >= 1e6
+        ? `${(solarW / 1e6).toFixed(1)}M`
+        : (solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}k` : `${(solarW / 1000).toFixed(1)}`);
+      detail = `${solBrief}·Nuc ${nucStr}`;
+    }
+  } else {
+    const solStr = solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}` : `${(solarW / 1000).toFixed(1)}`;
+    detail = `Solar ${solStr}`;
+  }
   const base = `Power: ${pStr} (${detail})`;
   if (probeState?.autopilotApproach && probeState?.transferPlan) {
     return `${base} · Warp`;

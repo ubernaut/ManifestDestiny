@@ -201,4 +201,32 @@ test('wrapPeriodicMpc and centerBlend keep observer centered inside spherical Co
   assert.equal(end.centerBlend, 0.0);
   assert.ok(Math.hypot(...end.targetChart) < 1e-9);
   assert.ok(Math.abs(Math.hypot(...end.eyeChart) - 18.0) < 1e-6);
+
+  // Interrupting a Cosmic Web centerBlend 1->0 flight must still auto-zero below span 23.0
+  const camInt = createContinuousCameraController({
+    initialLog10SpanM: 24.35,
+    initialYaw: 0.3,
+    initialPitch: 0.1,
+    initialCenterBlend: 1.0
+  });
+  camInt.flyTo({ log10SpanM: 21.15, centerBlend: 0.0, durationS: 1.6 });
+  camInt.step(0.1);
+  assert.ok(camInt.getSnapshot().centerBlend > 0.9);
+  // Second flyTo omits centerBlend -> must still converge to 0.0!
+  camInt.flyTo({ log10SpanM: 1.05, durationS: 0.4 });
+  for (let i = 0; i < 12; i += 1) camInt.step(0.05);
+  const settled = camInt.getSnapshot();
+  assert.equal(settled.centerBlend, 0.0);
+  assert.ok(Math.abs(Math.hypot(...settled.eyeChart) - 18.0) < 1e-6);
+  assert.ok(Math.hypot(...settled.targetChart) < 1e-9);
+
+  // Wheel cancelFlight below 23.0 must also zero targetCenterBlend
+  const camCancel = createContinuousCameraController({
+    initialLog10SpanM: 21.5,
+    initialCenterBlend: 0.85
+  });
+  camCancel.flyTo({ log10SpanM: 20.5, durationS: 1.0 });
+  camCancel.cancelFlight();
+  for (let i = 0; i < 20; i += 1) camCancel.step(0.1);
+  assert.ok(camCancel.getSnapshot().centerBlend < 0.01);
 });

@@ -80,7 +80,7 @@ test('Superconducting Fusion Tug: Advisor harvest -> stoichiometric refit -> nuc
 
   // Frame 4 m Superconducting Fusion Tug and launch a Hohmann burn to capture the blue-white nuclear plume
   await page.getByTestId('scale-stop-probe').click();
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(950);
 
   const farTarget = bodies.find((b) => !b.isStar && b.id !== umbraTug.sm.selectedBodyId)
     || bodies.find((b) => b.isStar);
@@ -93,6 +93,9 @@ test('Superconducting Fusion Tug: Advisor harvest -> stoichiometric refit -> nuc
     { timeout: 10_000 }
   );
   await page.waitForTimeout(350);
+  const camBurn = await page.evaluate(() => window.__manifestDestiny.getCameraState());
+  expect(camBurn.centerBlend).toBeLessThan(0.05);
+  await expect(page.locator('#md-probe-live-power')).toContainText('MW');
   await page.screenshot({ path: 'test-results/screenshots/08e-fusion-tug-nuclear-plume.png' });
 
   expect(errors, `Fusion Tug E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
