@@ -384,7 +384,13 @@ export function formatProbeTargetTooltip(hohmannTransfer) {
   const nowStr = `${now >= 0 ? '+' : ''}${now}°`;
   const dv1 = ((Number(hohmannTransfer.dv1MS) || 0) / 1000).toFixed(1);
   const dv2 = ((Number(hohmannTransfer.dv2MS) || 0) / 1000).toFixed(1);
-  return `Hohmann (${hohmannTransfer.frame || 'heliocentric'}) · Δv ${dv1}+${dv2} km/s · TOF ${tofStr} · T_syn ${synStr} · Phase ${nowStr} (Opt ${optStr}${hohmannTransfer.launchWindowOpen ? ' · WINDOW OPEN' : ''})`;
+  let windowSuffix = '';
+  if (hohmannTransfer.launchWindowOpen) {
+    windowSuffix = ' · WINDOW OPEN';
+  } else if (Number.isFinite(hohmannTransfer.timeToLaunchWindowS) && hohmannTransfer.timeToLaunchWindowS > 0) {
+    windowSuffix = ` · Next window ${formatDurationS(hohmannTransfer.timeToLaunchWindowS)}`;
+  }
+  return `Hohmann (${hohmannTransfer.frame || 'heliocentric'}) · Δv ${dv1}+${dv2} km/s · TOF ${tofStr} · T_syn ${synStr} · Phase ${nowStr} (Opt ${optStr}${windowSuffix})`;
 }
 
 export function formatIsotopeLine(inventorySnap) {
@@ -490,4 +496,26 @@ export function formatSurfaceLaunchTooltip(launchBudget, propulsionBudget = null
     segs.push(`(${status})`);
   }
   return segs.join(' · ');
+}
+
+export function filterSystemBodies(bodies = [], filterMode = 'all', { hz = null, isSolidFn = null, classifyHzFn = null } = {}) {
+  const list = Array.isArray(bodies) ? bodies : [];
+  if (filterMode === 'hz') {
+    return list.filter((b) => {
+      if (!b || b.isStar) return false;
+      const cls = classifyHzFn?.(b, hz, list);
+      return Boolean(cls?.inConservativeHz || cls?.inOptimisticHz);
+    });
+  }
+  if (filterMode === 'solid') {
+    return list.filter((b) => Boolean(b && !b.isStar && isSolidFn?.(b)));
+  }
+  if (filterMode === 'rich') {
+    const sorted = list
+      .filter((b) => b && !b.isStar)
+      .sort((a, b) => (Number(b.elementalProfile?.orbitalRateMultiplier) || 1) - (Number(a.elementalProfile?.orbitalRateMultiplier) || 1));
+    const rich = sorted.filter((b) => (Number(b.elementalProfile?.orbitalRateMultiplier) || 1) >= 1.15);
+    return rich.length > 0 ? rich : sorted.slice(0, 6);
+  }
+  return [...list];
 }

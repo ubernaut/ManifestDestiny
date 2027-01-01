@@ -848,6 +848,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **157/157 passing** (`1.91s`); `npm run build:pages` OK (`docs/` verified, `1.23s`, `7658.3 KiB`, `index-C0EgVdsP.js` `386.62 kB` / `126.86 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/15d-atmospheric-surface-landing.png`** (`↑ Launch (Low Δv)` amber at `0 g` cargo, radar cleanly above toast), **`15f-geology-lander-touchdown.png`** (`↑ Launch to Orbit` normal at `25.91 t`), and **`15-planet-surface-landed.png`** (`↑ Launch (Low Δv)` amber at `1.37 t`).
 - **Next (Milestone 76 candidates):** Add translucent dark pill backing behind Surface Radar footer text (`120m · XXm/s`) for crisp legibility over bright snow/regolith terrain, verify **mobile `390×844` `.mesh-popover`** layout + screenshot, and extract **pure debug/state-snapshot helpers** from `src/main.js` (`~2,668` lines).
 
+## Milestone 76 — Surface Radar Contrast Pill, Hohmann Launch-Window Countdown & System Body Quick-Filter (Deploy #73)
+- **Changes:**
+  - `src/ui/reticleOverlay.js`: Wrapped the Surface Radar footer (`120m · XXm/s` / `120m`) in a compact dark translucent pill (`rgba(6, 12, 24, 0.80)`) with amber/blue border and crisp `#fde68a` / `#dbeeff` text.
+  - `src/core/orbitalTelemetry.js`, `src/ui/hudFormatters.js`: Added `timeToLaunchWindowS` and `timeToLaunchWindowDays` to `computeHohmannTransferTelemetry` using exact prograde relative angular rate `omegaRel = n2 - n1` (`0` when `launchWindowOpen`), and appended `Next window <dur>` inside `formatProbeTargetTooltip`.
+  - `src/ui/hudFormatters.js`, `src/ui/hudController.js`: Exported pure `filterSystemBodies(bodies, mode, opts)` (`all | hz | solid | rich`), wired `All | HZ | Solid | Rich` pills in `SYSTEM_PREVIEW` (resetting strictly when `systemSummary.systemId` changes), and lowered `bodyList.maxHeight` (`320px -> 294px`) so `Focus Selected Planet`, speed pills, and `← Back to Galaxy` remain unclipped above 720p.
+  - `tests/unit/orbitalTelemetry.test.mjs`: Added unit tests for Mars/Venus launch-window countdowns, `formatProbeTargetTooltip`, and `filterSystemBodies` (including `<1.15×` fallback).
+- **Verification:** `npm test` **159/159 passing** (`1.86s`); `npm run build:pages` OK (`docs/` verified, `1.22s`, `7660.1 KiB`, `index-C8Iae8k1.js` `388.44 kB` / `127.43 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/15d-atmospheric-surface-landing.png`** (`120m · 13m/s` amber pill spotless!), **`15f-geology-lander-touchdown.png`** (`120m` steel-blue pill spotless!), and **`04-system-preview-true-scale.png`** (`All | HZ | Solid | Rich` cleanly integrated above unclipped 720p fold!).
+- **Next (Milestone 77 candidates):** Mobile `390×844` `.mesh-popover` visual audit + screenshot, extract **pure debug/state-snapshot helper module** from `src/main.js` (`~2,668` lines), or add compact `t_wait` indicator inside `SYSTEM_PREVIEW` / `PROBE_PLAY` UI polish.
+
 
 
 

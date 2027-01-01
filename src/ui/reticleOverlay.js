@@ -985,9 +985,22 @@ export function createReticleOverlay(canvasEl) {
         ctx.restore();
       }
 
+      const footerText = hasAtmoWind ? `120m · ${Math.round(surfaceWind.speedMS)}m/s` : '120m';
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillStyle = hasAtmoWind ? 'rgba(251, 191, 36, 0.88)' : 'rgba(180, 210, 240, 0.72)';
-      ctx.fillText(hasAtmoWind ? `120m · ${Math.round(surfaceWind.speedMS)}m/s` : '120m', cx, cy + r + 10);
+      const fw = Math.ceil(ctx.measureText(footerText).width) + 10;
+      const fh = 13;
+      const fyCenter = cy + r + 10;
+      const fx = cx - fw * 0.5;
+      const fy = fyCenter - fh * 0.5;
+      ctx.fillStyle = 'rgba(6, 12, 24, 0.80)';
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.strokeStyle = hasAtmoWind ? 'rgba(251, 191, 36, 0.48)' : 'rgba(110, 178, 255, 0.36)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(fx, fy, fw, fh);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = hasAtmoWind ? '#fde68a' : '#dbeeff';
+      ctx.fillText(footerText, cx, fyCenter + 0.5);
       ctx.restore();
     }
 

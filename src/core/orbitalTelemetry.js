@@ -384,6 +384,19 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
   const currentPhaseDeg = wrapDeg180((ang2 - ang1) * (180 / Math.PI));
   const phaseErrorDeg = Math.abs(wrapDeg180(currentPhaseDeg - optimalPhaseDeg));
   const launchWindowOpen = phaseErrorDeg <= 15;
+  const omegaRel = n2 - n1;
+  let timeToLaunchWindowS = Infinity;
+  if (launchWindowOpen) {
+    timeToLaunchWindowS = 0;
+  } else if (Math.abs(omegaRel) > 1e-15) {
+    const optRad = optimalPhaseDeg * (Math.PI / 180);
+    const curRad = currentPhaseDeg * (Math.PI / 180);
+    const signedNeeded = omegaRel > 0 ? (optRad - curRad) : (curRad - optRad);
+    const twoPi = 2 * Math.PI;
+    const posAngle = ((signedNeeded % twoPi) + twoPi) % twoPi;
+    timeToLaunchWindowS = posAngle / Math.abs(omegaRel);
+  }
+  const timeToLaunchWindowDays = timeToLaunchWindowS / 86400;
 
   return Object.freeze({
     frame,
@@ -401,7 +414,9 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
     optimalPhaseDeg,
     currentPhaseDeg,
     phaseErrorDeg,
-    launchWindowOpen
+    launchWindowOpen,
+    timeToLaunchWindowS,
+    timeToLaunchWindowDays
   });
 }
 

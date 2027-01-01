@@ -9,6 +9,7 @@ import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEner
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 import {
+  filterSystemBodies,
   formatBodyClassLabel,
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
@@ -41,6 +42,7 @@ import {
 } from './hudFormatters.js';
 
 export {
+  filterSystemBodies,
   formatBodyClassLabel,
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
@@ -482,6 +484,8 @@ export function createHudController({
   let lastMissionSig = '';
   let lastSysSpeed = 1;
   let starSortMode = 'default';
+  let bodyFilterMode = 'all';
+  let lastBodyFilterSystemId = null;
   let lastNetTooltipUpdateMs = 0;
   let lastNetTooltipSig = '';
   let lastNetSnap = null;
@@ -649,40 +653,76 @@ export function createHudController({
       leftPanel.append(sLine);
     }
 
-    const bodyList = el('div', 'list-scroll');
-    bodyList.style.maxHeight = '320px';
-    for (const b of bodies) {
-      const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
-      btn.dataset.testid = `body-${b.id}`;
-      const hzClass = classifyBodyHabitableZone(b, hz, bodies);
-      const top = el('div', 'item-top');
-      const rightMeta = el('span', '');
-      rightMeta.style.display = 'inline-flex';
-      rightMeta.style.alignItems = 'center';
-      rightMeta.style.gap = '5px';
-      if (hzClass?.inConservativeHz) {
-        const badge = el('span', 'hz-badge', 'HZ');
-        badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
-        rightMeta.append(badge);
-      } else if (hzClass?.inOptimisticHz) {
-        const badge = el('span', 'hz-badge opt', 'HZ*');
-        badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
-        rightMeta.append(badge);
-      }
-      const bMmrs = !b.isStar ? (resonances[b.id] || []) : [];
-      if (bMmrs.length > 0) {
-        const bestB = bMmrs.reduce((acc, m) => (m.detunePct < acc.detunePct ? m : acc), bMmrs[0]);
-        const mmrBadge = el('span', 'mmr-badge', bestB.ratioLabel);
-        mmrBadge.title = `Mean-Motion Resonance ${bestB.ratioLabel} with ${bestB.partnerName} (${bestB.detunePct.toFixed(1)}% detune)`;
-        rightMeta.append(mmrBadge);
-      }
-      rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
-      top.append(el('span', '', b.name || b.id), rightMeta);
-      btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
-      btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
-      bodyList.append(btn);
+    if (systemSummary?.systemId && systemSummary.systemId !== lastBodyFilterSystemId) {
+      bodyFilterMode = 'all';
+      lastBodyFilterSystemId = systemSummary.systemId;
     }
-    leftPanel.append(bodyList);
+    const filterRow = el('div', 'btn-row');
+    const bodyList = el('div', 'list-scroll');
+    bodyList.style.maxHeight = '294px';
+    const renderFilteredBodyList = () => {
+      bodyList.replaceChildren();
+      const filtered = filterSystemBodies(bodies, bodyFilterMode, {
+        hz,
+        isSolidFn: isSolidLandableBody,
+        classifyHzFn: classifyBodyHabitableZone
+      });
+      if (filtered.length === 0) {
+        bodyList.append(el('div', 'muted', 'No matching worlds in this system.'));
+        return;
+      }
+      for (const b of filtered) {
+        const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+        btn.dataset.testid = `body-${b.id}`;
+        const hzClass = classifyBodyHabitableZone(b, hz, bodies);
+        const top = el('div', 'item-top');
+        const rightMeta = el('span', '');
+        rightMeta.style.display = 'inline-flex';
+        rightMeta.style.alignItems = 'center';
+        rightMeta.style.gap = '5px';
+        if (hzClass?.inConservativeHz) {
+          const badge = el('span', 'hz-badge', 'HZ');
+          badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
+          rightMeta.append(badge);
+        } else if (hzClass?.inOptimisticHz) {
+          const badge = el('span', 'hz-badge opt', 'HZ*');
+          badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
+          rightMeta.append(badge);
+        }
+        const bMmrs = !b.isStar ? (resonances[b.id] || []) : [];
+        if (bMmrs.length > 0) {
+          const bestB = bMmrs.reduce((acc, m) => (m.detunePct < acc.detunePct ? m : acc), bMmrs[0]);
+          const mmrBadge = el('span', 'mmr-badge', bestB.ratioLabel);
+          mmrBadge.title = `Mean-Motion Resonance ${bestB.ratioLabel} with ${bestB.partnerName} (${bestB.detunePct.toFixed(1)}% detune)`;
+          rightMeta.append(mmrBadge);
+        }
+        rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
+        top.append(el('span', '', b.name || b.id), rightMeta);
+        btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
+        btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+        bodyList.append(btn);
+      }
+    };
+    for (const bfOpt of [
+      { id: 'all', label: 'All' },
+      { id: 'hz', label: 'HZ' },
+      { id: 'solid', label: 'Solid' },
+      { id: 'rich', label: 'Rich' }
+    ]) {
+      const fb = el('button', `btn${bodyFilterMode === bfOpt.id ? ' primary' : ''}`, bfOpt.label);
+      fb.dataset.testid = `body-filter-${bfOpt.id}`;
+      fb.style.padding = '2px 4px';
+      fb.style.fontSize = '9.5px';
+      fb.addEventListener('click', () => {
+        bodyFilterMode = bfOpt.id;
+        for (const sib of filterRow.children) sib.classList.remove('primary');
+        fb.classList.add('primary');
+        renderFilteredBodyList();
+      });
+      filterRow.append(fb);
+    }
+    renderFilteredBodyList();
+    leftPanel.append(filterRow, bodyList);
 
     const focusBtn = el('button', 'btn', planetFocusMode ? 'View: System Overview' : 'Focus Selected Planet');
     focusBtn.dataset.testid = 'toggle-planet-focus';

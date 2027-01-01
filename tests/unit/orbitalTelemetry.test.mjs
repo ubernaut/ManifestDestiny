@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, computeSurfaceLaunchDeltaVMS, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
+import { filterSystemBodies, formatBodyDynamicsLine, formatProbeTargetTooltip, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -833,4 +833,62 @@ test('buildProbeTelemetryBundle populates surfaceLaunchBudget only on surface an
   assert.match(lowDvTip, /Insufficient Δv/);
   assert.doesNotMatch(lowDvTip, /aero /);
   assert.equal(formatSurfaceLaunchTooltip(null), '');
+});
+
+test('computeHohmannTransferTelemetry reports exact next launch-window countdown and tooltip text', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sol', isStar: true, massKg: 1.9885e30, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const bodyAtDeg = (id, rAu, deg) => {
+    const rad = deg * (Math.PI / 180);
+    return { id, isStar: false, posM: [rAu * auM * Math.cos(rad), 0, rAu * auM * Math.sin(rad)] };
+  };
+
+  const marsOpen = computeHohmannTransferTelemetry([auM, 0, 0], bodyAtDeg('mars', 1.524, 44), sun);
+  assert.equal(marsOpen.launchWindowOpen, true);
+  assert.equal(marsOpen.timeToLaunchWindowS, 0);
+  assert.match(formatProbeTargetTooltip(marsOpen), /WINDOW OPEN/);
+
+  // Mars at +60° is 16° ahead of +44°; since Earth overtakes Mars (omegaRel < 0), phase shrinks toward +44°.
+  const marsSoon = computeHohmannTransferTelemetry([auM, 0, 0], bodyAtDeg('mars', 1.524, 60), sun);
+  assert.equal(marsSoon.launchWindowOpen, false);
+  assert.ok(marsSoon.timeToLaunchWindowDays > 25 && marsSoon.timeToLaunchWindowDays < 45, `Expected ~35 d wait, got ${marsSoon.timeToLaunchWindowDays}`);
+  assert.match(formatProbeTargetTooltip(marsSoon), /Next window \d/);
+  assert.doesNotMatch(formatProbeTargetTooltip(marsSoon), /WINDOW OPEN/);
+
+  // Mars at +24° just passed +44° — nearly a full synodic cycle away (~735 d).
+  const marsMissed = computeHohmannTransferTelemetry([auM, 0, 0], bodyAtDeg('mars', 1.524, 24), sun);
+  assert.equal(marsMissed.launchWindowOpen, false);
+  assert.ok(marsMissed.timeToLaunchWindowDays > 650, `Expected >650 d wait, got ${marsMissed.timeToLaunchWindowDays}`);
+
+  // Venus at -70° is 16° behind -54°; since inner Venus orbits faster (omegaRel > 0), phase grows toward -54°.
+  const venusSoon = computeHohmannTransferTelemetry([auM, 0, 0], bodyAtDeg('venus', 0.723, -70), sun);
+  assert.equal(venusSoon.launchWindowOpen, false);
+  assert.ok(venusSoon.timeToLaunchWindowDays > 18 && venusSoon.timeToLaunchWindowDays < 36, `Expected ~26 d wait, got ${venusSoon.timeToLaunchWindowDays}`);
+});
+
+test('filterSystemBodies filters all, hz, solid, and sorts rich descending by rate multiplier', () => {
+  const bodies = [
+    { id: 'star', isStar: true, elementalProfile: { orbitalRateMultiplier: 2.0 } },
+    { id: 'hz-solid', isStar: false, solid: true, hz: 'cons', elementalProfile: { orbitalRateMultiplier: 0.8 } },
+    { id: 'hz-opt', isStar: false, solid: false, hz: 'opt', elementalProfile: { orbitalRateMultiplier: 1.3 } },
+    { id: 'gas', isStar: false, solid: false, hz: null, elementalProfile: { orbitalRateMultiplier: 1.45 } },
+    { id: 'metal', isStar: false, solid: true, hz: null, elementalProfile: { orbitalRateMultiplier: 2.4 } }
+  ];
+  const opts = {
+    hz: { totalLumSolar: 1 },
+    isSolidFn: (b) => Boolean(b.solid),
+    classifyHzFn: (b) => ({ inConservativeHz: b.hz === 'cons', inOptimisticHz: b.hz === 'opt' })
+  };
+
+  assert.deepEqual(filterSystemBodies(bodies, 'all', opts).map((b) => b.id), ['star', 'hz-solid', 'hz-opt', 'gas', 'metal']);
+  assert.deepEqual(filterSystemBodies(bodies, 'hz', opts).map((b) => b.id), ['hz-solid', 'hz-opt']);
+  assert.deepEqual(filterSystemBodies(bodies, 'solid', opts).map((b) => b.id), ['hz-solid', 'metal']);
+  assert.deepEqual(filterSystemBodies(bodies, 'rich', opts).map((b) => b.id), ['metal', 'gas', 'hz-opt']);
+  // Fallback when no non-star reaches 1.15x returns sorted top non-stars
+  const lowRich = [
+    { id: 's', isStar: true, elementalProfile: { orbitalRateMultiplier: 3.0 } },
+    { id: 'a', isStar: false, elementalProfile: { orbitalRateMultiplier: 0.6 } },
+    { id: 'b', isStar: false, elementalProfile: { orbitalRateMultiplier: 1.0 } }
+  ];
+  assert.deepEqual(filterSystemBodies(lowRich, 'rich', opts).map((b) => b.id), ['b', 'a']);
 });
