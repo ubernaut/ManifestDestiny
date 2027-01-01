@@ -7,6 +7,7 @@ export function createAudioSynth() {
   let miningOsc = null;
   let miningGain = null;
   let thrustOsc = null;
+  let thrustFilter = null;
   let thrustGain = null;
   let windSource = null;
   let windFilter = null;
@@ -70,8 +71,11 @@ export function createAudioSynth() {
     miningGain.gain.setTargetAtTime(0.032, c.currentTime, 0.08);
   }
 
-  function setThrustRumble(active) {
-    if (!active || muted) {
+  function setThrustRumble(intensity, { nuclear = false } = {}) {
+    const level = typeof intensity === 'boolean'
+      ? (intensity ? 0.7 : 0)
+      : Math.max(0, Math.min(1, Number(intensity) || 0));
+    if (level <= 0.02 || muted) {
       if (thrustGain && ctx) {
         thrustGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
       }
@@ -81,17 +85,19 @@ export function createAudioSynth() {
     if (!c) return;
     if (!thrustOsc) {
       thrustOsc = c.createOscillator();
+      thrustFilter = c.createBiquadFilter();
       thrustGain = c.createGain();
       thrustOsc.type = 'triangle';
       thrustOsc.frequency.value = 54;
-      const filter = c.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 140;
+      thrustFilter.type = 'lowpass';
+      thrustFilter.frequency.value = 140;
       thrustGain.gain.value = 0.0001;
-      thrustOsc.connect(filter).connect(thrustGain).connect(c.destination);
+      thrustOsc.connect(thrustFilter).connect(thrustGain).connect(c.destination);
       thrustOsc.start();
     }
-    thrustGain.gain.setTargetAtTime(0.036, c.currentTime, 0.07);
+    thrustOsc.frequency.setTargetAtTime(nuclear ? (64 + level * 38) : (46 + level * 26), c.currentTime, 0.08);
+    thrustFilter.frequency.setTargetAtTime(nuclear ? (190 + level * 140) : (120 + level * 80), c.currentTime, 0.08);
+    thrustGain.gain.setTargetAtTime(0.012 + level * 0.032, c.currentTime, 0.07);
   }
 
   function setWindAmbience(windSpeedMS = 0, rhoKgM3 = 0) {

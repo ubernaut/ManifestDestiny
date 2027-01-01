@@ -174,9 +174,16 @@ export function formatBodyDynamicsLine(dyn) {
     ? '∞'
     : (lockGyr < 0.001 ? '<1 Myr' : (lockGyr < 1 ? `${Math.round(lockGyr * 1000)} Myr` : (lockGyr >= 1000 ? `${lockGyr.toExponential(1)} Gyr` : `${lockGyr.toFixed(1)} Gyr`)));
   const lockDesc = dyn.tidallyLocked ? 'Tidally Locked (1:1)' : 'Free Rotator';
+  let tidalSuffix = '';
+  if ((Number(dyn.tidalFluxWM2) || 0) >= 0.05) {
+    const tW = Number(dyn.tidalHeatingW) || 0;
+    const twStr = tW >= 1e12 ? `${(tW / 1e12).toFixed(1)} TW` : `${(tW / 1e9).toFixed(1)} GW`;
+    const fluxStr = dyn.tidalFluxWM2 >= 10 ? Math.round(dyn.tidalFluxWM2) : dyn.tidalFluxWM2.toFixed(2);
+    tidalSuffix = ` · Tidal ${twStr} (${fluxStr} W/m²)`;
+  }
   return {
     text: `${vStr} km/s · Hill ${hillStr} · R_R ${rocheR}R`,
-    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R) · ${lockDesc} (t_lock ${lockTimeStr})`,
+    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R) · ${lockDesc} (t_lock ${lockTimeStr})${tidalSuffix}`,
     tidallyLocked: Boolean(dyn.tidallyLocked)
   };
 }

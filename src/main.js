@@ -474,6 +474,7 @@ async function boot() {
   function disposeSurfaceSim() {
     surfaceTransition = null;
     audio.setWindAmbience(0, 0);
+    audio.setThrustRumble(false);
     if (surfaceSim) {
       try { surfaceSim.dispose(); } catch { /* ignore */ }
       surfaceSim = null;
@@ -515,6 +516,7 @@ async function boot() {
     if (systemSim) { systemSim.dispose(); systemSim = null; }
     planetInspector.clear();
     audio.setMiningHum(false);
+    audio.setThrustRumble(false);
     planetFocusMode = false;
     autoReturnPending = false;
     hasSettledInsideSystemSpan = false;
@@ -843,6 +845,7 @@ async function boot() {
     probeState.miningActive = false;
     if (surfaceSim) surfaceSim.setDrillActive(false);
     audio.setMiningHum(false);
+    audio.setThrustRumble(false);
     sm.transition(GAME_PHASES.WORKSHOP_BUILD);
     continuousCam.flyTo({
       log10SpanM: 0.92,
@@ -2300,7 +2303,10 @@ async function boot() {
           }
         }
         audio.setMiningHum(miningOkNow || fleetYield > 0);
-        audio.setThrustRumble(phase === GAME_PHASES.PROBE_PLAY && probeState.throttle > 0.05);
+        audio.setThrustRumble(
+          phase === GAME_PHASES.PROBE_PLAY ? (probeState.throttle > 0.05 ? probeState.throttle : 0) : 0,
+          { nuclear: (caps.nuclearPowerW || 0) > 1e5 }
+        );
 
         if (phase === GAME_PHASES.PROBE_PLAY && performance.now() - lastAutoSaveMs > 4000) {
           lastAutoSaveMs = performance.now();
@@ -2496,6 +2502,10 @@ async function boot() {
         surfAtmoForWind ? surfAtmoForWind.windSpeedMS : 0,
         surfAtmoForWind ? surfAtmoForWind.rhoSurfaceKgM3 : 0
       );
+      audio.setThrustRumble(
+        workshopMode ? 0 : (surfaceTransition?.mode === 'launch' ? 1.0 : (!sState.landed ? 0.32 : 0)),
+        { nuclear: (workshopBridge.getCapabilities().nuclearPowerW || 0) > 1e5 }
+      );
 
       reticles.render({
         vp: lastRenderFrame.vp,
@@ -2620,6 +2630,9 @@ async function boot() {
 
   window.addEventListener('beforeunload', () => {
     disposed = true;
+    audio.setMiningHum(false);
+    audio.setThrustRumble(false);
+    audio.setWindAmbience(0, 0);
     net.stop();
     cosmologySim.dispose();
     galaxySim?.dispose();

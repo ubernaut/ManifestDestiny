@@ -957,6 +957,15 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
   const tidalLockTimeGyr = tidalLockTimeS / (365.25 * 86400 * 1e9);
   const tidallyLocked = Number.isFinite(tidalLockTimeGyr) && tidalLockTimeGyr < 4.5;
 
+  // Peale-Cassen-Reynolds (1979) eccentricity tidal heating power & surface flux
+  const meanMotionN = Math.sqrt((G_SI * mHostKg) / (aM * aM * aM));
+  const rawEcc = Number(body.eccentricity ?? body.e);
+  const eEff = (Number.isFinite(rawEcc) && rawEcc > 0) ? Math.min(0.85, rawEcc) : (isMoon ? 0.005 : 0.01);
+  const tidalHeatingW = (mBodyKg > 0 && rBodyM > 0 && aM > rBodyM)
+    ? 10.5 * (k2 / qFactor) * ((G_SI * mHostKg * mHostKg * Math.pow(rBodyM, 5) * meanMotionN * eEff * eEff) / Math.pow(aM, 6))
+    : 0;
+  const tidalFluxWM2 = rBodyM > 0 ? tidalHeatingW / (4 * Math.PI * rBodyM * rBodyM) : 0;
+
   return Object.freeze({
     vOrbMS,
     periodS,
@@ -968,7 +977,9 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
     isMoon,
     tidalLockTimeS,
     tidalLockTimeGyr,
-    tidallyLocked
+    tidallyLocked,
+    tidalHeatingW,
+    tidalFluxWM2
   });
 }
 

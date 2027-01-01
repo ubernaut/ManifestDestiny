@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, computeSurfaceLaunchDeltaVMS, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { filterSystemBodies, formatBodyDynamicsLine, formatProbeTargetTooltip, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
+import { createAudioSynth } from '../../src/ui/audioSynth.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -891,4 +892,31 @@ test('filterSystemBodies filters all, hz, solid, and sorts rich descending by ra
     { id: 'b', isStar: false, elementalProfile: { orbitalRateMultiplier: 1.0 } }
   ];
   assert.deepEqual(filterSystemBodies(lowRich, 'rich', opts).map((b) => b.id), ['b', 'a']);
+});
+
+test('computeBodyDynamicalMetrics computes Peale-Cassen-Reynolds tidal heating and tooltip suffix', () => {
+  const jupiter = { id: 'jup', index: 1, isStar: false, massKg: 1.898e27, radiusM: 7.1492e7, posM: [0, 0, 0] };
+  const io = { id: 'io', index: 2, parent: 1, isStar: false, massKg: 8.9319e22, radiusM: 1.8216e6, posM: [4.217e8, 0, 0], eccentricity: 0.0041 };
+  const ioDyn = computeBodyDynamicalMetrics(io, [{ id: 'sol', index: 0, isStar: true, massKg: 1.9885e30 }, jupiter, io]);
+  assert.ok(ioDyn.tidalHeatingW > 1e12, `Expected Io-like tidal power >1 TW, got ${ioDyn.tidalHeatingW}`);
+  assert.ok(ioDyn.tidalFluxWM2 > 0.1, `Expected Io-like tidal flux >0.1 W/m², got ${ioDyn.tidalFluxWM2}`);
+  assert.match(formatBodyDynamicsLine(ioDyn).title, /Tidal .*TW.*W\/m²/);
+
+  const sun = { id: 'sol', index: 0, isStar: true, massKg: 1.9885e30, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const earth = { id: 'earth', index: 1, isStar: false, massKg: 5.972e24, radiusM: 6.371e6, aAu: 1.0, eccentricity: 0.0167, posM: [1.496e11, 0, 0] };
+  const earthDyn = computeBodyDynamicalMetrics(earth, [sun, earth]);
+  assert.ok(earthDyn.tidalFluxWM2 < 0.001, `Expected negligible Earth solar tidal flux, got ${earthDyn.tidalFluxWM2}`);
+  assert.doesNotMatch(formatBodyDynamicsLine(earthDyn).title, /Tidal /);
+});
+
+test('createAudioSynth handles proportional numeric and boolean setThrustRumble safely in Node', () => {
+  const synth = createAudioSynth();
+  assert.doesNotThrow(() => {
+    synth.setThrustRumble(0.8, { nuclear: true });
+    synth.setThrustRumble(0.25, { nuclear: false });
+    synth.setThrustRumble(true);
+    synth.setThrustRumble(false);
+    synth.setMuted(true);
+    synth.setThrustRumble(1.0, { nuclear: true });
+  });
 });

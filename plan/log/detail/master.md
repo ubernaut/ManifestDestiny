@@ -866,6 +866,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **160/160 passing** (`1.64s`); `npm run build:pages` OK (`docs/` verified, `1.25s`, `7661.7 KiB`, `index-BEBmKn72.js` `390.08 kB` / `127.96 kB` gzip, `index-292BTekc.css` `12.27 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/12e-mobile-mesh-popover.png`** (razor-sharp flush-left mobile popover + live sync/callsign/room controls + emerald invite toast!) and **`12-mobile-layout.png`**.
 - **Next (Milestone 78 candidates):** Audit remaining desktop/mobile Workshop & `PROBE_PLAY` screenshots (`09`, `12b`, `12c`, `12d`, `08e`), add `PROBE_PLAY` quick-filter or compact next-window cue when off-window, or refine audio/visual polish across phases.
 
+## Milestone 78 — Peale-Cassen-Reynolds Tidal Heating, Inline PROBE_PLAY Target Filter & Proportional Thruster Acoustics (Deploy #75)
+- **Changes:**
+  - `src/core/orbitalTelemetry.js`, `src/ui/hudFormatters.js`: Added first-principles Peale-Cassen-Reynolds (1979) eccentricity tidal heating power (`tidalHeatingW`) & flux (`tidalFluxWM2`) to `computeBodyDynamicalMetrics`; surfaced `· Tidal X TW/GW (Y W/m²)` inside `formatBodyDynamicsLine().title` when `>= 0.05 W/m²`.
+  - `src/ui/hudController.js`: Replaced the `Navigation Targets` heading with a single-line flex header row hosting inline `All | Rich | Solid` filter micro-pills (`probe-nav-filter-*`, resetting strictly per system, zero extra vertical lines).
+  - `src/ui/audioSynth.js`, `src/main.js`: Upgraded `setThrustRumble(intensity, { nuclear })` for proportional throttle amplitude + nuclear pitch/filter scaling, fed `PLANET_SURFACE` hover/ascent rumble, and silenced thrust/mining/wind audio across `disposeSurfaceSim`, `enterGalaxySelect`, `openWorkshopSmooth`, and `beforeunload`.
+  - `tests/unit/orbitalTelemetry.test.mjs`: Added Io-vs-Earth tidal heating assertions and Node-safe `createAudioSynth()` numeric/boolean/muted `setThrustRumble` checks.
+- **Verification:** `npm test` **162/162 passing** (`2.04s`); `npm run build:pages` OK (`docs/` verified, `1.58s`, `7663.5 KiB`, `index-CjA5KX1C.js` `391.88 kB` / `128.46 kB` gzip, `index-292BTekc.css` `12.27 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/08e-fusion-tug-nuclear-plume.png`** and **`06-probe-4m-true-scale.png`** (crisp single-line `NAVIGATION TARGETS [All] [Rich] [Solid]`, `← Back to Galaxy` unclipped even with live `REMOTE PEERS` card).
+- **Next (Milestone 79 candidates):** Extract pure HUD live-telemetry updater or surface entry/ascent helpers from `src/main.js` (`~2,657` lines), add tidal heating volcano indicator badge in `SYSTEM_PREVIEW` for intensely heated moons (`>= 0.2 W/m²`), or surface-to-surface waypoint distance & ETA readout.
+
 
 
 

@@ -486,6 +486,8 @@ export function createHudController({
   let starSortMode = 'default';
   let bodyFilterMode = 'all';
   let lastBodyFilterSystemId = null;
+  let probeNavFilterMode = 'all';
+  let lastProbeFilterSystemId = null;
   let lastNetTooltipUpdateMs = 0;
   let lastNetTooltipSig = '';
   let lastNetSnap = null;
@@ -1065,25 +1067,67 @@ export function createHudController({
       leftPanel.append(peerList);
     }
 
-    leftPanel.append(el('h3', '', 'Navigation Targets'));
+    if (systemId && systemId !== lastProbeFilterSystemId) {
+      probeNavFilterMode = 'all';
+      lastProbeFilterSystemId = systemId;
+    }
+    const navHeadRow = el('div', '');
+    navHeadRow.style.display = 'flex';
+    navHeadRow.style.alignItems = 'center';
+    navHeadRow.style.justifyContent = 'space-between';
+    navHeadRow.style.gap = '4px';
+    const navHeading = el('h3', '', 'Navigation Targets');
+    navHeading.style.margin = '2px 0';
+    const navFilterWrap = el('div', '');
+    navFilterWrap.style.display = 'inline-flex';
+    navFilterWrap.style.gap = '3px';
     const targetList = el('div', 'list-scroll');
     targetList.style.maxHeight = (fleetSummary?.count || 0) > 0 ? '82px' : '106px';
-    const navBodies = [...bodies.filter((b) => !b.isStar), ...bodies.filter((b) => b.isStar)];
-    for (const b of navBodies) {
-      const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
-      btn.dataset.testid = `nav-${b.id}`;
-      const top = el('div', 'item-top');
-      top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
-      const bProf = b.elementalProfile;
-      const bElemStr = bProf?.topElements?.slice(0, 3)
-        .map((e) => `${e.symbol} ${Math.round(e.fraction * 100)}%`)
-        .join(' · ') || 'ore';
-      const bMultStr = bProf?.orbitalRateMultiplier ? ` · ${bProf.orbitalRateMultiplier.toFixed(1)}×` : '';
-      btn.append(top, el('span', 'item-sub', `${bElemStr}${bMultStr}`));
-      btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
-      targetList.append(btn);
+    const renderFilteredNavTargets = () => {
+      targetList.replaceChildren();
+      const navBodies = probeNavFilterMode === 'all'
+        ? [...bodies.filter((b) => !b.isStar), ...bodies.filter((b) => b.isStar)]
+        : filterSystemBodies(bodies, probeNavFilterMode, { isSolidFn: isSolidLandableBody });
+      if (navBodies.length === 0) {
+        targetList.append(el('div', 'muted', 'No matching targets.'));
+        return;
+      }
+      for (const b of navBodies) {
+        const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+        btn.dataset.testid = `nav-${b.id}`;
+        const top = el('div', 'item-top');
+        top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
+        const bProf = b.elementalProfile;
+        const bElemStr = bProf?.topElements?.slice(0, 3)
+          .map((e) => `${e.symbol} ${Math.round(e.fraction * 100)}%`)
+          .join(' · ') || 'ore';
+        const bMultStr = bProf?.orbitalRateMultiplier ? ` · ${bProf.orbitalRateMultiplier.toFixed(1)}×` : '';
+        btn.append(top, el('span', 'item-sub', `${bElemStr}${bMultStr}`));
+        btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+        targetList.append(btn);
+      }
+    };
+    for (const nfOpt of [
+      { id: 'all', label: 'All' },
+      { id: 'rich', label: 'Rich' },
+      { id: 'solid', label: 'Solid' }
+    ]) {
+      const nb = el('button', `btn${probeNavFilterMode === nfOpt.id ? ' primary' : ''}`, nfOpt.label);
+      nb.dataset.testid = `probe-nav-filter-${nfOpt.id}`;
+      nb.style.padding = '1px 5px';
+      nb.style.fontSize = '9px';
+      nb.style.lineHeight = '1.2';
+      nb.addEventListener('click', () => {
+        probeNavFilterMode = nfOpt.id;
+        for (const sib of navFilterWrap.children) sib.classList.remove('primary');
+        nb.classList.add('primary');
+        renderFilteredNavTargets();
+      });
+      navFilterWrap.append(nb);
     }
-    leftPanel.append(targetList);
+    navHeadRow.append(navHeading, navFilterWrap);
+    renderFilteredNavTargets();
+    leftPanel.append(navHeadRow, targetList);
 
     const actions = el('div', 'btn-row');
     const transferring = Boolean(probeState?.autopilotApproach);
