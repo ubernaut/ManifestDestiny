@@ -24,10 +24,11 @@ A continuous **40-order-of-magnitude** (`10^0 m` to `10^25 m`), true-scale WebGP
 
 | Action | Input |
 | --- | --- |
-| Orbit / Select | Drag mouse / Click star mote, planet, galaxy halo, terrain point, or Workshop part |
+| Orbit / Select | Drag mouse / Click star mote, planet, galaxy halo, outcrop or Workshop part |
 | Dive into Star | Double-click live GPU star mote |
 | Continuous 40-OOM Zoom | Scroll wheel, 2-finger touch pinch, or bottom Scale Ladder pills |
-| VNProbe Flight / Surface Traverse | `WASD` / Arrows thrust · `Space` / `C` ascend/descend · `Shift` boost · `Ctrl` brake |
+| VNProbe Flight / Surface Traverse | `WASD` / Arrows thrust · `Space` / `C` ascend/descend · `Shift` boost · `X` / `Ctrl` brake |
+| Surface navigation | Select an outcrop or Shift-click / double-click the ground for a waypoint · Escape cancels |
 | Touchdown / Hover (Surface) | `L` |
 | Harvest / Surface Core Drill | `H` (or target-aware **Scoop Atmosphere** / **Scoop Solar Plasma** / **Mine Metallic Ore** / **Core Drill**) |
 | Open / Close Workshop | `B` |
@@ -35,7 +36,7 @@ A continuous **40-order-of-magnitude** (`10^0 m` to `10^25 m`), true-scale WebGP
 | Follow / Planet Focus | `F` |
 | Back to Spiral Galaxy | `G` |
 | Manual / Close Overlay / Cancel Autopilot | `?` / `Escape` |
-| Mobile & Controller | Mobile Tabbed HUD Drawer (`<= 900px`), pinch-to-zoom & touch flight pad · Xbox Gamepad auto-detected |
+| Mobile & Controller | Mobile Tabbed HUD Drawer (`<= 900px`), 3D View hides panels, pinch to zoom, hold multiple flight controls together · Xbox Gamepad auto-detected |
 
 ## Development, Build & Verification
 
@@ -45,13 +46,13 @@ Requires Node.js `>= 22` and a WebGPU-capable browser (Chromium with Vulkan/WebG
 # Start Vite dev server (http://127.0.0.1:5189)
 npm run dev
 
-# Run pure unit tests (218 tests across Friedmann H(z)/q(z), disk Myr timeline, HZ, Hill/Roche, tidal heating/k₂, Jeans escape, MMR, Planck/Wien spectra, airless interior MPa/I/MR², Galilean collisions, synodic Hohmann, eclipses, entry/ascent Δv, SPH, economy, fleet retargeting, saveStore, unified ray picking, input gestures & scene builders)
+# Run pure unit tests (covering Friedmann H(z)/q(z), disk Myr timeline, HZ, Hill/Roche, tidal heating/k₂, Jeans escape, MMR, Planck/Wien spectra, airless interior MPa/I/MR², Galilean collisions, synodic Hohmann, eclipses, entry/ascent Δv, SPH, economy, fleet retargeting, saveStore, unified ray picking, input gestures & scene builders)
 npm test
 
 # Build GitHub Pages bundle into docs/ and verify no leaked local paths
 npm run build:pages
 
-# Run headless Vulkan WebGPU Playwright E2E suites (6 specs, incl. all 4 ship presets, Sub-Neptune skim & umbra eclipse)
+# Run headless Vulkan WebGPU Playwright E2E suites (including mobile HUD, room resets, all 4 ship presets, Sub-Neptune skim & umbra eclipse)
 npm run test:e2e
 
 # Verify live GitHub Pages assets + run live WebGPU smoke test

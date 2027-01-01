@@ -31,3 +31,47 @@ oracles:
         event_schemas: [icc.test_execution.v1]
         event_names: [md-e2e-webgpu]
         event_statuses: [PASS, FAIL]
+
+  - name: ux-graphics-release-103
+    target: ux-graphics-release-103
+    aliases: ["Audit game UX and graphics across flight, surface, mobile, menus and accessibility, fix findings, verify and deploy"]
+    subject_model: Manifest Destiny flight, surface, Workshop and mobile HUD
+    criteria:
+      - id: md-architecture
+        kind: model_verified
+        model_name: manifest-destiny-40oom-architecture
+        severity: high
+        label: "Game architecture and viewport dependencies verified at the release revision"
+      - id: md-unit-tests
+        kind: runtime_event
+        severity: high
+        label: "Unit tests pass including Workshop projection, session safety and flight controls"
+        event_kinds: [test_result]
+        event_schemas: [icc.test_execution.v1]
+        event_names: [md-unit-tests]
+        event_statuses: [PASS]
+        event_source_policy: exact_clean_current
+      - id: md-pages-build
+        kind: runtime_event
+        severity: high
+        label: "Build and validate the tracked Pages distribution"
+        event_kinds: [test_result]
+        event_schemas: [icc.test_execution.v1]
+        event_names: [md-pages-build]
+        event_statuses: [PASS]
+        event_source_policy: exact_clean_current
+      - id: md-e2e-webgpu
+        kind: runtime_event
+        severity: high
+        label: "All Vulkan WebGPU browser flows pass including touch, small viewports and room reset"
+        event_kinds: [test_result]
+        event_schemas: [icc.test_execution.v1]
+        event_names: [md-e2e-webgpu]
+        event_statuses: [PASS]
+        event_source_policy: exact_clean_current
+      - id: no_unmarked_stubbed_prod_paths
+        kind: no_stubbed_paths
+        severity: high
+        label: "Production paths use the real WebGPU renderer"
+        classifications: [production_fallback, synthetic_model_only, not_exercised_by_real_smoke]
+        action: wire_real_path_or_mark_fallback

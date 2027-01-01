@@ -6,6 +6,10 @@ resume the project. Do not duplicate task files, commit history, or routine chat
 Add dated entries in reverse chronological order when there is something worth
 preserving.
 
+## 2027-01-01
+
+- [UX and graphics audit](detail/bug--ux-graphics-103.md) covers the flight, surface and Workshop controls, HUD layout, WebGPU clarity, session safety and regression tests. ICC task `ux-graphics-release-103` tracks the release gates.
+
 ## 2026-12-31
 
 - **Milestone 105 (Live GH Pages Deploy #102 — ICC Onboarding, `plan/` Sync, Curved Grounding & Co-Orbit Controls Overhaul):** Onboarded `manifest-destiny` into ICC (`109` files, `1395` symbols, `.icc/agent-enforcement.yaml`, `.icc/architecture-model.yaml`, `.icc/completion-oracles.yaml`), populated `plan/plan.md`, `plan/test/test.md`, `plan/todo/priority.md`, and `plan/todo/done/vnprobe-controls-overhaul.md`. Fixed the **curved terrain floating bug** (`evaluateCurvedSurfaceHeight` applying exact `-(x²+z²)/(2R)` drop, `MAX_SURVEY_RADIUS_M = 275 m`, live surface thruster plumes), the **`30 km/s` space co-orbit catapult bug** (`coOrbitWithTarget: true`, preserving `freeOrbit` across manual burns, `buildSpaceMotionDustVerts` parallax streaks), and remaining ground UX (`PLANET_SURFACE` wheel zoom `0.69..1.58`, no accidental single left-click waypoints, right-drag orbit w/o context menu, `V` pointer-lock mouselook, `A/D` chase-turn + `Q/E` strafe). Verified **218/218 unit tests**, `build:pages` OK (`7690.9 KiB`, `index-qwnZXPWG.js` `419.94 kB`), **6/6 Vulkan WebGPU E2E suites**, and visually audited `15e` (`Fe-Ni Seam · 82 m` flush on curved horizon!), `15`, `15f`, and `06`.

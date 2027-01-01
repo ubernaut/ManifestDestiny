@@ -10,7 +10,7 @@
     "dev": "vite --host 127.0.0.1 --port 5189 --strictPort",
     "preview": "vite preview --host 127.0.0.1 --port 4189 --strictPort",
     "build": "vite build",
-    "build:pages": "vite build --outDir docs --emptyOutDir && touch docs/.nojekyll && node scripts/verify-pages-build.mjs",
+    "build:pages": "node scripts/build-pages.mjs && node scripts/verify-pages-build.mjs",
     "test": "node --import ./tests/node-alias-loader.mjs --test tests/unit/*.test.mjs",
     "test:e2e": "playwright test --config tests/playwright.config.mjs",
     "smoke:live": "node scripts/verify-live-pages.mjs && node scripts/smoke-live-pages.mjs"
