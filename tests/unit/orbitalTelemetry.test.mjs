@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, computeSurfaceLaunchDeltaVMS, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { filterSystemBodies, formatBodyDynamicsLine, formatProbeTargetTooltip, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
+import { filterSystemBodies, formatAtmosphereEntryBrief, formatBodyDynamicsLine, formatPreLandingEntryTooltip, formatProbeTargetTooltip, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
 import { createAudioSynth } from '../../src/ui/audioSynth.js';
 import { formatWorkshopSurfaceAscentSummary } from '../../src/workshop/workshopUiController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
@@ -957,4 +957,31 @@ test('formatWorkshopSurfaceAscentSummary reports Go, Δv shortfall, Low TWR, and
   );
   assert.equal(lowTwr.color, '#ff7b88');
   assert.match(lowTwr.text, /^Ascent: Low TWR · TWR 0\.8× \(<1\.05×\)$/);
+});
+
+test('formatAtmosphereEntryBrief and formatPreLandingEntryTooltip cover vacuum, dense atmosphere, and Δv status', () => {
+  const star = { id: 'sol', isStar: true, surfacePressurePa: 1e6 };
+  assert.equal(formatAtmosphereEntryBrief(star), '');
+  assert.equal(formatPreLandingEntryTooltip(star), '');
+
+  const asteroid = { id: 'ast', isStar: false, planetClass: 'metallic-asteroid', massKg: 2.4e18, radiusM: 45_000, surfacePressurePa: 0, tempK: 175 };
+  assert.equal(formatAtmosphereEntryBrief(asteroid), '');
+  const astTip = formatPreLandingEntryTooltip(asteroid, { probePropulsionBudget: { deltaVMS: 2_500, twr: 40 } });
+  assert.match(astTip, /Entry: Vacuum Retro-Burn/);
+  assert.match(astTip, /g 0\.08 m\/s²/);
+  assert.match(astTip, /Return Δv/);
+  assert.match(astTip, /\(Go\)$/);
+
+  const terra = { id: 'terra', isStar: false, planetClass: 'earth-like', massKg: 5.972e24, radiusKm: 6371, surfacePressurePa: 101_325, tempK: 288 };
+  const brief = formatAtmosphereEntryBrief(terra);
+  assert.match(brief, /^H 8\.4 km · ρ 1\.2 kg\/m³ · Dense Aerocapture$/);
+
+  const terraLowDv = formatPreLandingEntryTooltip(terra, { probePropulsionBudget: { deltaVMS: 4_000, twr: 2.1 } });
+  assert.match(terraLowDv, /Entry: Dense Aerocapture/);
+  assert.match(terraLowDv, /q_peak /);
+  assert.match(terraLowDv, /Wind /);
+  assert.match(terraLowDv, /\(Insufficient Δv\)$/);
+
+  const terraLowTwr = formatPreLandingEntryTooltip(terra, { probePropulsionBudget: { deltaVMS: 18_000, twr: 0.7 } });
+  assert.match(terraLowTwr, /\(Low TWR\)$/);
 });

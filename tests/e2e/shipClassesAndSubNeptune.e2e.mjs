@@ -149,6 +149,14 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
   await expect(page.getByTestId('ws-cargo-summary')).not.toContainText('OVER');
   await expect(page.getByTestId('jettison-excess-cargo')).toHaveCount(0);
 
+  // Scroll Ship Class Refit cards into view and capture desktop visual audit screenshot
+  await page.evaluate(() => {
+    const target = document.querySelector('[data-testid="preset-fusion-tug"]');
+    if (target) target.scrollIntoView({ block: 'center' });
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'test-results/screenshots/08i-workshop-ship-refits.png' });
+
   // Mobile 390x844 Workshop drawer check
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);

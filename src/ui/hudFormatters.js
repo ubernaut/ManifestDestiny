@@ -1,7 +1,13 @@
 // Pure DOM-free HUD formatters, sorters, and mobile tab descriptors.
 // Extracted from src/ui/hudController.js for maintainability and direct unit testing.
 import { GAME_PHASES } from '../core/gameStateMachine.js';
-import { formatDurationS } from '../core/orbitalTelemetry.js';
+import { G_SI } from '../core/universeConstants.js';
+import {
+  computeAtmosphericEntryProfile,
+  computeSurfaceLaunchDeltaVMS,
+  formatDurationS,
+  inferAtmosphericMolarMassKgMol
+} from '../core/orbitalTelemetry.js';
 import { formatTargetRangeM } from '../core/orbitalTrajectories.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 
@@ -128,6 +134,78 @@ export function formatFleetTooltip(fleetSummary, bodies = []) {
   const targetBody = targetId && Array.isArray(bodies) ? bodies.find((b) => b && b.id === targetId) : null;
   const targetLabel = targetBody ? (targetBody.name || targetId) : (targetId || 'auto-nearest ore');
   return `Fleet: ${count} deployed · ${activeMiners} mining · +${Math.round(rate)} kg/s · Harvested ${formatMassKg(mined)} · Target: ${targetLabel} (auto-retargets on depletion)`;
+}
+
+function resolveBodyGravityForEntry(body, gravityMS2 = null) {
+  const rM = Number(body?.radiusM) || ((Number(body?.radiusKm) || 0) * 1000);
+  const mKg = Number(body?.massKg) || 0;
+  const gExact = (Number(gravityMS2) > 0)
+    ? Number(gravityMS2)
+    : (mKg > 0 && rM > 0 ? (G_SI * mKg) / (rM * rM) : 9.81);
+  return { rM, mKg, gExact };
+}
+
+export function formatAtmosphereEntryBrief(body, gravityMS2 = null) {
+  if (!body || body.isStar) return '';
+  const pressurePa = Math.max(0, Number(body.surfacePressurePa) || 0);
+  if (pressurePa < 200) return '';
+  const { rM, gExact } = resolveBodyGravityForEntry(body, gravityMS2);
+  const atmo = computeAtmosphericEntryProfile({
+    pressurePa,
+    gravityMS2: Math.max(0.05, gExact),
+    tempK: body.tempK || body.effectiveTempK || 250,
+    radiusM: Math.max(1e4, rM),
+    molarMassKgMol: inferAtmosphericMolarMassKgMol(body)
+  });
+  const rhoStr = atmo.rhoSurfaceKgM3 >= 100 ? Math.round(atmo.rhoSurfaceKgM3) : atmo.rhoSurfaceKgM3.toFixed(1);
+  return `H ${(atmo.scaleHeightM / 1000).toFixed(1)} km · ρ ${rhoStr} kg/m³ · ${atmo.regime}`;
+}
+
+export function formatPreLandingEntryTooltip(body, { gravityMS2 = null, probePropulsionBudget = null } = {}) {
+  if (!body || body.isStar) return '';
+  const { rM, mKg, gExact } = resolveBodyGravityForEntry(body, gravityMS2);
+  const pressurePa = Math.max(0, Number(body.surfacePressurePa) || 0);
+  const atmo = computeAtmosphericEntryProfile({
+    pressurePa,
+    gravityMS2: Math.max(0.05, gExact),
+    tempK: body.tempK || body.effectiveTempK || 250,
+    radiusM: Math.max(1e4, rM),
+    molarMassKgMol: inferAtmosphericMolarMassKgMol(body)
+  });
+  const launch = computeSurfaceLaunchDeltaVMS({
+    massKg: mKg,
+    radiusM: rM,
+    gravityMS2: gExact,
+    pressurePa,
+    twr: probePropulsionBudget?.twr ?? null,
+    probeDeltaVMS: probePropulsionBudget?.deltaVMS ?? null
+  });
+  const fmtVel = (v) => {
+    const val = Math.max(0, Number(v) || 0);
+    return val < 1000 ? `${Math.round(val)} m/s` : `${(val / 1000).toFixed(2)} km/s`;
+  };
+  const fmtFlux = (q) => {
+    const val = Math.max(0, Number(q) || 0);
+    if (val >= 1e6) return `${(val / 1e6).toFixed(1)} MW/m²`;
+    if (val >= 1e3) return `${Math.round(val / 1e3)} kW/m²`;
+    return `${Math.round(val)} W/m²`;
+  };
+  const segs = [`Entry: ${atmo.regime}`];
+  if (pressurePa >= 200) {
+    const rhoStr = atmo.rhoSurfaceKgM3 >= 100 ? Math.round(atmo.rhoSurfaceKgM3) : atmo.rhoSurfaceKgM3.toFixed(1);
+    segs.push(`H ${(atmo.scaleHeightM / 1000).toFixed(1)} km`);
+    segs.push(`ρ ${rhoStr} kg/m³`);
+    segs.push(`q_peak ${fmtFlux(atmo.peakHeatFluxWM2)}`);
+    segs.push(`Wind ${Math.round(atmo.windSpeedMS)} m/s`);
+  } else {
+    segs.push(`g ${gExact.toFixed(2)} m/s²`);
+  }
+  segs.push(`Return Δv ${fmtVel(launch.totalDeltaVMS)}`);
+  if (probePropulsionBudget?.deltaVMS != null && Number.isFinite(Number(probePropulsionBudget.deltaVMS))) {
+    const status = !launch.twrOk ? 'Low TWR' : (!launch.canReachOrbit ? 'Insufficient Δv' : 'Go');
+    segs.push(`Probe Δv ${fmtVel(probePropulsionBudget.deltaVMS)} (${status})`);
+  }
+  return segs.join(' · ');
 }
 
 export function formatBodyOrbitLabel(body) {

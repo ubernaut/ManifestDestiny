@@ -10,6 +10,7 @@ import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 import {
   filterSystemBodies,
+  formatAtmosphereEntryBrief,
   formatBodyClassLabel,
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
@@ -21,6 +22,7 @@ import {
   formatIsotopeLine,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
+  formatPreLandingEntryTooltip,
   formatProbePowerLine,
   formatProbeTargetLine,
   formatProbeTargetTooltip,
@@ -44,6 +46,7 @@ import {
 
 export {
   filterSystemBodies,
+  formatAtmosphereEntryBrief,
   formatBodyClassLabel,
   formatBodyDynamicsLine,
   formatBodyOrbitLabel,
@@ -55,6 +58,7 @@ export {
   formatIsotopeLine,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
+  formatPreLandingEntryTooltip,
   formatProbePowerLine,
   formatProbeTargetLine,
   formatProbeTargetTooltip,
@@ -831,6 +835,8 @@ export function createHudController({
         tempTitleParts.push(`Surface ${Math.round(energy.surfaceTempK)} K · T_eq ${Math.round(energy.tEqK)} K · ΔT_GH ${ghSign}${Math.round(energy.greenhouseDeltaK)} K · Bond Albedo A_B=${energy.bondAlbedo.toFixed(2)}`);
       }
       if (jeans) tempTitleParts.push(jeans.summary);
+      const atmoBrief = !sel.isStar ? formatAtmosphereEntryBrief(sel, inspectionState?.interior?.surfaceGravityMS2) : '';
+      if (atmoBrief) tempTitleParts.push(atmoBrief);
       if (tempTitleParts.length > 0) tempEl.title = tempTitleParts.join(' · ');
       card.append(
         el('div', 'item-sub', `Class: ${formatBodyClassLabel(sel)}`),
@@ -987,6 +993,7 @@ export function createHudController({
       if (isSolidWorld) {
         const landBtn = el('button', 'btn warn', 'Deploy & Land');
         landBtn.dataset.testid = 'deploy-and-land';
+        landBtn.title = formatPreLandingEntryTooltip(sel, { gravityMS2: inspectionState?.interior?.surfaceGravityMS2 });
         landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(sel.id, selectedLandingSiteId));
         ctaBar.append(landBtn);
       }
@@ -1237,6 +1244,9 @@ export function createHudController({
     const landBtn = el('button', 'btn warn', landLabel);
     landBtn.dataset.testid = 'land-on-planet';
     landBtn.disabled = !tgtSolid;
+    if (tgtSolid) {
+      landBtn.title = formatPreLandingEntryTooltip(selBody, { probePropulsionBudget: propulsionBudget });
+    }
     landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(selBody?.id));
     leftPanel.append(landBtn);
 

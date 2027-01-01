@@ -58,6 +58,7 @@ import {
   buildThrusterPlumeOverlay
 } from './render/probeEffects.js';
 import { buildProbeFlightSceneOverlays } from './render/probeSceneBuilder.js';
+import { createKeyboardShortcutHandler } from './input/keyboardShortcuts.js';
 import {
   WORKSHOP_OVERLAY_FOV_Y_RAD,
   buildSurfaceSceneOverlays,
@@ -1350,23 +1351,32 @@ async function boot() {
   }
 
   const keys = new Set();
-  window.addEventListener('keydown', (e) => {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-    keys.add(e.code);
-    const curPhase = sm.getState().phase;
-    if (e.code === 'KeyH' && curPhase === GAME_PHASES.PROBE_PLAY) {
+  const handleKeydown = createKeyboardShortcutHandler({
+    keys,
+    getPhase: () => sm.getState().phase,
+    isOverlayOpen: () => Boolean(hud.isOverlayOpen?.()),
+    onCloseOverlays: () => {
+      hud.setHelpVisible(false);
+      hud.setMeshPopoverVisible?.(false);
+    },
+    onToggleHelp: () => hud.toggleHelpModal(),
+    onToggleSpaceMining: () => {
       probeState.miningActive = !probeState.miningActive;
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyH' && curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+    },
+    onToggleSurfaceDrill: () => {
+      if (!surfaceSim) return;
       const s = surfaceSim.getSurfaceRenderState();
       surfaceSim.setDrillActive(!(s.drillRequested || s.drillActive));
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyL' && curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+    },
+    onToggleSurfaceTouchdown: () => {
+      if (!surfaceSim) return;
       surfaceSim.toggleTouchdown();
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyB' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE)) {
-      openWorkshopSmooth();
-    } else if (e.code === 'KeyB' && curPhase === GAME_PHASES.WORKSHOP_BUILD) {
+    },
+    onOpenWorkshop: () => openWorkshopSmooth(),
+    onCloseWorkshop: () => {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
       const destPhase = (workshopReturnPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim)
@@ -1375,14 +1385,16 @@ async function boot() {
       sm.transition(destPhase);
       continuousCam.flyTo({ log10SpanM: destPhase === GAME_PHASES.PLANET_SURFACE ? 1.08 : 1.15, durationS: 0.9 });
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyF' && curPhase === GAME_PHASES.SYSTEM_PREVIEW) {
+    },
+    onToggleSystemFocus: () => {
       if (planetFocusMode) returnToSystemOverview();
       else {
         const sel = systemSim?.getBodyById(sm.getState().selectedBodyId);
         if (sel) focusBodySmooth(sel);
       }
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyF' && curPhase === GAME_PHASES.PROBE_PLAY) {
+    },
+    onToggleProbeFollow: () => {
       followProbeCamera = !followProbeCamera;
       continuousCam.flyTo({
         log10SpanM: followProbeCamera ? 1.15 : 12.6,
@@ -1390,65 +1402,62 @@ async function boot() {
         durationS: 1.2
       });
       hud.update(buildHudContext(true));
-    } else if (e.code === 'KeyG' && (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY)) {
-      backOutToGalaxySmooth();
-    } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
-      hud.toggleHelpModal();
-    } else if (e.code === 'Escape') {
-      if (hud.isOverlayOpen?.()) {
-        hud.setHelpVisible(false);
-        hud.setMeshPopoverVisible?.(false);
-      } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD && workshopUi.getSelectedPartIndex() >= 0) {
-        workshopUi.selectPart(-1);
-      } else if (curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
-        const ss = surfaceSim.getSurfaceRenderState();
-        if (ss?.customWaypoint || ss?.autopilotOutcropId) {
-          surfaceSim.clearTargetWaypoint();
-          hud.showToast('Surface waypoint cancelled', 'info', 1800);
-          hud.update(buildHudContext(true));
-        }
-      } else if (curPhase === GAME_PHASES.PROBE_PLAY && probeState.autopilotApproach) {
-        const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
-        probeState.autopilotApproach = false;
-        probeState.transferPlan = null;
-        clampProbeSpeedRelativeToBody(probeState, target);
-        hud.showToast('Transfer autopilot cancelled', 'info', 2000);
-        hud.update(buildHudContext(true));
+    },
+    onBackToGalaxy: () => backOutToGalaxySmooth(),
+    getSelectedWorkshopPartIndex: () => workshopUi.getSelectedPartIndex(),
+    onDeselectWorkshopPart: () => workshopUi.selectPart(-1),
+    hasActiveSurfaceWaypoint: () => {
+      if (!surfaceSim) return false;
+      const ss = surfaceSim.getSurfaceRenderState();
+      return Boolean(ss?.customWaypoint || ss?.autopilotOutcropId);
+    },
+    onCancelSurfaceWaypoint: () => {
+      if (!surfaceSim) return;
+      surfaceSim.clearTargetWaypoint();
+      hud.showToast('Surface waypoint cancelled', 'info', 1800);
+      hud.update(buildHudContext(true));
+    },
+    isSpaceTransferActive: () => Boolean(probeState.autopilotApproach),
+    onCancelSpaceTransfer: () => {
+      const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+      probeState.autopilotApproach = false;
+      probeState.transferPlan = null;
+      clampProbeSpeedRelativeToBody(probeState, target);
+      hud.showToast('Transfer autopilot cancelled', 'info', 2000);
+      hud.update(buildHudContext(true));
+    },
+    onWorkshopUndo: () => {
+      const res = workshopBridge.tryUndo();
+      if (res.ok) {
+        if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
+        else workshopUi.render();
+        hud.showToast('Undid Workshop edit', 'success', 1800);
+      } else if (res.deficits?.length) {
+        hud.showToast('Cannot undo: insufficient elements', 'error', 3000);
       }
-    } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
-        e.preventDefault();
-        const res = workshopBridge.tryUndo();
-        if (res.ok) {
-          if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
-          else workshopUi.render();
-          hud.showToast('Undid Workshop edit', 'success', 1800);
-        } else if (res.deficits?.length) {
-          hud.showToast('Cannot undo: insufficient elements', 'error', 3000);
-        }
-      } else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) {
-        e.preventDefault();
-        const res = workshopBridge.tryRedo();
-        if (res.ok) {
-          if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
-          else workshopUi.render();
-          hud.showToast('Redid Workshop edit', 'success', 1800);
-        } else if (res.deficits?.length) {
-          hud.showToast('Cannot redo: insufficient elements', 'error', 3000);
-        }
-      } else if ((e.code === 'Delete' || e.code === 'Backspace') && workshopUi.getSelectedPartIndex() >= 0) {
-        e.preventDefault();
-        const idx = workshopUi.getSelectedPartIndex();
-        const res = workshopBridge.tryDeletePart(idx);
-        if (res.ok) {
-          workshopUi.selectPart(-1);
-          hud.showToast(`Recycled part (+${formatMassKg(res.refundedKg || 0)})`, 'success', 2200);
-        } else {
-          hud.showToast(res.reason || 'Cannot remove part', 'error', 2400);
-        }
+    },
+    onWorkshopRedo: () => {
+      const res = workshopBridge.tryRedo();
+      if (res.ok) {
+        if (workshopUi.getSelectedPartIndex() >= workshopBridge.getAssembly().parts.length) workshopUi.selectPart(-1);
+        else workshopUi.render();
+        hud.showToast('Redid Workshop edit', 'success', 1800);
+      } else if (res.deficits?.length) {
+        hud.showToast('Cannot redo: insufficient elements', 'error', 3000);
+      }
+    },
+    onWorkshopDeleteSelectedPart: () => {
+      const idx = workshopUi.getSelectedPartIndex();
+      const res = workshopBridge.tryDeletePart(idx);
+      if (res.ok) {
+        workshopUi.selectPart(-1);
+        hud.showToast(`Recycled part (+${formatMassKg(res.refundedKg || 0)})`, 'success', 2200);
+      } else {
+        hud.showToast(res.reason || 'Cannot remove part', 'error', 2400);
       }
     }
   });
+  window.addEventListener('keydown', handleKeydown);
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
   async function pickGalaxyMoteAtClientPos(clientX, clientY, { isHover = false } = {}) {
