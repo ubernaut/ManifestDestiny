@@ -75,7 +75,8 @@ import {
   computeLocalStellarFluxWM2,
   computeProbeOrbitalTelemetry,
   computeProbePropulsionBudget,
-  computeProbeThermalEquilibriumK
+  computeProbeThermalEquilibriumK,
+  inferAtmosphericMolarMassKgMol
 } from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
@@ -695,7 +696,7 @@ async function boot() {
       gravityMS2: Number(surfaceSim.getSurfaceRenderState()?.gravityMS2) || 9.81,
       tempK: Number(body.tempK) || 288,
       radiusM: Number(body.radiusM) || 6.371e6,
-      molarMassKgMol: String(body.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
+      molarMassKgMol: inferAtmosphericMolarMassKgMol(body)
     });
     surfaceTransition = {
       mode: 'entry',
@@ -1107,7 +1108,7 @@ async function boot() {
         gravityMS2: surfStateNow.gravityMS2,
         tempK: surfStateNow.tempK,
         radiusM: surfStateNow.bodySpec?.radiusM,
-        molarMassKgMol: String(surfStateNow.bodySpec?.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
+        molarMassKgMol: inferAtmosphericMolarMassKgMol(surfStateNow.bodySpec)
       })
       : null;
     const targetRangeLabel = (state.phase === GAME_PHASES.PROBE_PLAY && tgtBody)
@@ -1551,7 +1552,7 @@ async function boot() {
           gravityMS2: ss.gravityMS2,
           tempK: ss.tempK,
           radiusM: ss.bodySpec?.radiusM,
-          molarMassKgMol: String(ss.bodySpec?.planetClass || '').includes('greenhouse') ? 0.044 : 0.02897
+          molarMassKgMol: inferAtmosphericMolarMassKgMol(ss.bodySpec)
         });
       })(),
       bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
@@ -2687,6 +2688,25 @@ async function boot() {
         }
         : null;
 
+      const surfAtmoForWind = (Number(sState.pressurePa) || 0) >= 200
+        ? computeAtmosphericEntryProfile({
+          pressurePa: sState.pressurePa,
+          gravityMS2: sState.gravityMS2,
+          tempK: sState.tempK,
+          radiusM: landedBody?.radiusM || sState.bodySpec?.radiusM,
+          molarMassKgMol: inferAtmosphericMolarMassKgMol(landedBody || sState.bodySpec)
+        })
+        : null;
+      const surfaceWind = surfAtmoForWind
+        ? {
+          speedMS: surfAtmoForWind.windSpeedMS,
+          rhoKgM3: surfAtmoForWind.rhoSurfaceKgM3,
+          colorRgb: sState.skyEnv?.skyHorizonRgb || [0.95, 0.85, 0.72],
+          timeS,
+          yawRad: cam.yaw
+        }
+        : null;
+
       reticles.render({
         vp: lastRenderFrame.vp,
         widthCss: window.innerWidth,
@@ -2703,6 +2723,7 @@ async function boot() {
           beacons: radarBeacons,
           waypoint: sState.customWaypoint || null
         },
+        surfaceWind,
         nebulaCoreGlow: sunCorona,
         entryVeil,
         miningBeamOverlay: surfMiningOverlay

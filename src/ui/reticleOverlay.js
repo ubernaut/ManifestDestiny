@@ -109,6 +109,7 @@ export function createReticleOverlay(canvasEl) {
     surfaceMarkers = [],
     groundShadow = null,
     surfaceRadar = null,
+    surfaceWind = null,
     entryVeil = null,
     nebulaCoreGlow = null,
     miningBeamOverlay = null,
@@ -708,6 +709,39 @@ export function createReticleOverlay(canvasEl) {
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
       ctx.fillStyle = 'rgba(180, 210, 240, 0.72)';
       ctx.fillText('120m', cx, cy + r + 10);
+      ctx.restore();
+    }
+
+    // 5b. Subtle atmospheric wind & dust drift wisps scaled by real surface density & wind speed
+    if (surfaceWind && (Number(surfaceWind.speedMS) || 0) > 0.5 && (Number(surfaceWind.rhoKgM3) || 0) > 0.005) {
+      const spd = Math.min(30, Number(surfaceWind.speedMS) || 0);
+      const rho = Math.max(0.005, Number(surfaceWind.rhoKgM3) || 0.01);
+      const t = Number(surfaceWind.timeS) || 0;
+      const yawMod = Math.cos(Number(surfaceWind.yawRad) || 0);
+      const dirSign = yawMod >= 0 ? 1 : -1;
+      const baseAlpha = Math.max(0.07, Math.min(0.20, 0.06 + Math.log10(1 + rho) * 0.09));
+      const rgb = Array.isArray(surfaceWind.colorRgb) ? surfaceWind.colorRgb : [0.95, 0.85, 0.72];
+      const r8 = Math.round(Math.min(255, (rgb[0] * 0.55 + 0.45) * 255));
+      const g8 = Math.round(Math.min(255, (rgb[1] * 0.55 + 0.45) * 255));
+      const b8 = Math.round(Math.min(255, (rgb[2] * 0.55 + 0.45) * 255));
+      ctx.save();
+      ctx.strokeStyle = `rgba(${r8},${g8},${b8},${baseAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 18; i += 1) {
+        const seedA = (i * 0.6180339) % 1;
+        const seedB = (i * 0.381966 + 0.17) % 1;
+        const lenPx = 22 + seedB * 36 + spd * 1.1;
+        const driftPx = t * spd * (7.5 + seedA * 4.5) * (0.45 + 0.55 * Math.abs(yawMod));
+        const rawX = (seedA * (widthCss + 120) + dirSign * driftPx) % (widthCss + 120);
+        const x0 = rawX < 0 ? rawX + widthCss + 120 : rawX;
+        const sx = x0 - 60;
+        const sy = 64 + seedB * Math.max(120, heightCss - 150) + Math.sin(t * 0.8 + i) * 6;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + dirSign * lenPx, sy + lenPx * 0.08);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

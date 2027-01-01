@@ -273,6 +273,32 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(landBox.y + landBox.height).toBeLessThanOrEqual(680);
   await page.screenshot({ path: `${shotDir}/06-probe-4m-true-scale.png` });
 
+  // 7a. Verify live Hohmann transfer telemetry by selecting a distant body, then returning selection to current target
+  const hohmannCheck = await page.evaluate(() => {
+    const st = window.__manifestDestiny.getState();
+    const curId = st.sm.selectedBodyId;
+    const navIds = Array.from(document.querySelectorAll('[data-testid^="nav-"]'))
+      .map((el) => el.dataset.testid.replace(/^nav-/, ''))
+      .filter((id) => id !== curId);
+    return { curId, navIds };
+  });
+  let foundHohmann = false;
+  for (const candId of hohmannCheck.navIds.slice(0, 6)) {
+    await page.getByTestId(`nav-${candId}`).click();
+    await page.waitForTimeout(80);
+    const ht = await page.evaluate(() => window.__manifestDestiny.getState().hohmannTransfer);
+    if (ht && ht.dvTotalMS > 100 && ht.transferTimeDays > 1) {
+      await expect(page.locator('#md-probe-live-target')).toContainText('Δv_H');
+      foundHohmann = true;
+      break;
+    }
+  }
+  expect(foundHohmann).toBe(true);
+  if (hohmannCheck.curId) {
+    await page.getByTestId(`nav-${hohmannCheck.curId}`).click();
+    await page.waitForTimeout(120);
+  }
+
   // 7b. Land VNProbe directly on the planetary surface (SPH geology patch + curved ULG2 GPU terrain!)
   const canLand = await page.getByTestId('land-on-planet').isEnabled();
   if (canLand) {

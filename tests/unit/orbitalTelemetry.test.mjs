@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G0_SI, G_SI, L_SUN_W, computeAtmosphericEntryProfile, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
+import { G0_SI, G_SI, L_SUN_W, computeAtmosphericEntryProfile, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -170,4 +170,24 @@ test('computeAtmosphericEntryProfile matches Earth sea level, greenhouse, and va
   const vac = computeAtmosphericEntryProfile({ pressurePa: 0, gravityMS2: 1.62, tempK: 150 });
   assert.equal(vac.regime, 'Vacuum Retro-Burn');
   assert.equal(vac.peakHeatFluxWM2, 0);
+  assert.equal(vac.windSpeedMS, 0);
+
+  const subNep = computeAtmosphericEntryProfile({
+    pressurePa: 2_580_000,
+    gravityMS2: 16.16,
+    tempK: 157,
+    radiusM: 1.4e7,
+    molarMassKgMol: inferAtmosphericMolarMassKgMol({ planetClass: 'sub-neptune' })
+  });
+  assert.equal(subNep.regime, 'High-Pressure Cryo Entry');
+  assert.ok(Math.abs(subNep.scaleHeightM / 1000 - 35.1) < 1.0, `expected ~35.1 km, got ${subNep.scaleHeightM / 1000}`);
+  assert.ok(Math.abs(subNep.rhoSurfaceKgM3 - 4.55) < 0.2, `expected ~4.55 kg/m^3, got ${subNep.rhoSurfaceKgM3}`);
+  assert.ok(subNep.windSpeedMS > 5);
+});
+
+test('inferAtmosphericMolarMassKgMol maps planet classes to realistic gas envelopes', () => {
+  assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'sub-neptune' }), 0.0023);
+  assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'greenhouse' }), 0.04401);
+  assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'icy-moon' }), 0.026);
+  assert.equal(inferAtmosphericMolarMassKgMol({ planetClass: 'earth-like' }), 0.02897);
 });

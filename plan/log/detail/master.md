@@ -406,6 +406,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **78/78 passing**; `npm run build:pages` OK (`docs/` verified, `1.10s`, `7568.1 KiB`, `index` `294.24 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** and **`15c-field-workshop-on-surface.png`**.
 - **Next (Milestone 31 candidates):** Atmospheric molar-mass & regime accuracy polish spotted on **`15d-atmospheric-surface-landing.png`** (`Sub-Neptune` is H₂/He `~0.0023 kg/mol` instead of Earth `0.02897 kg/mol`, and `SUPER-GREENHOUSE` should require warm `tempK > 420 K` vs `HIGH-PRESSURE CRYOGENIC` at `157 K`!); wire **Hohmann Transfer Autopilot** or **Live Surface Wind/Dust Drift**; carbon (`SiC`/graphite) world SPH visual audit.
 
+### Milestone 31 — Atmospheric Molar-Mass Inference, Cryo Entry Regime, Live Wind Drift & Hohmann E2E (Deploy #30)
+
+- **First-principles gas-envelope physics (`src/core/orbitalTelemetry.js`, `src/main.js`, `tests/unit/orbitalTelemetry.test.mjs`):**
+  - Exported pure `inferAtmosphericMolarMassKgMol(bodySpec)` (`0.0023` H₂/He sub-Neptunes/giants, `0.04401` CO₂/SO₂ greenhouse/volcanic, `0.026` N₂/CH₄ cryo/Titan, `0.02897` N₂/O₂ terrestrial) and replaced all 3 inline molar-mass checks in `src/main.js`.
+  - Refined `computeAtmosphericEntryProfile` high-pressure cold regime (`p >= 500 kPa && T < 350 K` → `High-Pressure Cryo Entry`) and added logarithmic surface `windSpeedMS` (`0` in vacuum).
+- **Live surface wind/dust drift overlay (`src/ui/reticleOverlay.js`, `src/main.js`):**
+  - Added 18 lightweight camera-yaw-reactive translucent drift wisps scaled by `windSpeedMS` and `log10(1 + rhoKgM3)` on atmospheric worlds (`pressurePa >= 200`), zero streaks in vacuum.
+- **Live Hohmann transfer E2E (`tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Clicks a distant non-star planet (`nav-*`) in `PROBE_PLAY`, asserts live `hohmannTransfer` (`dvTotalMS > 100`, `transferTimeDays > 1`) and `#md-probe-live-target` contains `Δv_H`, then restores local target selection.
+- **Verification:** `npm test` **79/79 passing**; `npm run build:pages` OK (`docs/` verified, `1.13s`, `7569.5 KiB`, `index` `295.63 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-701 b (Super-Earth)`**, **`DENSE AEROCAPTURE · 43.7 MW/m²`**, `P = 1.232 atm · ρ 1.1 kg/m³ · H 5.2 km`!) and **`15-planet-surface-landed.png`** (vacuum, zero streaks!).
+- **Next (Milestone 32 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification; **Orbital Inclination / Node / Periapsis-Apoapsis** Keplerian orbital elements telemetry or **Surface Audio Wind Ambience** (`audioSynth.js` filtered noise scaled by `windSpeedMS`!).
+
 
 
 

@@ -150,8 +150,19 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
 }
 
 /**
- * Ideal-gas surface density, hydrostatic scale height, and Sutton-Graves convective
- * stagnation peak heat flux for atmospheric entry.
+ * Infers mean atmospheric molar mass [kg/mol] from planetary class taxonomy.
+ */
+export function inferAtmosphericMolarMassKgMol(bodySpec) {
+  const cls = String(bodySpec?.planetClass || bodySpec?.kind || '').toLowerCase();
+  if (/sub-neptune|mini-neptune|hycean|gas|ice-giant/.test(cls)) return 0.0023;
+  if (/greenhouse|venus|lava|magma|volcanic/.test(cls)) return 0.04401;
+  if (/cryo|icy|titan|methane/.test(cls)) return 0.0260;
+  return 0.02897;
+}
+
+/**
+ * Ideal-gas surface density, hydrostatic scale height, Sutton-Graves convective
+ * stagnation peak heat flux, and surface wind speed for atmospheric entry.
  */
 export function computeAtmosphericEntryProfile({
   pressurePa = 0,
@@ -176,7 +187,12 @@ export function computeAtmosphericEntryProfile({
     ? 'Vacuum Retro-Burn'
     : (p < 20_000
       ? 'Thin Aerobraking'
-      : (p < 500_000 ? 'Dense Aerocapture' : 'Super-Greenhouse Shield'));
+      : (p < 500_000
+        ? 'Dense Aerocapture'
+        : (t < 350 ? 'High-Pressure Cryo Entry' : 'Super-Greenhouse Shield')));
+  const windSpeedMS = p < 200
+    ? 0
+    : Math.min(26, 2.0 + Math.log10(1 + p / 1000) * 3.8 + Math.min(8, t / 120));
 
   return Object.freeze({
     pressurePa: p,
@@ -184,6 +200,7 @@ export function computeAtmosphericEntryProfile({
     scaleHeightM,
     entryVelMS,
     peakHeatFluxWM2,
+    windSpeedMS,
     regime
   });
 }
