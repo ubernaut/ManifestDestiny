@@ -233,3 +233,86 @@ export function buildKeplerianOrbitPointsM(probeState, targetBody, { segments = 
     semiLatusRectumM: p
   });
 }
+
+/**
+ * Builds 3D SI-meter line segments outlining the true converging geometric umbra
+ * shadow cone behind `body` opposite `primaryStar` (`L_umbra = d * R_p / (R_s - R_p)`).
+ */
+export function buildPlanetaryUmbraConeSegmentsM(body, primaryStar, {
+  maxLengthM = null,
+  ringSegments = 24
+} = {}) {
+  if (!body || body.isStar || !primaryStar) return null;
+  const rBody = Number(body.radiusM) || 0;
+  if (rBody <= 1e3) return null;
+  const bPos = Array.isArray(body.posM) ? body.posM : [0, 0, 0];
+  const sPos = Array.isArray(primaryStar.posM) ? primaryStar.posM : [0, 0, 0];
+  const dx = (Number(bPos[0]) || 0) - (Number(sPos[0]) || 0);
+  const dy = (Number(bPos[1]) || 0) - (Number(sPos[1]) || 0);
+  const dz = (Number(bPos[2]) || 0) - (Number(sPos[2]) || 0);
+  const d = Math.hypot(dx, dy, dz);
+  if (d < rBody * 1.5) return null;
+
+  const u = [dx / d, dy / d, dz / d];
+  const rStar = Math.max(1e6, Number(primaryStar.radiusM) || 6.96e8);
+  const umbraLengthM = rStar > rBody ? (d * rBody) / (rStar - rBody) : Infinity;
+  const cap = maxLengthM != null ? Math.max(0, Number(maxLengthM)) : rBody * 10;
+  const visLen = Math.min(cap, umbraLengthM);
+  if (visLen < rBody * 0.5) return null;
+
+  const rAt = (s) => (Number.isFinite(umbraLengthM) ? Math.max(0, rBody * (1 - s / umbraLengthM)) : rBody);
+
+  // Orthonormal basis (e1, e2) perpendicular to anti-solar axis u
+  const refX = Math.abs(u[1]) < 0.9 ? 0 : 1;
+  const refY = Math.abs(u[1]) < 0.9 ? 1 : 0;
+  const refZ = 0;
+  let e1x = u[1] * refZ - u[2] * refY;
+  let e1y = u[2] * refX - u[0] * refZ;
+  let e1z = u[0] * refY - u[1] * refX;
+  const e1Len = Math.hypot(e1x, e1y, e1z) || 1;
+  e1x /= e1Len;
+  e1y /= e1Len;
+  e1z /= e1Len;
+  const e2x = u[1] * e1z - u[2] * e1y;
+  const e2y = u[2] * e1x - u[0] * e1z;
+  const e2z = u[0] * e1y - u[1] * e1x;
+
+  const bx = Number(bPos[0]) || 0;
+  const by = Number(bPos[1]) || 0;
+  const bz = Number(bPos[2]) || 0;
+  const pointAt = (s, ang, rad) => {
+    const c = Math.cos(ang);
+    const sn = Math.sin(ang);
+    return [
+      bx + u[0] * s + (e1x * c + e2x * sn) * rad,
+      by + u[1] * s + (e1y * c + e2y * sn) * rad,
+      bz + u[2] * s + (e1z * c + e2z * sn) * rad
+    ];
+  };
+
+  const segmentsM = [];
+  const rEnd = rAt(visLen);
+  for (let i = 0; i < 4; i += 1) {
+    const ang = (i * Math.PI) / 2;
+    segmentsM.push([pointAt(0, ang, rBody), pointAt(visLen, ang, rEnd)]);
+  }
+
+  const rSegs = Math.max(8, Math.floor(Number(ringSegments) || 24));
+  for (const frac of [0.45, 0.90]) {
+    const s = visLen * frac;
+    const rad = rAt(s);
+    if (rad < rBody * 0.04) continue;
+    for (let k = 0; k < rSegs; k += 1) {
+      const a0 = (k / rSegs) * Math.PI * 2;
+      const a1 = ((k + 1) / rSegs) * Math.PI * 2;
+      segmentsM.push([pointAt(s, a0, rad), pointAt(s, a1, rad)]);
+    }
+  }
+
+  return Object.freeze({
+    segmentsM,
+    umbraLengthM,
+    visLengthM: visLen,
+    axisDir: Object.freeze(u)
+  });
+}

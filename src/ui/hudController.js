@@ -132,6 +132,28 @@ export function formatStarSpectralCode(starSystem) {
   return p.spectralCode || p.spectralType || 'G2V';
 }
 
+export function formatSurfaceStatusLine(surfaceState) {
+  const alt = Number(surfaceState?.altitudeAglM) || 0;
+  const st = surfaceState?.autopilotOutcropId
+    ? 'AUTOPILOT'
+    : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
+  const px = Math.round(surfaceState?.probeWorldPos?.[0] || 0);
+  const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
+  return `${st} · Alt: ${alt.toFixed(1)} m · (${px}, ${pz}) m`;
+}
+
+export function formatSurfacePressureLine(surfaceState, surfaceAtmoProfile) {
+  if ((surfaceState?.pressurePa || 0) < 200 || !surfaceAtmoProfile) {
+    return 'P = 0.000 atm · Vacuum';
+  }
+  const atm = surfaceAtmoProfile.pressurePa / 101325;
+  const atmStr = atm >= 10 ? atm.toFixed(1) : atm.toFixed(2);
+  const rho = Number(surfaceAtmoProfile.rhoSurfaceKgM3) || 0;
+  const rhoStr = rho >= 100 ? Math.round(rho).toString() : rho.toFixed(1);
+  const hKm = (surfaceAtmoProfile.scaleHeightM / 1000).toFixed(1);
+  return `P ${atmStr} atm · ρ ${rhoStr} kg/m³ · H ${hKm} km`;
+}
+
 export function formatProbePowerLine(capabilities, probeState) {
   const powerW = Number(capabilities?.powerW) || 0;
   const solarW = Number(capabilities?.solarPowerW) || 0;
@@ -943,22 +965,14 @@ export function createHudController({
       leftPanel.replaceChildren();
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
       const stats = el('div', 'ws-card');
-      const alt = Number(surfaceState?.altitudeAglM) || 0;
-      const statusTxt = surfaceState?.autopilotOutcropId
-        ? 'AUTOPILOT'
-        : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
-      const px = Math.round(surfaceState?.probeWorldPos?.[0] || 0);
-      const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
-      const surfStatusLine = el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`);
+      const surfStatusLine = el('div', 'item-sub', formatSurfaceStatusLine(surfaceState));
       surfStatusLine.id = 'md-surf-live-status';
       const twrStr = (propulsionBudget?.twr != null && Number.isFinite(propulsionBudget.twr))
         ? ` · TWR ${propulsionBudget.twr >= 100 ? Math.round(propulsionBudget.twr) : propulsionBudget.twr.toFixed(1)}×`
         : '';
       const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
       surfGravLine.id = 'md-surf-live-grav';
-      const pressureLine = ((surfaceState?.pressurePa || 0) >= 200 && surfaceAtmoProfile)
-        ? `P = ${(surfaceAtmoProfile.pressurePa / 101325).toFixed(3)} atm · ρ ${surfaceAtmoProfile.rhoSurfaceKgM3.toFixed(1)} kg/m³ · H ${(surfaceAtmoProfile.scaleHeightM / 1000).toFixed(1)} km`
-        : 'P = 0.000 atm · Vacuum';
+      const pressureLine = formatSurfacePressureLine(surfaceState, surfaceAtmoProfile);
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         surfStatusLine,
@@ -1259,14 +1273,7 @@ export function createHudController({
     if (phase === GAME_PHASES.PLANET_SURFACE && ctx.surfaceState) {
       const sEl = document.getElementById('md-surf-live-status');
       if (sEl) {
-        const ss = ctx.surfaceState;
-        const alt = Number(ss.altitudeAglM) || 0;
-        const st = ss.autopilotOutcropId
-          ? 'AUTOPILOT'
-          : (ss.landed ? 'LANDED' : (ss.autoLanding ? 'DESCENDING' : 'HOVERING'));
-        const px = Math.round(ss.probeWorldPos?.[0] || 0);
-        const pz = Math.round(ss.probeWorldPos?.[2] || 0);
-        sEl.textContent = `Status: ${st} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`;
+        sEl.textContent = formatSurfaceStatusLine(ctx.surfaceState);
       }
       const gEl = document.getElementById('md-surf-live-grav');
       if (gEl) {

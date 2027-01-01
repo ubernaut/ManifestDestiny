@@ -80,6 +80,8 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   await expect(page.getByTestId('probe-thermal-readout')).toContainText('(Umbra)');
   const thermalColor = await page.getByTestId('probe-thermal-readout').evaluate((el) => getComputedStyle(el).color);
   expect(thermalColor).toBe('rgb(147, 197, 253)');
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: 'test-results/screenshots/08d-planetary-umbra-eclipse.png' });
 
   await page.getByTestId(`nav-${rockyBody.id}`).click();
   await page.getByTestId('land-on-planet').click();
