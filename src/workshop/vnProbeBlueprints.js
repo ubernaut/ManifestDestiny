@@ -267,6 +267,42 @@ export const VNPROBE_MODULE_BLUEPRINTS = Object.freeze([
     ])
   }),
   Object.freeze({
+    id: 'planetary-core-drill',
+    name: 'Rotary Core Drill Rig',
+    category: 'Harvesting',
+    description: 'SiC auger cone with Ti stabilizer collar & high-torque Cu drive coil for surface drilling.',
+    part: Object.freeze({
+      shape: 'Cone',
+      material: 'SiC',
+      scale: [0.20, 0.38, 0.20],
+      rotDeg: [180, 0, 0],
+      weldGroupId: 'vnprobe-frame',
+      tempK: 340
+    }),
+    extraParts: Object.freeze([
+      Object.freeze({
+        offset: [0, 0.26, 0],
+        shape: 'Tube',
+        material: 'Ti',
+        scale: [0.26, 0.16, 0.26],
+        innerRadiusRatio: 0.68,
+        rotDeg: [0, 0, 0],
+        weldGroupId: 'vnprobe-frame',
+        tempK: 295
+      }),
+      Object.freeze({
+        offset: [0, 0.16, 0],
+        shape: 'Torus',
+        material: 'Cu',
+        scale: [0.28, 0.06, 0.28],
+        rotDeg: [0, 0, 0],
+        coilCurrentA: 820,
+        weldGroupId: 'vnprobe-frame',
+        tempK: 315
+      })
+    ])
+  }),
+  Object.freeze({
     id: 'child-vnprobe-replica',
     name: 'Child VNProbe Seed',
     category: 'Replication',
@@ -443,9 +479,12 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     if (p.material === 'UO2' || p.material === 'U' || p.material === 'Pu' || p.isotope === 'U-235' || p.isotope === 'Pu-239') {
       nuclearPowerW += Math.max(50_000, mass * 12_000);
     }
-    // Mining optics: conductive coils + dielectric lenses (`SiO2`, `LiF`) or forward emitters
+    // Mining optics: conductive coils + dielectric lenses (`SiO2`, `LiF`) or refractory SiC/W drill augers
     if ((p.material === 'Cu' && iCoil > 50) || p.material === 'SiO2') {
       miningPowerW += 18_000 + vol * 2.5e5;
+    }
+    if ((p.material === 'SiC' && (p.shape === 'Cone' || p.shape === 'Cylinder')) || (p.material === 'W' && p.shape === 'Cone')) {
+      miningPowerW += 22_000;
     }
     // Cargo capacity: lightweight structural alloys (`Al`, `Ti`, `Fe`, `C`) contribute usable volume
     if (p.material === 'Al' || p.material === 'C') {
@@ -498,6 +537,11 @@ export const VNPROBE_SHIP_PRESETS = Object.freeze([
     id: 'alon-recon-scout',
     name: 'AlON Optical Recon Scout',
     description: 'Lightweight Ti chassis, transparent AlON spinel dome, SiC shields, Au relay.'
+  }),
+  Object.freeze({
+    id: 'surface-geology-lander',
+    name: 'Planetary Geology Lander',
+    description: 'Wide-stance Ti skids, SiC rotary core drill auger, Cu torque coil, Al sample bay.'
   })
 ]);
 
@@ -561,6 +605,25 @@ export function createPresetShipAssembly(presetId) {
         { id: 'wing-l', name: 'Si Wing Port', shape: 'Box', material: 'Si', pos: [-1.05, 0, -0.1], rotDeg: [0, 0, 0], scale: [0.58, 0.025, 0.38], weldGroupId: 'vnprobe-frame', tempK: 280 },
         { id: 'wing-r', name: 'Si Wing Stbd', shape: 'Box', material: 'Si', pos: [1.05, 0, -0.1], rotDeg: [0, 0, 0], scale: [0.58, 0.025, 0.38], weldGroupId: 'vnprobe-frame', tempK: 280 },
         { id: 'coil', name: 'Cu Micro-Drive', shape: 'Torus', material: 'Cu', pos: [0, 0, -0.78], rotDeg: [90, 0, 0], scale: [0.32, 0.06, 0.32], coilCurrentA: 800, weldGroupId: 'vnprobe-frame', tempK: 310 }
+      ]
+    });
+  }
+  if (presetId === 'surface-geology-lander') {
+    return normalizeWorkshopAssembly({
+      ...baseEnv,
+      id: 'preset-surface-geology-lander',
+      name: 'Planetary Geology Lander',
+      description: 'Wide-stance planetary drill & mineral assay lander.',
+      parts: [
+        { id: 'hull', name: 'Ti Lander Body', shape: 'Box', material: 'Ti', pos: [0, 0.12, 0], rotDeg: [0, 0, 0], scale: [0.64, 0.36, 0.64], weldGroupId: 'vnprobe-frame', tempK: 280 },
+        { id: 'skid-l', name: 'Ti Landing Skid Port', shape: 'Box', material: 'Ti', pos: [-0.82, -0.52, 0], rotDeg: [0, 0, 0], scale: [0.14, 0.08, 0.88], weldGroupId: 'vnprobe-frame', tempK: 265 },
+        { id: 'skid-r', name: 'Ti Landing Skid Stbd', shape: 'Box', material: 'Ti', pos: [0.82, -0.52, 0], rotDeg: [0, 0, 0], scale: [0.14, 0.08, 0.88], weldGroupId: 'vnprobe-frame', tempK: 265 },
+        { id: 'drill-auger', name: 'SiC Core Drill Auger', shape: 'Cone', material: 'SiC', pos: [0, -0.46, 0], rotDeg: [180, 0, 0], scale: [0.20, 0.42, 0.20], weldGroupId: 'vnprobe-frame', tempK: 340 },
+        { id: 'drill-nose', name: 'SiC Heat Shield Collar', shape: 'Cylinder', material: 'SiC', pos: [0, -0.18, 0], rotDeg: [0, 0, 0], scale: [0.28, 0.12, 0.28], weldGroupId: 'vnprobe-frame', tempK: 315 },
+        { id: 'drill-coil', name: 'Cu Torque Drive Coil', shape: 'Torus', material: 'Cu', pos: [0, -0.24, 0], rotDeg: [0, 0, 0], scale: [0.34, 0.07, 0.34], coilCurrentA: 920, weldGroupId: 'vnprobe-frame', tempK: 310 },
+        { id: 'sample-bay', name: 'Al Sample Canister', shape: 'Cylinder', material: 'Al', pos: [0, 0.62, 0], rotDeg: [0, 0, 0], scale: [0.36, 0.28, 0.36], weldGroupId: 'vnprobe-frame', tempK: 270 },
+        { id: 'fin-l', name: 'Si Fin Port', shape: 'Box', material: 'Si', pos: [-1.18, 0.22, 0], rotDeg: [0, 0, 14], scale: [0.58, 0.03, 0.42], weldGroupId: 'vnprobe-frame', tempK: 285 },
+        { id: 'fin-r', name: 'Si Fin Stbd', shape: 'Box', material: 'Si', pos: [1.18, 0.22, 0], rotDeg: [0, 0, -14], scale: [0.58, 0.03, 0.42], weldGroupId: 'vnprobe-frame', tempK: 285 }
       ]
     });
   }

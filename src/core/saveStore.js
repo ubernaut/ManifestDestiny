@@ -60,7 +60,8 @@ export function serializeSaveState({
   activeGalaxyId = null,
   activeSystemId = null,
   selectedBodyId = null,
-  childProbes = []
+  childProbes = [],
+  coreAssays = []
 } = {}) {
   const payload = {
     version: SAVE_VERSION,
@@ -80,6 +81,17 @@ export function serializeSaveState({
         systemId: String(cp.systemId || ''),
         targetBodyId: cp.targetBodyId ? String(cp.targetBodyId) : null,
         posM: Array.isArray(cp.posM) ? [Number(cp.posM[0]) || 0, Number(cp.posM[1]) || 0, Number(cp.posM[2]) || 0] : [0, 0, 0]
+      }))
+      : [],
+    coreAssays: Array.isArray(coreAssays)
+      ? coreAssays.slice(0, 24).map((a) => ({
+        id: String(a.id || 'assay'),
+        mineralName: String(a.mineralName || 'Regolith'),
+        formula: String(a.formula || 'SiO2'),
+        workshopMaterials: Array.isArray(a.workshopMaterials) ? a.workshopMaterials.slice(0, 6).map(String) : [],
+        biome: String(a.biome || 'Regolith'),
+        coordsLabel: String(a.coordsLabel || ''),
+        tempK: Math.round(Number(a.tempK) || 288)
       }))
       : []
   };
@@ -118,7 +130,8 @@ export function loadGameState(storage = globalThis.localStorage) {
         maxCapacityKg: Number(parsed.inventory.maxCapacityKg) || 60_000
       } : null,
       assembly: sanitizeAssembly(parsed.assembly),
-      childProbes: Array.isArray(parsed.childProbes) ? parsed.childProbes : []
+      childProbes: Array.isArray(parsed.childProbes) ? parsed.childProbes : [],
+      coreAssays: Array.isArray(parsed.coreAssays) ? parsed.coreAssays : []
     };
   } catch {
     return null;

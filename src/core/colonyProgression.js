@@ -19,7 +19,8 @@ export function computeColonyProgression({
   structureCount = 0,
   claimedSystemCount = 0,
   activePeerCount = 1,
-  harvestedKg = 0
+  harvestedKg = 0,
+  assayCount = 0
 } = {}) {
   const baseW = Math.max(1e4, Number(probePowerW) || 50_000);
   const children = Math.max(0, Math.floor(Number(childProbeCount) || 0));
@@ -27,6 +28,7 @@ export function computeColonyProgression({
   const claims = Math.max(0, Math.floor(Number(claimedSystemCount) || 0));
   const peers = Math.max(1, Math.floor(Number(activePeerCount) || 1));
   const oreKg = Math.max(0, Number(harvestedKg) || 0);
+  const assays = Math.max(0, Math.floor(Number(assayCount) || 0));
 
   const totalPowerW = baseW + children * 120_000 + structs * 450_000 + claims * 2_500_000;
   const kardashevIndex = Number(Math.max(0, (Math.log10(Math.max(1e4, totalPowerW)) - 6) / 10).toFixed(3));
@@ -57,6 +59,7 @@ export function computeColonyProgression({
     structureCount: structs,
     claimedSystemCount: claims,
     activePeerCount: peers,
-    harvestedKg: oreKg
+    harvestedKg: oreKg,
+    assayCount: assays
   });
 }

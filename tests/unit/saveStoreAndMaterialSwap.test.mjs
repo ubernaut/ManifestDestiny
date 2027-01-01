@@ -30,7 +30,8 @@ test('saveStore persists and restores cargo, isotopes, custom assembly, and chil
     activeGalaxyId: 'gal-spiral-1',
     activeSystemId: 'gal-spiral-1:mote-42',
     selectedBodyId: 'planet-2',
-    childProbes: [{ id: 'child-1', systemId: 'sys-1', targetBodyId: 'planet-2', posM: [1e9, 0, 2e9] }]
+    childProbes: [{ id: 'child-1', systemId: 'sys-1', targetBodyId: 'planet-2', posM: [1e9, 0, 2e9] }],
+    coreAssays: [{ id: 'assay-1', mineralName: 'Forsterite Olivine', formula: '(Mg,Fe)2SiO4', workshopMaterials: ['Mg', 'Fe', 'Si'], biome: 'Basalt Ridge', coordsLabel: 'Test (1m, -2m)', tempK: 178 }]
   }, storage);
 
   assert.equal(res.ok, true);
@@ -45,6 +46,9 @@ test('saveStore persists and restores cargo, isotopes, custom assembly, and chil
   assert.equal(loaded.assembly.name, 'Saved Probe');
   assert.equal(loaded.assembly.parts.length, asm.parts.length);
   assert.equal(loaded.childProbes.length, 1);
+  assert.equal(loaded.coreAssays.length, 1);
+  assert.equal(loaded.coreAssays[0].mineralName, 'Forsterite Olivine');
+  assert.deepEqual(loaded.coreAssays[0].workshopMaterials, ['Mg', 'Fe', 'Si']);
 
   // Corrupt or wrong-version payloads safely return null
   storage.setItem(SAVE_KEY, '{"version":999}');

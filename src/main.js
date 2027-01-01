@@ -194,6 +194,7 @@ async function boot() {
   let systemSim = null;
   let surfaceSim = null;
   let surfaceTransition = null;
+  let discoveredAssays = [];
   let selectedLandingSiteId = null;
   let sphXrayMode = false;
   let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
@@ -295,11 +296,12 @@ async function boot() {
       activeGalaxyId: activeGalaxy?.id || savedState?.activeGalaxyId || null,
       activeSystemId: sm.getState().selectedSystemId || savedState?.activeSystemId || null,
       selectedBodyId: sm.getState().selectedBodyId || null,
-      childProbes: childFleet.listProbes()
+      childProbes: childFleet.listProbes(),
+      coreAssays: discoveredAssays
     });
   }
 
-  // Hydrate saved assembly, cargo & child probes from localStorage BEFORE any autosave can fire
+  // Hydrate saved assembly, cargo, child probes & discovered assays from localStorage BEFORE any autosave can fire
   if (savedState) {
     if (savedState.assembly) {
       workshopBridge.restoreAssembly(savedState.assembly, { silent: true });
@@ -315,6 +317,9 @@ async function boot() {
       for (const cp of savedState.childProbes) {
         childFleet.spawnChildProbe(cp);
       }
+    }
+    if (Array.isArray(savedState.coreAssays)) {
+      discoveredAssays = savedState.coreAssays.slice(0, 24);
     }
   }
   hydrated = true;
@@ -887,6 +892,8 @@ async function boot() {
       onTakeCoreSample: () => {
         if (!surfaceSim) return;
         const assay = surfaceSim.recordCoreAssay();
+        discoveredAssays = [assay, ...discoveredAssays].slice(0, 24);
+        persistProgressNow();
         const sysId = systemSim?.getSystemSummary()?.systemId || null;
         net.publishComms({
           text: `Core Assay: ${assay.mineralName} (${assay.formula}) at ${assay.coordsLabel}`,
@@ -1051,7 +1058,8 @@ async function boot() {
       structureCount: Object.keys(netSnapNow.structures || {}).length,
       claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
       activePeerCount: netSnapNow.activePeerCount,
-      harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg())
+      harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
+      assayCount: discoveredAssays.length
     });
     return {
       phase: state.phase,
@@ -1062,6 +1070,7 @@ async function boot() {
       selfPeerId: net.peerId,
       fleetSummary: childFleet.getFleetSummary(sysId),
       colony,
+      discoveredAssays,
       cosmologyState: cosmoState,
       nebularState: nebularSim?.getState() || null,
       galaxies: cosmologySim.getGalaxies(),
@@ -1416,8 +1425,10 @@ async function boot() {
         structureCount: Object.keys(net.getSnapshot().structures || {}).length,
         claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
         activePeerCount: net.getSnapshot().activePeerCount,
-        harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg())
+        harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
+        assayCount: discoveredAssays.length
       }),
+      discoveredAssays: [...discoveredAssays],
       mission: computeMissionState()
     }),
     getCameraState: () => {

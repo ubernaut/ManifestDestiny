@@ -243,6 +243,15 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForFunction(() => window.__manifestDestiny.getState().inventory.totalMassKg > 200, { timeout: 25_000 });
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${shotDir}/15-planet-surface-landed.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await expect(page.getByTestId('touch-drill')).toBeVisible();
+    await expect(page.getByTestId('touch-touchdown')).toBeVisible();
+    const surfScrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(surfScrollW).toBeLessThanOrEqual(395);
+    await page.screenshot({ path: `${shotDir}/15b-mobile-surface-layout.png` });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(250);
     await page.getByTestId('launch-to-orbit').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
     await page.waitForTimeout(400);

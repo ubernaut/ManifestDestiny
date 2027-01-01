@@ -2,15 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   VNPROBE_SHIP_PRESETS,
+  appendBlueprintToAssembly,
   createPresetShipAssembly,
+  createStarterVnProbeAssembly,
   deriveProbeCapabilitiesFromAssembly
 } from '../../src/workshop/vnProbeBlueprints.js';
 import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
 import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 
-test('all 3 VNProbe ship class refits compile cleanly on ULG2 with distinct physical capabilities', () => {
-  assert.equal(VNPROBE_SHIP_PRESETS.length, 3);
+test('all 4 VNProbe ship class refits compile cleanly on ULG2 with distinct physical capabilities', () => {
+  assert.equal(VNPROBE_SHIP_PRESETS.length, 4);
   const capsById = {};
   for (const pr of VNPROBE_SHIP_PRESETS) {
     const asm = createPresetShipAssembly(pr.id);
@@ -26,6 +28,17 @@ test('all 3 VNProbe ship class refits compile cleanly on ULG2 with distinct phys
   assert.ok(capsById['deep-core-harvester'].cargoCapacityKg > capsById['alon-recon-scout'].cargoCapacityKg);
   assert.ok(capsById['fusion-tug'].powerW > capsById['alon-recon-scout'].powerW);
   assert.ok(capsById['fusion-tug'].thrustN > capsById['deep-core-harvester'].thrustN);
+  assert.ok(capsById['surface-geology-lander'].miningRateKgS > capsById['alon-recon-scout'].miningRateKgS);
+});
+
+test('planetary-core-drill blueprint compiles cleanly and boosts miningRateKgS', () => {
+  const baseAsm = createStarterVnProbeAssembly();
+  const baseCaps = deriveProbeCapabilitiesFromAssembly(baseAsm);
+  const drillAsm = appendBlueprintToAssembly(baseAsm, 'planetary-core-drill');
+  const compiled = compileWorkshopAssembly(drillAsm);
+  assert.ok(compiled.subCount >= drillAsm.parts.length);
+  const drillCaps = deriveProbeCapabilitiesFromAssembly(drillAsm);
+  assert.ok(drillCaps.miningRateKgS > baseCaps.miningRateKgS);
 });
 
 test('ship class refits are strictly resource-gated when cargo is insufficient', () => {

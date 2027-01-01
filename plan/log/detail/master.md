@@ -252,6 +252,19 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **60/60 passing**; `npm run build:pages` OK (`docs/` verified, `7542.7 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`11-rocky-sph-true-scale.png`** (Io-like golden sulfur volcanic moon), **`11c-icy-moon-sph.png`** (same-temp `160 K` cratered frost moon `Norma-367 b-II`, `Water 46% · Methane 20%`), and **`15-planet-surface-landed.png`** (`p2p-mesh · 2 online`, probe drilled on `Ilmenite Vein · 0 m`, Core Assay recorded, zero radar overlap).
 - **Next (Milestone 19 candidates):** Compact `PLANET_SURFACE` left panel (`CORE SAMPLE ASSAY` scrolled cleanly above fold alongside comms); mobile `390×844` `PLANET_SURFACE` E2E screenshot verification; colony discovery log / PeerCompute assay feed across players; Earth-like ocean world screenshot audit.
 
+### Milestone 19 — Persistent Core Assay Log, Right-Panel Surface Layout, Rotary Core Drill & 4th Ship Refit, Mobile Surface Audit (Deploy #18)
+
+- **Persistent Core Sample Assay log (`src/core/saveStore.js`, `src/main.js`, `src/core/colonyProgression.js`):**
+  - Persisted up to 24 sanitized `coreAssays` records across page reloads (`saveGameState`/`loadGameState`), hydrated at boot into `discoveredAssays`, and surfaced `assayCount` as `Surveys` inside `colony-kardashev-card`.
+- **Clean 720p `PLANET_SURFACE` right-panel layout (`src/ui/hudController.js`):**
+  - Moved `CORE SAMPLE ASSAYS` (`surface-assay-card`, up to 3 most recent entries) beneath `Open Field Workshop` in `rightPanel` so both panels sit cleanly above the fold on 720p.
+- **New geology Workshop hardware (`src/workshop/vnProbeBlueprints.js`):**
+  - Added `'planetary-core-drill'` (**Rotary Core Drill Rig**: `SiC` auger cone + `Ti` stabilizer collar + `Cu` high-torque drive coil, boosting `miningRateKgS` via `+22_000` refractory drill `miningPowerW`).
+  - Added `'surface-geology-lander'` (**Planetary Geology Lander**) as the 4th strictly resource-gated ship class refit.
+- **Verification:** `npm test` **61/61 passing**; `npm run build:pages` OK (`docs/` verified, `7546.1 KiB`); `npm run test:e2e` **3/3 passing**; visually audited `15-planet-surface-landed.png` (clean full assay card in right panel!) and `15b-mobile-surface-layout.png` (`390×844`, single-row `▲ ◀ ▼ ▶ Boost Drill Touchdown`, zero overflow!).
+- **Next (Milestone 20 candidates):** Mobile `<= 900px` polish (`surfaceRadar` moved top-right or hidden behind stacked panels, tighter `16vh` panel cap so more of the VNProbe shows); Earth-like ocean world shader audit; PeerCompute colony shared discovery feed across players.
+
+
 
 
 

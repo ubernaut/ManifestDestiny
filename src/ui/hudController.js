@@ -386,7 +386,7 @@ export function createHudController({
         el('h3', '', 'Von Neumann Colony'),
         el('div', 'item-top', colony.tierLabel),
         el('div', 'item-sub', `Kardashev K=${colony.kardashevIndex.toFixed(3)} · ${colony.powerLabel}`),
-        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount}`)
+        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount} · Surveys: ${colony.assayCount || 0}`)
       );
       rightPanel.append(cCard);
     }
@@ -739,7 +739,7 @@ export function createHudController({
     rightPanel.append(wsBtn);
   }
 
-  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, rebuildLeft = true, rebuildRight = true }) {
+  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], rebuildLeft = true, rebuildRight = true }) {
     if (rebuildLeft) {
       leftPanel.replaceChildren();
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
@@ -816,21 +816,7 @@ export function createHudController({
       const launchBtn = el('button', 'btn', '↑ Launch to Orbit');
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
-      leftPanel.append(row2, launchBtn);
-
-      if (surfaceState?.coreAssays?.length) {
-        const latest = surfaceState.coreAssays[0];
-        const aCard = el('div', 'ws-card');
-        aCard.dataset.testid = 'surface-assay-card';
-        aCard.append(
-          el('h3', '', `Core Sample Assay (${surfaceState.coreAssays.length})`),
-          el('div', 'item-top', latest.mineralName),
-          el('div', 'item-sub', `${latest.formula} · ${latest.biome}`),
-          el('div', 'item-sub', `Workshop: ${(latest.workshopMaterials || []).slice(0, 4).join(', ')} · ${latest.coordsLabel}`)
-        );
-        leftPanel.append(aCard);
-      }
-      leftPanel.append(makeCommsCard(comms));
+      leftPanel.append(row2, launchBtn, makeCommsCard(comms));
     }
 
     if (rebuildRight) {
@@ -861,6 +847,25 @@ export function createHudController({
       wsBtn.dataset.testid = 'open-workshop';
       wsBtn.addEventListener('click', () => callbacks.onOpenWorkshop?.());
       rightPanel.append(wsBtn);
+
+      const assays = discoveredAssays.length > 0 ? discoveredAssays : (surfaceState?.coreAssays || []);
+      if (assays.length > 0) {
+        const aCard = el('div', 'ws-card');
+        aCard.dataset.testid = 'surface-assay-card';
+        aCard.append(el('h3', '', `Core Sample Assays (${assays.length})`));
+        for (const a of assays.slice(0, 3)) {
+          const entry = el('div', '');
+          entry.style.borderTop = '1px solid rgba(130, 178, 255, 0.12)';
+          entry.style.paddingTop = '4px';
+          entry.append(
+            el('div', 'item-top', a.mineralName),
+            el('div', 'item-sub', `${a.formula} · ${a.biome}`),
+            el('div', 'item-sub', `Mat: ${(a.workshopMaterials || []).slice(0, 4).join(', ')} · ${a.coordsLabel}`)
+          );
+          aCard.append(entry);
+        }
+        rightPanel.append(aCard);
+      }
     }
   }
 
@@ -960,7 +965,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -1001,8 +1006,9 @@ export function createHudController({
           inventorySnap: ctx.inventorySnap,
           bodySpec,
           comms: netSnap.comms || [],
+          discoveredAssays: ctx.discoveredAssays || [],
           rebuildLeft: leftChanged,
-          rebuildRight: rightChanged
+          rebuildRight: rightChanged || leftChanged
         });
       } else if (phase === GAME_PHASES.PROBE_PLAY && (leftChanged || rightChanged)) {
         const remotePeers = Object.values(netSnap.presence || {}).filter((p) => p.peerId !== ctx.selfPeerId);
