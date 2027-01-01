@@ -279,6 +279,19 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **62/62 passing**; `npm run build:pages` OK (`docs/` verified, `7547.3 KiB`); `npm run test:e2e` **3/3 passing** (including two-tab `assays` CRDT replication); visually audited **`08-probe-mining.png`** (4 m probe firing helical laser onto sunlit `Norma-367 b-I` with banded `Norma-367 b` behind!), **`15b-mobile-surface-layout.png`** (upper-right radar clear in sky + full probe above `17vh` panels!), and **`02-galaxy-select.png`**.
 - **Next (Milestone 21 candidates):** Live workshop preview/build test of the new `planetary-core-drill` and `surface-geology-lander`; Earth-like ocean world & carbon `SiC` world visual checks; continuous code quality & bundle performance audit.
 
+### Milestone 21 — Herbig-Haro Bipolar MHD Jets, Protostellar Corona, Workshop UX Polish & Habitable Super-Earth Audit (Deploy #20)
+
+- **Nebular Genesis visuals (`src/sim/nebularGenesisSim.js`, `src/main.js`, `src/ui/reticleOverlay.js`):**
+  - Extended MHD jet persistence (`0.42..0.70`, dispose at `0.72`), bumped early MHD advance (`substeps: 2 → 5`), enlarged jet cloud (`worldScale * 1.65`, `alphaGain: 0.92`), and added a luminous radial `nebulaCoreGlow` protostellar accretion corona with diffraction spikes.
+- **Workshop Fabricator UX & live telemetry (`src/workshop/workshopUiController.js`):**
+  - Exported pure DOM-free `sortBlueprintsByAffordability` (ready modules sorted first with `X/8 ready` counter) and `formatLiveDagTelemetry` (ignores cold `<= 40 K` deep-space ambient when probe parts are warm).
+  - Added live green/red elemental delta preview chips and `(Ready)` / `(Need Elements)` styling on all 4 Ship Class Refits.
+- **E2E robustness fix (`tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Updated 3D Workshop ray-pick nudge assertion to compare all parts' `origYs` (handles front-occluding sub-part hits after M20's side-angle mining camera framing) and added `04b-habitable-world-sph.png` capture.
+- **Verification:** `npm test` **64/64 passing**; `npm run build:pages` OK (`docs/` verified, `7549.1 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`03-nebular-genesis.png`** (glowing protostellar corona + magenta/cyan MHD jets + frost line!), **`04b-habitable-world-sph.png`** (`Draco-553 b` habitable ocean super-earth with cobalt seas, green continents, clouds, `CH4`/`NH3` spectrograph, `Dynamo: Active`!), **`09-workshop-built.png`**, and **`10-workshop-multiphysics.png`** (`LIVE DAG · step 7 · t=0.112s · Peak 298 K · 2 bodies`, `2/8 READY`!).
+- **Next (Milestone 22 candidates):** Surface-sky nebula/planet horizon backdrop (visible giant planet/star overhead when landed on a moon!), orbital-to-Workshop code cleanliness & bundle check, and continuous PeerCompute resilience polish.
+
+
 
 
 

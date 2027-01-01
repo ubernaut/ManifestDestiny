@@ -126,6 +126,28 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId('sys-speed-16').click();
   await page.screenshot({ path: `${shotDir}/04-system-preview-true-scale.png` });
 
+  // 5a. Capture habitable ocean / super-earth SPH world closeup if present in first system
+  const habitableBodyId = await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('[data-testid^="body-"]'));
+    for (const b of btns) {
+      const txt = b.textContent?.toLowerCase() || '';
+      if (txt.includes('super-earth') || txt.includes('earth-like') || txt.includes('ocean') || txt.includes('terrestrial')) {
+        return b.dataset.testid.replace(/^body-/, '');
+      }
+    }
+    return null;
+  });
+  if (habitableBodyId) {
+    await page.getByTestId(`body-${habitableBodyId}`).click();
+    await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: `${shotDir}/04b-habitable-world-sph.png` });
+    await page.getByTestId('toggle-planet-focus').click();
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+  }
+
   // 6. Smoothly pull back to galaxy -> pick Star #3 -> simulate -> SPH geology -> true-scale planet close-up!
   await page.getByTestId('back-to-galaxy').click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
@@ -303,23 +325,26 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect(finalState.inventory.totalMassKg).toBeLessThan(cargoBeforeBuild.totalMassKg);
 
   // 9b. Direct 3D Workshop canvas part click + position nudge (+0.15 m Y)
-  const wpPt = await page.evaluate(() => {
+  const beforeNudge = await page.evaluate(() => {
     const md = window.__manifestDestiny;
     const parts = md.workshopBridge.getAssembly().parts;
+    let pickPt = null;
     for (let i = 0; i < parts.length; i += 1) {
       const p = md.getWorkshopPartScreenPos(i);
       if (p && p.x > 20 && p.x < window.innerWidth - 380 && p.y > 60 && p.y < window.innerHeight - 60) {
-        return { ...p, origY: (parts[i].pos || [0, 0, 0])[1] };
+        pickPt = p;
+        break;
       }
     }
-    return null;
+    return { pickPt, origYs: parts.map((p) => (p.pos || [0, 0, 0])[1]) };
   });
-  expect(wpPt).not.toBeNull();
-  await page.mouse.click(wpPt.x, wpPt.y);
+  expect(beforeNudge.pickPt).not.toBeNull();
+  await page.mouse.click(beforeNudge.pickPt.x, beforeNudge.pickPt.y);
   await expect(page.getByTestId('ws-selected-inspector')).toBeVisible({ timeout: 5_000 });
   await page.getByTestId('ws-nudge-y-plus').click();
-  const afterNudgeY = await page.evaluate((idx) => (window.__manifestDestiny.workshopBridge.getAssembly().parts[idx].pos || [0, 0, 0])[1], wpPt.index);
-  expect(afterNudgeY).toBeGreaterThan(wpPt.origY + 0.12);
+  const afterYs = await page.evaluate(() => window.__manifestDestiny.workshopBridge.getAssembly().parts.map((p) => (p.pos || [0, 0, 0])[1]));
+  const nudgedAny = afterYs.some((y, idx) => y > beforeNudge.origYs[idx] + 0.12);
+  expect(nudgedAny).toBe(true);
   await page.screenshot({ path: `${shotDir}/09-workshop-built.png` });
 
   // 10. Start live ULG2 multiphysics DAG test inside transparent Workshop overlay

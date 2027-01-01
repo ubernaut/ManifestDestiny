@@ -26,6 +26,34 @@ const WINGS_SHAPE_OPTIONS = Object.freeze([
   'Icosahedron', 'Octahedron', 'Dodecahedron', 'Torus', 'Tube', 'HollowPipe', 'Gear', 'Wedge', 'Arch'
 ]);
 
+export function sortBlueprintsByAffordability(blueprints, previewFn) {
+  const list = Array.isArray(blueprints) ? blueprints : [];
+  const enriched = list.map((bp, idx) => ({
+    bp,
+    idx,
+    preview: typeof previewFn === 'function' ? previewFn(bp.id) : null
+  }));
+  enriched.sort((a, b) => {
+    const aa = a.preview?.affordable ? 1 : 0;
+    const bb = b.preview?.affordable ? 1 : 0;
+    if (aa !== bb) return bb - aa;
+    return a.idx - b.idx;
+  });
+  return enriched;
+}
+
+export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1) {
+  if (!tel) return '';
+  const simT = Number(tel.simTimeS ?? tel.timeS ?? 0);
+  const step = Number(tel.stepCount ?? tel.stepIndex ?? tel.step ?? 0);
+  const partTemps = Array.isArray(assembly?.parts) ? assembly.parts.map((p) => Number(p?.tempK) || 0) : [];
+  const partMaxT = partTemps.length > 0 ? Math.max(...partTemps) : 290;
+  const rawPeak = Number(tel.maxSolidTempK ?? tel.bodyPeakTempK ?? tel.fvmPeakTempK ?? tel.peakTempK ?? 0);
+  const peakT = rawPeak > partMaxT ? rawPeak : (rawPeak > 40 ? rawPeak : partMaxT);
+  const bodies = Number(tel.bodyCount ?? fallbackBodies ?? 1);
+  return `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
+}
+
 export function createWorkshopUiController({
   bridge,
   inventory,
@@ -66,11 +94,11 @@ export function createWorkshopUiController({
       physTelEl.textContent = '';
       return;
     }
-    const simT = Number(tel.simTimeS ?? tel.timeS ?? 0);
-    const step = Number(tel.stepCount ?? tel.stepIndex ?? tel.step ?? 0);
-    const peakT = Number(tel.fvmPeakTempK ?? tel.maxSolidTempK ?? tel.peakTempK ?? 290);
-    const bodies = Number(tel.bodyCount ?? bridge.getCompiled()?.bodyCount ?? 1);
-    physTelEl.textContent = `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
+    physTelEl.textContent = formatLiveDagTelemetry(
+      tel,
+      bridge.getAssembly(),
+      bridge.getCompiled()?.bodyCount ?? 1
+    );
   }
 
   function render() {
@@ -211,12 +239,13 @@ export function createWorkshopUiController({
       root.append(grid);
     }
 
-    // Buildable VNProbe Blueprints (resource-gated!)
-    root.append(el('h3', '', 'Fabricate Blueprint Modules'));
+    // Buildable VNProbe Blueprints (resource-gated, affordable-first!)
+    const sortedBps = sortBlueprintsByAffordability(catalog.blueprints, (id) => bridge.previewBlueprintCost(id));
+    const readyCount = sortedBps.filter((item) => item.preview?.affordable).length;
+    root.append(el('h3', '', `Fabricate Blueprint Modules (${readyCount}/${catalog.blueprints.length} ready)`));
     const bpList = el('div', 'list-scroll');
     bpList.style.maxHeight = '195px';
-    for (const bp of catalog.blueprints) {
-      const preview = bridge.previewBlueprintCost(bp.id);
+    for (const { bp, preview } of sortedBps) {
       const card = el('div', 'ws-card');
       const top = el('div', 'item-top');
       top.append(el('span', '', bp.name), el('span', 'item-sub', bp.category));
@@ -257,15 +286,25 @@ export function createWorkshopUiController({
     // Complete Ship Class Refits (strictly resource-gated via tryAdoptBlueprintAssembly!)
     root.append(el('h3', '', 'Ship Class Refits (Resource-Gated)'));
     const presetList = el('div', 'list-scroll');
-    presetList.style.maxHeight = '145px';
+    presetList.style.maxHeight = '165px';
     for (const pr of VNPROBE_SHIP_PRESETS) {
+      const asm = createPresetShipAssembly(pr.id);
+      const pPrev = bridge.previewCandidateCost?.(asm) || null;
       const pCard = el('div', 'ws-card');
       const top = el('div', 'item-top');
       top.append(el('span', '', pr.name));
-      const pBtn = el('button', 'btn', 'Refit Craft');
+      const pCostEntries = Object.entries(pPrev?.delta?.elementsKg || {}).slice(0, 6);
+      const pCostGrid = el('div', 'elem-grid');
+      for (const [sym, reqKg] of pCostEntries) {
+        const avail = invSnap.elementsKg[sym] || 0;
+        const ok = avail + 1e-6 >= reqKg;
+        const chip = el('div', `elem-chip ${ok ? 'ok' : 'deficit'}`);
+        chip.append(el('span', '', sym), el('span', '', formatMassKg(reqKg)));
+        pCostGrid.append(chip);
+      }
+      const pBtn = el('button', `btn ${pPrev?.affordable ? 'primary' : ''}`, pPrev?.affordable ? 'Refit Craft (Ready)' : 'Refit Craft (Need Elements)');
       pBtn.dataset.testid = `preset-${pr.id}`;
       pBtn.addEventListener('click', () => {
-        const asm = createPresetShipAssembly(pr.id);
         const res = bridge.tryAdoptBlueprintAssembly(asm);
         if (!res.ok) {
           lastDeficits = res.deficits || [];
@@ -278,7 +317,9 @@ export function createWorkshopUiController({
         }
         render();
       });
-      pCard.append(top, el('p', 'muted', pr.description), pBtn);
+      pCard.append(top, el('p', 'muted', pr.description));
+      if (pCostEntries.length > 0) pCard.append(pCostGrid);
+      pCard.append(pBtn);
       presetList.append(pCard);
     }
     root.append(presetList);

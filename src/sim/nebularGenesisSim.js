@@ -99,7 +99,7 @@ export function createNebularGenesisSim(device, starSystem, {
 
   function getMhdJetAlpha() {
     if (!mhdSession) return 0;
-    return 1.0 - smoothstep(0.28, 0.50, getProgress());
+    return 1.0 - smoothstep(0.42, 0.70, getProgress());
   }
 
   function disposeMhd() {
@@ -137,11 +137,11 @@ export function createNebularGenesisSim(device, starSystem, {
     frameCount += 1;
 
     if (mhdSession) {
-      if (progress >= 0.52) {
+      if (progress >= 0.72) {
         disposeMhd();
       } else if (timeScale > 0 && !mhdStepInFlight) {
         mhdStepInFlight = true;
-        mhdSession.step({ dt: 0.016, substeps: 2, readTelemetry: false })
+        mhdSession.step({ dt: 0.016, substeps: 5, readTelemetry: false })
           .catch(() => {})
           .finally(() => {
             mhdStepInFlight = false;

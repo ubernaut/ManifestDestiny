@@ -10,6 +10,10 @@ import {
 import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
 import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
+import {
+  formatLiveDagTelemetry,
+  sortBlueprintsByAffordability
+} from '../../src/workshop/workshopUiController.js';
 
 test('all 4 VNProbe ship class refits compile cleanly on ULG2 with distinct physical capabilities', () => {
   assert.equal(VNPROBE_SHIP_PRESETS.length, 4);
@@ -55,4 +59,20 @@ test('ship class refits are strictly resource-gated when cargo is insufficient',
   const ok = bridge.tryAdoptBlueprintAssembly(createPresetShipAssembly('alon-recon-scout'));
   assert.equal(ok.ok, true);
   assert.equal(bridge.getAssembly().name, 'AlON Optical Recon Scout');
+});
+
+test('sortBlueprintsByAffordability puts ready modules first while preserving order', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const sorted = sortBlueprintsByAffordability(list, (id) => ({ affordable: id === 'b' || id === 'd' }));
+  assert.deepEqual(sorted.map((x) => x.bp.id), ['b', 'd', 'a', 'c']);
+});
+
+test('formatLiveDagTelemetry avoids reporting ambient 20K deep-space temp over warm parts', () => {
+  const asm = { parts: [{ tempK: 280 }, { tempK: 420 }] };
+  const coldAmbient = formatLiveDagTelemetry({ stepCount: 4, simTimeS: 0.064, fvmPeakTempK: 20, bodyCount: 1 }, asm, 1);
+  assert.match(coldAmbient, /Peak 420 K/);
+  assert.match(coldAmbient, /step 4/);
+
+  const hotSim = formatLiveDagTelemetry({ stepCount: 12, simTimeS: 0.192, maxSolidTempK: 980, bodyCount: 2 }, asm, 1);
+  assert.match(hotSim, /Peak 980 K/);
 });

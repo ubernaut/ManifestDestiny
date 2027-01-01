@@ -110,6 +110,7 @@ export function createReticleOverlay(canvasEl) {
     groundShadow = null,
     surfaceRadar = null,
     entryVeil = null,
+    nebulaCoreGlow = null,
     miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
@@ -278,6 +279,32 @@ export function createReticleOverlay(canvasEl) {
         }
       }
       ctx.restore();
+    }
+
+    // 1b. Protostellar accretion corona & Herbig-Haro flare during NEBULAR_GENESIS
+    if (nebulaCoreGlow && nebulaCoreGlow.posChart && (nebulaCoreGlow.alpha || 0) > 0.02) {
+      const cp = toScreen(vp, nebulaCoreGlow.posChart, widthCss, heightCss);
+      if (cp) {
+        const rgb = Array.isArray(nebulaCoreGlow.color) ? nebulaCoreGlow.color : [1.0, 0.85, 0.56];
+        const r8 = Math.round(rgb[0] * 255);
+        const g8 = Math.round(rgb[1] * 255);
+        const b8 = Math.round(rgb[2] * 255);
+        const a = Math.max(0, Math.min(1, Number(nebulaCoreGlow.alpha) || 0.8));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const rad = Math.min(widthCss * 0.22, 130);
+        const g = ctx.createRadialGradient(cp.x, cp.y, 4, cp.x, cp.y, rad);
+        g.addColorStop(0, `rgba(255, 250, 232, ${(0.95 * a).toFixed(3)})`);
+        g.addColorStop(0.18, `rgba(${r8}, ${g8}, ${b8}, ${(0.72 * a).toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(${r8}, ${Math.round(g8 * 0.65)}, ${Math.round(b8 * 0.45)}, ${(0.22 * a).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${r8}, ${g8}, ${b8}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        drawStarburst(ctx, cp.x, cp.y, 18, rgb, a * 0.65);
+        ctx.restore();
+      }
     }
 
     // 2. True-scale solar system optical pinpoint glints & non-overlapping labels

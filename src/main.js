@@ -1674,6 +1674,7 @@ async function boot() {
     lastProjectedBodies = [];
     let probeMarker = null;
     let miningBeamOverlay = null;
+    let nebulaCoreGlow = null;
     const childMarkers = [];
     const peerMarkers = [];
     const surfacePins = [];
@@ -1828,6 +1829,13 @@ async function boot() {
       });
 
       if (nebularSim) {
+        nebulaCoreGlow = currentWeights.nebula > 0.05
+          ? {
+            posChart: [-focusChartOff[0], -focusChartOff[1], -focusChartOff[2]],
+            alpha: currentWeights.nebula * 0.85,
+            color: starVisualColor(nebularSim.getStarSystem()?.stars?.[0]?.effectiveTempK)
+          }
+          : null;
         const mhdAlpha = nebularSim.getMhdJetAlpha();
         const mhdBuf = nebularSim.getMhdJetsBuffer();
         if (mhdAlpha > 0.02 && mhdBuf) {
@@ -1835,9 +1843,9 @@ async function boot() {
             buffer: mhdBuf,
             count: nebularSim.getMhdTracerCount(),
             mode: 4,
-            worldScale: nebDiskScale * 0.9,
-            pointSize: clamp(0.14 * Math.pow(10, clamp(12.6 - cam.log10SpanM, -0.8, 0.5)), 0.04, 0.28),
-            alphaGain: 0.72 * mhdAlpha * currentWeights.nebula,
+            worldScale: nebDiskScale * 1.65,
+            pointSize: clamp(0.16 * Math.pow(10, clamp(12.6 - cam.log10SpanM, -0.8, 0.5)), 0.045, 0.34),
+            alphaGain: 0.92 * mhdAlpha * currentWeights.nebula,
             offsetHi: focusChartOff
           });
         }
@@ -2608,6 +2616,7 @@ async function boot() {
       peerMarkers,
       pingFlares,
       surfacePins,
+      nebulaCoreGlow,
       miningBeamOverlay,
       nebulaAlpha: currentWeights.nebula
     });
