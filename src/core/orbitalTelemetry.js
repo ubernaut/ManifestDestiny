@@ -220,11 +220,14 @@ export function computeProbeOrbitalTelemetry(probeState, targetBody) {
   const pVel = Array.isArray(probeState.velMS) ? probeState.velMS : [0, 0, 0];
   const bVel = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
 
-  const distM = Math.hypot(
-    (Number(pPos[0]) || 0) - (Number(bPos[0]) || 0),
-    (Number(pPos[1]) || 0) - (Number(bPos[1]) || 0),
-    (Number(pPos[2]) || 0) - (Number(bPos[2]) || 0)
-  );
+  const rx = (Number(pPos[0]) || 0) - (Number(bPos[0]) || 0);
+  const ry = (Number(pPos[1]) || 0) - (Number(bPos[1]) || 0);
+  const rz = (Number(pPos[2]) || 0) - (Number(bPos[2]) || 0);
+  const vx = (Number(pVel[0]) || 0) - (Number(bVel[0]) || 0);
+  const vy = (Number(pVel[1]) || 0) - (Number(bVel[1]) || 0);
+  const vz = (Number(pVel[2]) || 0) - (Number(bVel[2]) || 0);
+
+  const distM = Math.hypot(rx, ry, rz);
   const rEff = Math.max(radiusM > 0 ? radiusM : 1.0, distM, 1.0);
   const altitudeM = Math.max(0, distM - radiusM);
 
@@ -232,12 +235,37 @@ export function computeProbeOrbitalTelemetry(probeState, targetBody) {
   const localG = mu / (rEff * rEff);
   const vCircMS = Math.sqrt(mu / rEff);
   const vEscMS = Math.sqrt((2 * mu) / rEff);
-  const vRelMS = Math.hypot(
-    (Number(pVel[0]) || 0) - (Number(bVel[0]) || 0),
-    (Number(pVel[1]) || 0) - (Number(bVel[1]) || 0),
-    (Number(pVel[2]) || 0) - (Number(bVel[2]) || 0)
-  );
+  const vRelMS = Math.hypot(vx, vy, vz);
   const regime = vRelMS >= vEscMS ? 'Hyperbolic Escape' : 'Bound Orbit';
+
+  // Vis-viva specific orbital energy & Laplace-Runge-Lenz eccentricity vector
+  const specificEnergyJPerKg = 0.5 * vRelMS * vRelMS - mu / rEff;
+  const hx = ry * vz - rz * vy;
+  const hy = rz * vx - rx * vz;
+  const hz = rx * vy - ry * vx;
+  const hMag = Math.hypot(hx, hy, hz);
+
+  const rUx = distM > 1e-6 ? rx / distM : 1;
+  const rUy = distM > 1e-6 ? ry / distM : 0;
+  const rUz = distM > 1e-6 ? rz / distM : 0;
+  const vxhx = vy * hz - vz * hy;
+  const vxhy = vz * hx - vx * hz;
+  const vxhz = vx * hy - vy * hx;
+  const ex = vxhx / mu - rUx;
+  const ey = vxhy / mu - rUy;
+  const ez = vxhz / mu - rUz;
+  const eccentricity = Math.hypot(ex, ey, ez);
+
+  const semiMajorAxisM = Math.abs(specificEnergyJPerKg) > 1e-9 ? -mu / (2 * specificEnergyJPerKg) : Infinity;
+  const periapsisM = (hMag * hMag) / (mu * (1 + eccentricity));
+  const periapsisAltM = periapsisM - radiusM;
+  const apoapsisM = (eccentricity < 0.999999 && semiMajorAxisM > 0)
+    ? (hMag * hMag) / (mu * Math.max(1e-6, 1 - eccentricity))
+    : Infinity;
+  const apoapsisAltM = Number.isFinite(apoapsisM) ? apoapsisM - radiusM : Infinity;
+  const orbitalPeriodS = (eccentricity < 0.999999 && semiMajorAxisM > 0)
+    ? 2 * Math.PI * Math.sqrt(Math.pow(semiMajorAxisM, 3) / mu)
+    : Infinity;
 
   return Object.freeze({
     targetId: targetBody.id || null,
@@ -247,6 +275,12 @@ export function computeProbeOrbitalTelemetry(probeState, targetBody) {
     vCircMS,
     vEscMS,
     vRelMS,
-    regime
+    regime,
+    specificEnergyJPerKg,
+    eccentricity,
+    semiMajorAxisM,
+    periapsisAltM,
+    apoapsisAltM,
+    orbitalPeriodS
   });
 }

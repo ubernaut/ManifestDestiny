@@ -418,6 +418,17 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **79/79 passing**; `npm run build:pages` OK (`docs/` verified, `1.13s`, `7569.5 KiB`, `index` `295.63 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (**`Draco-701 b (Super-Earth)`**, **`DENSE AEROCAPTURE · 43.7 MW/m²`**, `P = 1.232 atm · ρ 1.1 kg/m³ · H 5.2 km`!) and **`15-planet-surface-landed.png`** (vacuum, zero streaks!).
 - **Next (Milestone 32 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification; **Orbital Inclination / Node / Periapsis-Apoapsis** Keplerian orbital elements telemetry or **Surface Audio Wind Ambience** (`audioSynth.js` filtered noise scaled by `windSpeedMS`!).
 
+### Milestone 32 — Vis-Viva & Laplace-Runge-Lenz Orbital Elements, Procedural Wind Audio & Ocean Super-Earth Audit (Deploy #31)
+
+- **Exact Keplerian orbital elements (`src/core/orbitalTelemetry.js`, `src/ui/hudController.js`, `tests/unit/orbitalTelemetry.test.mjs`):**
+  - Extended `computeProbeOrbitalTelemetry` with `specificEnergyJPerKg`, `eccentricity`, `semiMajorAxisM`, `periapsisAltM`, `apoapsisAltM`, and `orbitalPeriodS` using vis-viva and Laplace-Runge-Lenz eccentricity vectors.
+  - Verified exact `e = 0`, `r_p = r_a = 400 km`, and ISS period `~5545 s` at `sqrt(mu/r)`, sub-circular apoapsis/periapsis dip at `7670 m/s`, elliptical orbits, and hyperbolic escape (`e >= 1`, `apoapsis = Infinity`).
+  - Surfaced compact `e=0.XX (Bound)` readout on `#md-probe-live-orbit` (when non-impacting bound) and `· Wind XX m/s` on `Biome:` line during atmospheric landings.
+- **Procedural WebAudio wind ambience (`src/ui/audioSynth.js`, `src/main.js`):**
+  - Added `setWindAmbience(windSpeedMS, rhoKgM3)` using a looping bandpass-filtered brown noise buffer scaled smoothly by wind speed and atmospheric density, silenced cleanly in vacuum, on ascent, on `disposeSurfaceSim()`, and when muted.
+- **Verification:** `npm test` **80/80 passing**; `npm run build:pages` OK (`docs/` verified, `1.52s`, `7571.2 KiB`, `index` `297.38 kB`); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`15d-atmospheric-surface-landing.png`** (ocean super-earth **`Draco-701 b`**: blue liquid sea, golden mist, sun halo, **`Biome: Basalt Ridge · Wind 13 m/s`**!), **`15-planet-surface-landed.png`** (no wind suffix in vacuum!), and **`06-probe-4m-true-scale.png`**.
+- **Next (Milestone 33 candidates):** Carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual preview on terrain; live **Child VNProbe Fleet** `Assign Fleet` E2E; **Orbit Period / Apoapsis-Periapsis** tooltip or compact `a/e/T` readout when bound; optional **Sub-Neptune / Gas-Giant Probe Buoyancy** or **Solar-Sail Radiation Pressure** physics.
+
 
 
 

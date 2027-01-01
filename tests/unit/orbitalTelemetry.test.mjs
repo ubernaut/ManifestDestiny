@@ -24,6 +24,34 @@ test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinemati
   assert.ok(Math.abs(tel.localG - 8.694) < 0.02, `expected ~8.69 m/s^2, got ${tel.localG}`);
   assert.equal(tel.vRelMS, 7_670);
   assert.equal(tel.regime, 'Bound Orbit');
+  assert.ok(tel.eccentricity < 0.005, `expected near-circular orbit, got e=${tel.eccentricity}`);
+  // At 7670 m/s (2.5 m/s below exact v_circ 7672.5 m/s), 400 km is apoapsis and periapsis dips ~8.8 km!
+  assert.ok(Math.abs(tel.apoapsisAltM - 400_000) < 100);
+  assert.ok(tel.periapsisAltM < 400_000 && tel.periapsisAltM > 390_000);
+  const circ = computeProbeOrbitalTelemetry({
+    posM: [6_771_000, 0, 0],
+    velMS: [0, Math.sqrt((G_SI * earth.massKg) / 6_771_000), 0]
+  }, earth);
+  assert.ok(circ.eccentricity < 1e-10, `expected exact circular e=0, got ${circ.eccentricity}`);
+  assert.ok(Math.abs(circ.periapsisAltM - 400_000) < 1.0);
+  assert.ok(Math.abs(circ.apoapsisAltM - 400_000) < 1.0);
+  assert.ok(Math.abs(circ.orbitalPeriodS - 5_545) < 35, `expected ISS-like period ~5545 s, got ${circ.orbitalPeriodS}`);
+});
+
+test('computeProbeOrbitalTelemetry computes elliptical and hyperbolic orbital elements accurately', () => {
+  const earth = { id: 'earth', massKg: 5.972e24, radiusM: 6_371_000, posM: [0, 0, 0], velMS: [0, 0, 0] };
+  const ell = computeProbeOrbitalTelemetry({ posM: [6_771_000, 0, 0], velMS: [0, 9_000, 0] }, earth);
+  assert.equal(ell.regime, 'Bound Orbit');
+  assert.ok(ell.eccentricity > 0.2 && ell.eccentricity < 0.6, `expected elliptical e, got ${ell.eccentricity}`);
+  assert.ok(Math.abs(ell.periapsisAltM - 400_000) < 5_000);
+  assert.ok(ell.apoapsisAltM > 4_000_000);
+  assert.ok(ell.orbitalPeriodS > 6_000);
+
+  const hyp = computeProbeOrbitalTelemetry({ posM: [6_771_000, 0, 0], velMS: [0, 12_000, 0] }, earth);
+  assert.equal(hyp.regime, 'Hyperbolic Escape');
+  assert.ok(hyp.eccentricity >= 1.0);
+  assert.equal(hyp.apoapsisAltM, Infinity);
+  assert.equal(hyp.orbitalPeriodS, Infinity);
 });
 
 test('computeProbeOrbitalTelemetry detects hyperbolic escape above v_esc and uses relative velocity', () => {

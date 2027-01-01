@@ -8,6 +8,9 @@ export function createAudioSynth() {
   let miningGain = null;
   let thrustOsc = null;
   let thrustGain = null;
+  let windSource = null;
+  let windFilter = null;
+  let windGain = null;
 
   function ensureCtx() {
     if (muted || typeof window === 'undefined') return null;
@@ -91,6 +94,48 @@ export function createAudioSynth() {
     thrustGain.gain.setTargetAtTime(0.036, c.currentTime, 0.07);
   }
 
+  function setWindAmbience(windSpeedMS = 0, rhoKgM3 = 0) {
+    const spd = Number(windSpeedMS) || 0;
+    const rho = Number(rhoKgM3) || 0;
+    if (muted || spd <= 0.5 || rho <= 0.005) {
+      if (windGain && ctx) {
+        windGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+      }
+      return;
+    }
+    const c = ensureCtx();
+    if (!c) return;
+    try {
+      if (!windSource) {
+        const len = Math.max(1024, Math.floor(c.sampleRate * 2));
+        const buf = c.createBuffer(1, len, c.sampleRate);
+        const data = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i += 1) {
+          const white = Math.random() * 2 - 1;
+          last = (last + 0.04 * white) / 1.04;
+          data[i] = last * 3.0;
+        }
+        windSource = c.createBufferSource();
+        windSource.buffer = buf;
+        windSource.loop = true;
+        windFilter = c.createBiquadFilter();
+        windFilter.type = 'bandpass';
+        windFilter.Q.value = 1.4;
+        windGain = c.createGain();
+        windGain.gain.value = 0.0001;
+        windSource.connect(windFilter).connect(windGain).connect(c.destination);
+        windSource.start();
+      }
+      const cutoff = 160 + Math.min(26, spd) * 18;
+      const gain = Math.min(0.026, 0.004 + Math.log10(1 + rho) * 0.011 + spd * 0.00035);
+      windFilter.frequency.setTargetAtTime(cutoff, c.currentTime, 0.15);
+      windGain.gain.setTargetAtTime(gain, c.currentTime, 0.18);
+    } catch {
+      /* ignore WebAudio buffer errors in restricted environments */
+    }
+  }
+
   return Object.freeze({
     playBigBangPulse: () => tone(110, 38, 0.65, 0.07, 'triangle'),
     playMoteSelectPing: () => tone(620, 880, 0.14, 0.045, 'sine'),
@@ -106,11 +151,13 @@ export function createAudioSynth() {
     playBuildBlocked: () => tone(190, 125, 0.22, 0.06, 'sawtooth'),
     setMiningHum,
     setThrustRumble,
+    setWindAmbience,
     setMuted(next) {
       muted = Boolean(next);
       if (muted) {
         setMiningHum(false);
         setThrustRumble(false);
+        setWindAmbience(0, 0);
       }
     },
     isMuted: () => muted

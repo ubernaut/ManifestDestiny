@@ -402,6 +402,7 @@ async function boot() {
 
   function disposeSurfaceSim() {
     surfaceTransition = null;
+    audio.setWindAmbience(0, 0);
     if (surfaceSim) {
       try { surfaceSim.dispose(); } catch { /* ignore */ }
       surfaceSim = null;
@@ -731,6 +732,7 @@ async function boot() {
     const pressurePa = Number(surfaceSim.getSurfaceRenderState()?.pressurePa) || 0;
     surfaceSim.triggerAscentBurn?.();
     audio.setMiningHum(false);
+    audio.setWindAmbience(0, 0);
     audio.playWarpWhoosh();
     continuousCam.flyTo({ log10SpanM: 0.85, pitch: 0.36, durationS: 0.65 });
     surfaceTransition = {
@@ -2706,6 +2708,10 @@ async function boot() {
           yawRad: cam.yaw
         }
         : null;
+      audio.setWindAmbience(
+        surfAtmoForWind ? surfAtmoForWind.windSpeedMS : 0,
+        surfAtmoForWind ? surfAtmoForWind.rhoSurfaceKgM3 : 0
+      );
 
       reticles.render({
         vp: lastRenderFrame.vp,

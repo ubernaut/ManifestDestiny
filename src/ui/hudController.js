@@ -676,7 +676,11 @@ export function createHudController({
       stats.append(targetLine);
     }
     if (orbitalTelemetry) {
-      const orbitLine = el('div', 'item-sub', `v_circ ${(orbitalTelemetry.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(orbitalTelemetry.vEscMS / 1000).toFixed(2)} km/s · ${orbitalTelemetry.regime}`);
+      const ot = orbitalTelemetry;
+      const orbTxt = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
+        ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
+        : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
+      const orbitLine = el('div', 'item-sub', orbTxt);
       orbitLine.id = 'md-probe-live-orbit';
       orbitLine.dataset.testid = 'probe-orbital-telemetry';
       stats.append(orbitLine);
@@ -807,7 +811,7 @@ export function createHudController({
         surfGravLine,
         el('div', 'item-sub', pressureLine),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
-        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}`),
+        el('div', 'item-sub', `Biome: ${surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`),
         el('div', 'item-sub', surfaceState?.activeOutcrop
           ? `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`
           : `Outcrops: ${surfaceState?.outcrops?.length || 0} nearby · Beacons: ${surfaceState?.deployedBeacons?.length || 0}`)
@@ -1148,7 +1152,9 @@ export function createHudController({
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {
         const ot = ctx.orbitalTelemetry;
-        oEl.textContent = `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
+        oEl.textContent = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
+          ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)} (Bound)`
+          : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
       }
     }
   }
