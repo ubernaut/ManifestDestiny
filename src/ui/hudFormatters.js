@@ -461,3 +461,33 @@ export function formatStarEvolutionTooltip(metrics, starSystem = null) {
   }
   return base;
 }
+
+export function formatSurfaceLaunchTooltip(launchBudget, propulsionBudget = null) {
+  if (!launchBudget) return '';
+  const fmtVel = (v) => {
+    const val = Math.max(0, Number(v) || 0);
+    return val < 1000 ? `${Math.round(val)} m/s` : `${(val / 1000).toFixed(2)} km/s`;
+  };
+  const lossParts = [
+    `v_orb ${fmtVel(launchBudget.vOrbMS)}`,
+    `grav ${fmtVel(launchBudget.gravityLossMS)}`
+  ];
+  if ((Number(launchBudget.atmoLossMS) || 0) > 1) {
+    lossParts.push(`aero ${fmtVel(launchBudget.atmoLossMS)}`);
+  }
+  const segs = [`Ascent Δv: ${fmtVel(launchBudget.totalDeltaVMS)} (${lossParts.join(' + ')})`];
+  if (propulsionBudget?.deltaVMS != null && Number.isFinite(Number(propulsionBudget.deltaVMS))) {
+    segs.push(`Probe Δv ${fmtVel(propulsionBudget.deltaVMS)}`);
+  }
+  let status = 'Go for Orbit';
+  if (!launchBudget.twrOk) status = 'Low TWR (<1.05×)';
+  else if (!launchBudget.canReachOrbit) status = 'Insufficient Δv';
+  if (propulsionBudget?.twr != null && Number.isFinite(Number(propulsionBudget.twr))) {
+    const twrNum = Number(propulsionBudget.twr);
+    const twrLabel = twrNum >= 100 ? `${Math.round(twrNum)}×` : `${twrNum.toFixed(1)}×`;
+    segs.push(`TWR ${twrLabel} (${status})`);
+  } else {
+    segs.push(`(${status})`);
+  }
+  return segs.join(' · ');
+}

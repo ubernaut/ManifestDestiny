@@ -220,7 +220,7 @@ export function createReticleOverlay(canvasEl) {
     const hasRadar = Boolean(surfaceRadar && Array.isArray(surfaceRadar.probeXZ));
     const radarIsWide = widthCss > 920;
     const radarCx = radarIsWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 46;
-    const radarCy = radarIsWide ? heightCss - 112 : 128;
+    const radarCy = radarIsWide ? heightCss - 134 : 128;
     const radarR = radarIsWide ? 46 : 34;
     if (hasRadar) {
       placedBoxes.push({

@@ -685,6 +685,17 @@ export function buildProbeTelemetryBundle({
     massKg: totalMassKg,
     reflectivity: 0.65
   });
+  const surfBody = landedBody || surfaceState?.bodySpec || null;
+  const surfaceLaunchBudget = surfaceState
+    ? computeSurfaceLaunchDeltaVMS({
+      massKg: surfBody?.massKg || 0,
+      radiusM: surfBody?.radiusM || 0,
+      gravityMS2: surfaceState.gravityMS2,
+      pressurePa: surfaceState.pressurePa,
+      twr: propulsionBudget?.twr,
+      probeDeltaVMS: propulsionBudget?.deltaVMS
+    })
+    : null;
   const orbitEclipse = (!isSurfacePhase && probeState && targetBody && !targetBody.isStar)
     ? computeOrbitEclipsePrediction(probeState, targetBody, bodies)
     : null;
@@ -699,6 +710,7 @@ export function buildProbeTelemetryBundle({
     propulsionBudget,
     hohmannTransfer,
     surfaceAtmoProfile,
+    surfaceLaunchBudget,
     solarRadiationAccel
   });
 }
@@ -1121,5 +1133,54 @@ export function computeStellarPreviewMetrics(starSystem) {
     snowLineAu,
     mainSeqLifetimeGyr,
     isRemnant
+  });
+}
+
+/**
+ * First-principles surface-to-orbit ascent delta-v budget accounting for
+ * circular low parking orbit velocity, gravity-drag loss (TWR-scaled), and
+ * logarithmic atmospheric drag loss.
+ */
+export function computeSurfaceLaunchDeltaVMS({
+  massKg = 0,
+  radiusM = 0,
+  gravityMS2 = 0,
+  pressurePa = 0,
+  twr = 2.0,
+  probeDeltaVMS = null
+} = {}) {
+  const rawM = Number(massKg) || 0;
+  const rawR = Number(radiusM) || 0;
+  const rawG = Number(gravityMS2) || 0;
+  if (!(rawM > 0) && !(rawG > 0)) return null;
+
+  const rBodyM = Math.max(1000, rawR);
+  const mu = (rawM > 0 && rawR > 0)
+    ? (G_SI * rawM)
+    : (Math.max(0.01, rawG) * rBodyM * rBodyM);
+  const parkingAltM = Math.min(Math.max(10_000, rBodyM * 0.025), 250_000);
+  const rOrbM = rBodyM + parkingAltM;
+  const vOrbMS = Math.sqrt(mu / rOrbM);
+
+  const twrFinite = twr != null && Number.isFinite(Number(twr));
+  const effTwr = Math.max(1.05, twrFinite ? Number(twr) : 2.0);
+  const gravityLossMS = vOrbMS * 0.16 * Math.min(2.0, Math.max(0.5, 1.35 / effTwr));
+
+  const pPa = Math.max(0, Number(pressurePa) || 0);
+  const atmoLossMS = pPa < 200 ? 0 : Math.min(1800, 320 * Math.log10(1 + pPa / 10_000));
+  const totalDeltaVMS = vOrbMS + gravityLossMS + atmoLossMS;
+
+  const twrOk = !twrFinite ? true : Number(twr) >= 1.05;
+  const dvFinite = probeDeltaVMS != null && Number.isFinite(Number(probeDeltaVMS));
+  const canReachOrbit = twrOk && (!dvFinite || Number(probeDeltaVMS) >= totalDeltaVMS);
+
+  return Object.freeze({
+    vOrbMS,
+    gravityLossMS,
+    atmoLossMS,
+    totalDeltaVMS,
+    parkingAltM,
+    twrOk,
+    canReachOrbit
   });
 }

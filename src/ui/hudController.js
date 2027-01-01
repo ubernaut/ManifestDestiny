@@ -32,6 +32,7 @@ import {
   formatStarSpectralCode,
   formatStarSpectralSummary,
   formatSurfaceActivityLine,
+  formatSurfaceLaunchTooltip,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
@@ -63,6 +64,7 @@ export {
   formatStarSpectralCode,
   formatStarSpectralSummary,
   formatSurfaceActivityLine,
+  formatSurfaceLaunchTooltip,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
   formatSurfaceStatusLine,
@@ -1144,7 +1146,7 @@ export function createHudController({
     }
   }
 
-  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, surfaceAtmoProfile = null, rebuildLeft = true, rebuildRight = true }) {
+  function renderSurfacePanels({ surfaceState, inventorySnap, bodySpec, comms, discoveredAssays = [], propulsionBudget = null, surfaceAtmoProfile = null, surfaceLaunchBudget = null, rebuildLeft = true, rebuildRight = true }) {
     if (rebuildLeft) {
       leftPanel.replaceChildren();
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
@@ -1156,6 +1158,8 @@ export function createHudController({
         : '';
       const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
       surfGravLine.id = 'md-surf-live-grav';
+      const launchTooltip = formatSurfaceLaunchTooltip(surfaceLaunchBudget, propulsionBudget);
+      if (launchTooltip) surfGravLine.title = launchTooltip;
       const pressureLine = formatSurfacePressureLine(surfaceState, surfaceAtmoProfile);
       const siteFmt = formatSurfaceSiteLine(surfaceState);
       const surfSiteLine = el('div', 'item-sub', siteFmt.text);
@@ -1264,8 +1268,11 @@ export function createHudController({
       assayBtn.addEventListener('click', () => callbacks.onTakeCoreSample?.());
 
       const lowTwr = propulsionBudget?.twr != null && propulsionBudget.twr < 1.25;
-      const launchBtn = el('button', `btn${lowTwr ? ' warn' : ''}`, lowTwr ? '↑ Launch (Low TWR)' : '↑ Launch to Orbit');
-      if (lowTwr) launchBtn.title = `Low thrust-to-weight ratio (${propulsionBudget.twr.toFixed(2)}×)`;
+      const lowDv = Boolean(surfaceLaunchBudget && surfaceLaunchBudget.twrOk && !surfaceLaunchBudget.canReachOrbit);
+      const launchLabel = lowTwr ? '↑ Launch (Low TWR)' : (lowDv ? '↑ Launch (Low Δv)' : '↑ Launch to Orbit');
+      const launchBtn = el('button', `btn${(lowTwr || lowDv) ? ' warn' : ''}`, launchLabel);
+      if (launchTooltip) launchBtn.title = launchTooltip;
+      else if (lowTwr) launchBtn.title = `Low thrust-to-weight ratio (${propulsionBudget.twr.toFixed(2)}×)`;
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
       row3.append(assayBtn, launchBtn);
@@ -1499,6 +1506,7 @@ export function createHudController({
           discoveredAssays: ctx.discoveredAssays || [],
           propulsionBudget: ctx.propulsionBudget || null,
           surfaceAtmoProfile: ctx.surfaceAtmoProfile || null,
+          surfaceLaunchBudget: ctx.surfaceLaunchBudget || null,
           rebuildLeft: leftChanged,
           rebuildRight: rightChanged || leftChanged
         });
@@ -1541,13 +1549,17 @@ export function createHudController({
         sEl.textContent = formatSurfaceStatusLine(ctx.surfaceState);
       }
       const gEl = document.getElementById('md-surf-live-grav');
+      const launchTip = formatSurfaceLaunchTooltip(ctx.surfaceLaunchBudget, ctx.propulsionBudget);
       if (gEl) {
         const ss = ctx.surfaceState;
         const twrStr = (ctx.propulsionBudget?.twr != null && Number.isFinite(ctx.propulsionBudget.twr))
           ? ` · TWR ${ctx.propulsionBudget.twr >= 100 ? Math.round(ctx.propulsionBudget.twr) : ctx.propulsionBudget.twr.toFixed(1)}×`
           : '';
         gEl.textContent = `g = ${(ss.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(ss.tempK || 288)} K${twrStr}`;
+        if (launchTip) gEl.title = launchTip;
       }
+      const lBtn = document.querySelector('[data-testid="launch-to-orbit"]');
+      if (lBtn && launchTip) lBtn.title = launchTip;
       const siteEl = document.getElementById('md-surf-live-site');
       if (siteEl) {
         const sf = formatSurfaceSiteLine(ctx.surfaceState);

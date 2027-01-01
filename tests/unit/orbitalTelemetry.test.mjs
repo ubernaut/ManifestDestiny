@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, sortStarCatalog } from '../../src/ui/hudController.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, computeSurfaceLaunchDeltaVMS, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, formatStarMassLumLine, formatStarSpectralSummary, formatSurfaceLaunchTooltip, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -717,4 +717,120 @@ test('computeStellarPreviewMetrics and GALAXY_SELECT star formatters stay exact 
   assert.ok(binMl.includes('(A+B)') && binMl.length <= 38, `binMl unexpected: ${binMl}`);
   assert.ok(triMl.includes('(A+B+C)') && triMl.length <= 38, `triMl unexpected: ${triMl}`);
   assert.match(formatStarEvolutionTooltip(computeStellarPreviewMetrics(wdBin), wdBin), /A:DA-WD .* B:G3V 1\.11L☉/);
+});
+
+test('computeSurfaceLaunchDeltaVMS models Earth, Moon, dense Venus, and low-TWR regimes accurately', () => {
+  const earthGo = computeSurfaceLaunchDeltaVMS({
+    massKg: 5.972e24,
+    radiusM: 6_371_000,
+    gravityMS2: 9.81,
+    pressurePa: 101_325,
+    twr: 2.0,
+    probeDeltaVMS: 20_000
+  });
+  assert.ok(earthGo);
+  assert.ok(earthGo.vOrbMS > 7_700 && earthGo.vOrbMS < 7_900, `Expected Earth vOrb ~7.8 km/s, got ${earthGo.vOrbMS}`);
+  assert.ok(earthGo.gravityLossMS > 700 && earthGo.gravityLossMS < 1_000, `Expected Earth grav loss ~845 m/s, got ${earthGo.gravityLossMS}`);
+  assert.ok(earthGo.atmoLossMS > 300 && earthGo.atmoLossMS < 380, `Expected Earth aero loss ~335 m/s, got ${earthGo.atmoLossMS}`);
+  assert.equal(earthGo.twrOk, true);
+  assert.equal(earthGo.canReachOrbit, true);
+
+  const earthNoDv = computeSurfaceLaunchDeltaVMS({
+    massKg: 5.972e24,
+    radiusM: 6_371_000,
+    gravityMS2: 9.81,
+    pressurePa: 101_325,
+    twr: 2.0,
+    probeDeltaVMS: 4_000
+  });
+  assert.equal(earthNoDv.twrOk, true);
+  assert.equal(earthNoDv.canReachOrbit, false);
+
+  const moon = computeSurfaceLaunchDeltaVMS({
+    massKg: 7.342e22,
+    radiusM: 1_737_400,
+    gravityMS2: 1.62,
+    pressurePa: 0,
+    twr: 5.0,
+    probeDeltaVMS: 5_000
+  });
+  assert.equal(moon.atmoLossMS, 0);
+  assert.ok(Math.abs(moon.vOrbMS - 1_659) < 25, `Expected Moon vOrb ~1659 m/s, got ${moon.vOrbMS}`);
+  assert.equal(moon.canReachOrbit, true);
+
+  const venus = computeSurfaceLaunchDeltaVMS({
+    massKg: 4.867e24,
+    radiusM: 6_051_800,
+    gravityMS2: 8.87,
+    pressurePa: 9_200_000_000,
+    twr: 2.0,
+    probeDeltaVMS: 20_000
+  });
+  assert.equal(venus.atmoLossMS, 1800);
+
+  const lowTwr = computeSurfaceLaunchDeltaVMS({
+    massKg: 5.972e24,
+    radiusM: 6_371_000,
+    gravityMS2: 9.81,
+    pressurePa: 101_325,
+    twr: 0.85,
+    probeDeltaVMS: 25_000
+  });
+  assert.equal(lowTwr.twrOk, false);
+  assert.equal(lowTwr.canReachOrbit, false);
+
+  assert.equal(computeSurfaceLaunchDeltaVMS({}), null);
+});
+
+test('buildProbeTelemetryBundle populates surfaceLaunchBudget only on surface and formats tooltips', () => {
+  const earth = {
+    id: 'earth',
+    isStar: false,
+    massKg: 5.972e24,
+    radiusM: 6_371_000,
+    posM: [1.496e11, 0, 0],
+    velMS: [0, 0, 0]
+  };
+  const sun = { id: 'sol', isStar: true, massKg: 1.989e30, radiusM: 6.96e8, tempK: 5778, posM: [0, 0, 0] };
+  const capFn = () => ({ totalMassKg: 10_000, thrustN: 800_000, powerW: 50_000, solarAreaM2: 12, radiatorAreaM2: 18 });
+
+  const spaceBundle = buildProbeTelemetryBundle({
+    probeState: { posM: [1.496e11 + 7e6, 0, 0], velMS: [0, 7500, 0], miningActive: false },
+    bodies: [sun, earth],
+    targetBody: earth,
+    capabilitiesForFluxFn: capFn,
+    inventoryMassKg: 30_000,
+    isSurfacePhase: false
+  });
+  assert.equal(spaceBundle.surfaceLaunchBudget, null);
+
+  const surfBundle = buildProbeTelemetryBundle({
+    probeState: { posM: [...earth.posM], velMS: [0, 0, 0], miningActive: false },
+    bodies: [sun, earth],
+    targetBody: earth,
+    capabilitiesForFluxFn: capFn,
+    inventoryMassKg: 30_000,
+    isSurfacePhase: true,
+    surfaceState: { gravityMS2: 9.81, pressurePa: 101_325, tempK: 288, bodySpec: earth },
+    landedBody: earth
+  });
+  assert.ok(surfBundle.surfaceLaunchBudget);
+  assert.ok(surfBundle.surfaceLaunchBudget.totalDeltaVMS > 8_500);
+
+  const goTip = formatSurfaceLaunchTooltip(surfBundle.surfaceLaunchBudget, surfBundle.propulsionBudget);
+  assert.match(goTip, /^Ascent Δv: .*v_orb .*grav .*aero .*Go for Orbit\)$/);
+
+  const lowTwrTip = formatSurfaceLaunchTooltip(
+    { vOrbMS: 7800, gravityLossMS: 1200, atmoLossMS: 330, totalDeltaVMS: 9330, twrOk: false, canReachOrbit: false },
+    { deltaVMS: 20000, twr: 0.8 }
+  );
+  assert.match(lowTwrTip, /Low TWR \(<1\.05×\)/);
+
+  const lowDvTip = formatSurfaceLaunchTooltip(
+    { vOrbMS: 7800, gravityLossMS: 1200, atmoLossMS: 0, totalDeltaVMS: 9000, twrOk: true, canReachOrbit: false },
+    { deltaVMS: 4500, twr: 2.5 }
+  );
+  assert.match(lowDvTip, /Insufficient Δv/);
+  assert.doesNotMatch(lowDvTip, /aero /);
+  assert.equal(formatSurfaceLaunchTooltip(null), '');
 });

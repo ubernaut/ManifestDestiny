@@ -509,6 +509,7 @@ async function boot() {
     missionFlags.reached16Gyr = true;
     disposeResidualNebula();
     disposeSurfaceSim();
+    workshopBridge.stopLivePhysicsTest();
     if (nebularSim) { nebularSim.dispose(); nebularSim = null; }
     if (systemSim) { systemSim.dispose(); systemSim = null; }
     planetInspector.clear();
@@ -1180,6 +1181,10 @@ async function boot() {
             if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
               workshopBridge.stopLivePhysicsTest();
               sm.transition(GAME_PHASES.PROBE_PLAY);
+            } else if (curPhase === GAME_PHASES.PLANET_SURFACE) {
+              disposeSurfaceSim();
+              probeState.freeOrbit = false;
+              sm.transition(GAME_PHASES.PROBE_PLAY);
             }
             followProbeCamera = false;
             focusBodySmooth(sel);
@@ -1189,11 +1194,16 @@ async function boot() {
           if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
             workshopBridge.stopLivePhysicsTest();
             sm.transition(GAME_PHASES.PROBE_PLAY);
+          } else if (curPhase === GAME_PHASES.PLANET_SURFACE) {
+            disposeSurfaceSim();
+            probeState.freeOrbit = false;
+            sm.transition(GAME_PHASES.PROBE_PLAY);
           }
           followProbeCamera = false;
           returnToSystemOverview();
         } else if (stopId === 'galaxy') {
-          if (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.WORKSHOP_BUILD || curPhase === GAME_PHASES.NEBULAR_GENESIS) {
+          if (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE || curPhase === GAME_PHASES.WORKSHOP_BUILD || curPhase === GAME_PHASES.NEBULAR_GENESIS) {
+            if (curPhase === GAME_PHASES.WORKSHOP_BUILD) workshopBridge.stopLivePhysicsTest();
             backOutToGalaxySmooth();
           } else {
             continuousCam.flyTo({ log10SpanM: 21.15, pitch: 0.56, focusWorldM: [0, 0, 0], durationS: 1.2 });
@@ -1308,6 +1318,7 @@ async function boot() {
       propulsionBudget: tel.propulsionBudget,
       hohmannTransfer: tel.hohmannTransfer,
       surfaceAtmoProfile: tel.surfaceAtmoProfile,
+      surfaceLaunchBudget: tel.surfaceLaunchBudget,
       solarRadiationAccel: tel.solarRadiationAccel,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
@@ -2638,6 +2649,7 @@ async function boot() {
     galaxySim?.dispose();
     nebularSim?.dispose();
     disposeResidualNebula();
+    disposeSurfaceSim();
     systemSim?.dispose();
     planetInspector.dispose();
     workshopBridge.stopLivePhysicsTest();
