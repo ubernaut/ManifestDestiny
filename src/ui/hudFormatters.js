@@ -232,6 +232,14 @@ export function formatStarSpectralCode(starSystem) {
   return p.spectralCode || p.spectralType || 'G2V';
 }
 
+export function formatStarArchLabel(arch) {
+  const a = String(arch || 'single');
+  if (a === 'hierarchical-trinary') return 'trinary';
+  if (a === 'binary-s-type') return 'binary-s';
+  if (a === 'binary-p-type') return 'binary-p';
+  return a;
+}
+
 export function formatSurfaceStatusLine(surfaceState) {
   const alt = Number(surfaceState?.altitudeAglM) || 0;
   const st = surfaceState?.autopilotOutcropId
@@ -332,4 +340,19 @@ export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer
     return `Target: ${shortName} · ${targetRangeLabel}${hStr}`;
   }
   return rawFull;
+}
+
+export function formatProbeTargetTooltip(hohmannTransfer) {
+  if (!hohmannTransfer) return '';
+  const synStr = Number.isFinite(hohmannTransfer.synodicPeriodDays)
+    ? formatHohmannTimeShort({ transferTimeS: hohmannTransfer.synodicPeriodS, transferTimeDays: hohmannTransfer.synodicPeriodDays })
+    : '∞';
+  const tofStr = formatHohmannTimeShort(hohmannTransfer);
+  const opt = Math.round(Number(hohmannTransfer.optimalPhaseDeg) || 0);
+  const now = Math.round(Number(hohmannTransfer.currentPhaseDeg) || 0);
+  const optStr = `${opt >= 0 ? '+' : ''}${opt}°`;
+  const nowStr = `${now >= 0 ? '+' : ''}${now}°`;
+  const dv1 = ((Number(hohmannTransfer.dv1MS) || 0) / 1000).toFixed(1);
+  const dv2 = ((Number(hohmannTransfer.dv2MS) || 0) / 1000).toFixed(1);
+  return `Hohmann (${hohmannTransfer.frame || 'heliocentric'}) · Δv ${dv1}+${dv2} km/s · TOF ${tofStr} · T_syn ${synStr} · Phase ${nowStr} (Opt ${optStr}${hohmannTransfer.launchWindowOpen ? ' · WINDOW OPEN' : ''})`;
 }

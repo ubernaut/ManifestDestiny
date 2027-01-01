@@ -13,6 +13,8 @@ import {
   formatProbeTargetLine,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatStarArchLabel,
+  formatProbeTargetTooltip,
   formatSurfaceSiteLine,
   getMobilePanelTabSpec
 } from '../../src/ui/hudFormatters.js';
@@ -84,6 +86,26 @@ test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line tran
   assert.equal(formatRemotePeerSubLabel({ systemId: 's1', probePosM: [15e6, 0, 0], galaxyId: 'g0' }, 's1', [0, 0, 0]), 'In system · 15.0 Mm');
   assert.equal(formatRemotePeerSubLabel({ systemId: 's1', galaxyId: 'g0' }, 's1', null), 'In this system');
   assert.equal(formatRemotePeerSubLabel({ systemId: 's2', galaxyId: 'gal-spiral-1' }, 's1', [0, 0, 0]), 'gal-spiral-1');
+
+  assert.equal(formatStarArchLabel('hierarchical-trinary'), 'trinary');
+  assert.equal(formatStarArchLabel('binary-s-type'), 'binary-s');
+  assert.equal(formatStarArchLabel('binary-p-type'), 'binary-p');
+  assert.equal(formatStarArchLabel('single'), 'single');
+  assert.equal(formatProbeTargetTooltip(null), '');
+  const tip = formatProbeTargetTooltip({
+    frame: 'heliocentric',
+    dv1MS: 2945,
+    dv2MS: 2648,
+    transferTimeS: 258.9 * 86400,
+    transferTimeDays: 258.9,
+    synodicPeriodS: 780 * 86400,
+    synodicPeriodDays: 780,
+    optimalPhaseDeg: 44.3,
+    currentPhaseDeg: 40.1,
+    launchWindowOpen: true
+  });
+  assert.match(tip, /T_syn 2\.1 yr/);
+  assert.match(tip, /Phase \+40° \(Opt \+44° · WINDOW OPEN\)/);
 
   const idle = formatProbeTargetLine({ id: 'p-1', name: 'Mars' }, '0.52 AU', { dvTotalMS: 5593, transferTimeDays: 258.9 }, {
     autopilotApproach: false,

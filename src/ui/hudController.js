@@ -20,8 +20,10 @@ import {
   formatPeerSyncTooltip,
   formatProbePowerLine,
   formatProbeTargetLine,
+  formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatStarArchLabel,
   formatStarSpectralCode,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
@@ -42,8 +44,10 @@ export {
   formatPeerSyncTooltip,
   formatProbePowerLine,
   formatProbeTargetLine,
+  formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatStarArchLabel,
   formatStarSpectralCode,
   formatSurfacePressureLine,
   formatSurfaceSiteLine,
@@ -434,7 +438,7 @@ export function createHudController({
         const pStar = s.stars?.[0] || {};
         const feH = Number(pStar.feH ?? s.metallicityFeH ?? 0);
         top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(pStar.massSolar || 1).toFixed(2)} M☉`));
-        btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${s.architecture || 'single'} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
+        btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${formatStarArchLabel(s.architecture)} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
         btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
         starList.append(btn);
       }
@@ -522,7 +526,9 @@ export function createHudController({
       hzBtn.dataset.testid = 'system-hz-range';
       hzBtn.textContent = `HZ: ${formatHabitableZoneRange(hz)}${surveySuffix} ⌖`;
       const lumStr = hz.totalLumSolar < 0.01 ? hz.totalLumSolar.toExponential(2) : hz.totalLumSolar.toFixed(2);
-      hzBtn.title = `Click to frame Habitable Zone · Kopparapu conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉`;
+      const hzWorldCount = bodies.filter((b) => classifyBodyHabitableZone(b, hz, bodies)?.inConservativeHz).length;
+      const mmrPairCount = Math.floor(Object.values(resonances).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0) / 2);
+      hzBtn.title = `Click to frame Habitable Zone · Kopparapu conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉ · ${hzWorldCount} HZ world${hzWorldCount === 1 ? '' : 's'} · ${mmrPairCount} MMR pair${mmrPairCount === 1 ? '' : 's'}`;
       hzBtn.addEventListener('click', () => callbacks.onFocusHabitableZone?.(hz));
       leftPanel.append(hzBtn);
     } else if (systemWorldCount > 0) {
@@ -875,6 +881,7 @@ export function createHudController({
     if (selBody && targetRangeLabel) {
       const targetLine = el('div', 'item-sub', formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer, probeState));
       targetLine.id = 'md-probe-live-target';
+      targetLine.title = formatProbeTargetTooltip(hohmannTransfer);
       stats.append(targetLine);
     }
     if (orbitalTelemetry) {
@@ -1432,6 +1439,7 @@ export function createHudController({
         const selBody = (ctx.bodies || []).find((b) => b.id === (ctx.probeState?.targetBodyId || ctx.selectedBodyId));
         if (selBody) {
           tgEl.textContent = formatProbeTargetLine(selBody, ctx.targetRangeLabel, ctx.hohmannTransfer, ctx.probeState);
+          tgEl.title = formatProbeTargetTooltip(ctx.hohmannTransfer);
         }
       }
       const flEl = document.getElementById('md-probe-live-fleet');

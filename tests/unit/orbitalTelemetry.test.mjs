@@ -630,3 +630,31 @@ test('computeHohmannTransferTelemetry switches to planetocentric frame inside a 
   assert.ok(farH);
   assert.equal(farH.frame, 'heliocentric');
 });
+
+test('computeHohmannTransferTelemetry computes Earth-Mars/Venus synodic periods and optimal phase angles', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, massKg: 1.98847e30, posM: [0, 0, 0], radiusM: 6.957e8 };
+  const marsOptRad = (44.3 * Math.PI) / 180;
+  const marsOpt = computeHohmannTransferTelemetry(
+    [auM, 0, 0],
+    { id: 'mars', isStar: false, posM: [1.524 * auM * Math.cos(marsOptRad), 0, 1.524 * auM * Math.sin(marsOptRad)] },
+    sun
+  );
+  assert.ok(Math.abs(marsOpt.synodicPeriodDays - 780) < 5, `Expected Mars T_syn ~780 d, got ${marsOpt.synodicPeriodDays}`);
+  assert.ok(Math.abs(marsOpt.optimalPhaseDeg - 44.3) < 1.0, `Expected Mars optimal phase +44.3°, got ${marsOpt.optimalPhaseDeg}`);
+  assert.equal(marsOpt.launchWindowOpen, true);
+
+  const marsOpp = computeHohmannTransferTelemetry(
+    [auM, 0, 0],
+    { id: 'mars', isStar: false, posM: [-1.524 * auM, 0, 0] },
+    sun
+  );
+  assert.equal(marsOpp.launchWindowOpen, false);
+
+  const venusH = computeHohmannTransferTelemetry(
+    [auM, 0, 0],
+    { id: 'venus', isStar: false, posM: [0.723 * auM, 0, 0] },
+    sun
+  );
+  assert.ok(Math.abs(venusH.optimalPhaseDeg - (-54.1)) < 1.5, `Expected Venus optimal phase -54.1°, got ${venusH.optimalPhaseDeg}`);
+});

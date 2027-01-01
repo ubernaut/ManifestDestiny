@@ -366,6 +366,25 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
   const transferTimeS = Math.PI * Math.sqrt((aTransferM * aTransferM * aTransferM) / mu);
   const transferTimeDays = transferTimeS / 86400;
 
+  // Synodic period & optimal Hohmann launch phase angle (XZ orbital plane)
+  const n1 = Math.sqrt(mu / (r1 * r1 * r1));
+  const n2 = Math.sqrt(mu / (r2 * r2 * r2));
+  const dn = Math.abs(n1 - n2);
+  const synodicPeriodS = dn > 1e-15 ? (2 * Math.PI) / dn : Infinity;
+  const synodicPeriodDays = synodicPeriodS / 86400;
+
+  const wrapDeg180 = (deg) => {
+    let w = (deg + 180) % 360;
+    if (w < 0) w += 360;
+    return w - 180;
+  };
+  const optimalPhaseDeg = wrapDeg180((Math.PI - n2 * transferTimeS) * (180 / Math.PI));
+  const ang1 = Math.atan2((Number(pPos[2]) || 0) - (Number(cPos[2]) || 0), (Number(pPos[0]) || 0) - (Number(cPos[0]) || 0));
+  const ang2 = Math.atan2((Number(tPos[2]) || 0) - (Number(cPos[2]) || 0), (Number(tPos[0]) || 0) - (Number(cPos[0]) || 0));
+  const currentPhaseDeg = wrapDeg180((ang2 - ang1) * (180 / Math.PI));
+  const phaseErrorDeg = Math.abs(wrapDeg180(currentPhaseDeg - optimalPhaseDeg));
+  const launchWindowOpen = phaseErrorDeg <= 15;
+
   return Object.freeze({
     frame,
     centerBodyName: centerBody.name || centerBody.id || 'Host Body',
@@ -376,7 +395,13 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
     dv2MS,
     dvTotalMS,
     transferTimeS,
-    transferTimeDays
+    transferTimeDays,
+    synodicPeriodS,
+    synodicPeriodDays,
+    optimalPhaseDeg,
+    currentPhaseDeg,
+    phaseErrorDeg,
+    launchWindowOpen
   });
 }
 
