@@ -1027,3 +1027,13 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
   - `tests/unit/resourceEconomy.test.mjs`, `tests/unit/multiStarAndWorkshopPick.test.mjs`: Added 2 new unit tests + `formatMassKg` negative/`NaN`/`Infinity` checks covering `trimExcessCargo` isotope scaling and `computeCanvasRayFromClientPoint` DPR-scaled mapping.
 - **Verification:** `npm test` **193/193 passing** (`2.12s`); `npm run build:pages` OK (`docs/` verified, `1.39s`, `7681.0 KiB`, `index-DxsOThRO.js` `409.75 kB` / `134.62 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
 - **Next (Milestone 95 candidates):** ~52m remaining until `2027-01-01T09:24:18-09:00` — continue iterative engineering/polish passes, audit remaining UI/sim/net modules & docs, and keep GH Pages deployed & verified.
+
+## Milestone 95 — Orbital Telemetry Precision, Sub-Neptune He-3 Harvesting, Geology Enrichment Sync & Audio Teardown (Deploy #92)
+- **Changes:**
+  - `src/core/orbitalTelemetry.js`: Fixed `NaN` handling for `reflectivity` (`computeSolarRadiationPressureAccel`) and `reactionMassFrac` (`computeProbePropulsionBudget`), formatted micro-G `v_esc < 1000 m/s` cleanly in `computeJeansAtmosphericRetention` (`v_esc 84 m/s`), and fixed companion luminosity fallback in `computeStellarPreviewMetrics` (`M^3.5` instead of cloning `primaryLum`).
+  - `src/sim/probePhysics.js`: Cleared stale `autopilotApproach` / `transferPlan` whenever `targetBody` is missing inside `stepProbePhysics`, and enabled `He-3` extraction during sub-Neptune `envelope-skim` harvesting in `stepResourceHarvesting`.
+  - `src/sim/planetaryGeologyEngine.js`: Rebuilt frozen `ranked` (preserving `z` atomic numbers) alongside `topElements` inside `applySiteMineralEnrichment`.
+  - `src/ui/audioSynth.js`, `src/main.js`: Added `resetNodes()`, closed-context recovery in `ensureCtx()`, and `dispose()` wired into `beforeunload`.
+  - `tests/unit/orbitalTelemetry.test.mjs`, `tests/unit/resourceEconomy.test.mjs`, `tests/unit/galaxySettleAndGeology.test.mjs`: Added assertions verifying `NaN` SRP/propulsion guards, micro-G Jeans `m/s` formatting, companion `M^3.5` fallback, sub-Neptune `He-3` harvesting, and `ranked` preservation in `applySiteMineralEnrichment`.
+- **Verification:** `npm test` **193/193 passing** (`2.09s`); `npm run build:pages` OK (`docs/` verified, `1.20s`, `7681.6 KiB`, `index-CC2GSzds.js` `410.38 kB` / `134.84 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors).
+- **Next (Milestone 96 candidates):** ~47m remaining until `2027-01-01T09:24:18-09:00` — continue engineering/UX/documentation polish and maintain clean GH Pages deploys through the 12-hour goal window.

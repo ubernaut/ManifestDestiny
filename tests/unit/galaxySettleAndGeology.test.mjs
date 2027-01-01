@@ -119,6 +119,10 @@ test('applySiteMineralEnrichment boosts target elements while conserving unit su
   assert.ok(enrichedReal.fractions.Ti > realProf.fractions.Ti * 1.4);
   const realSum = Object.values(enrichedReal.fractions).reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(realSum - 1.0) < 1e-6);
+  assert.ok(Array.isArray(enrichedReal.ranked));
+  assert.equal(enrichedReal.ranked.length, Object.keys(enrichedReal.fractions).length);
+  assert.ok(enrichedReal.ranked[0].fraction >= enrichedReal.ranked[1].fraction);
+  assert.equal(enrichedReal.ranked.find((r) => r.symbol === 'Ti').fraction, enrichedReal.fractions.Ti);
 
   const body = { id: 'm1', posM: [0, 0, 0], radiusM: 0, massKg: 1e22 };
   const invBase = createElementalInventory({}, { maxCapacityKg: 50_000 });

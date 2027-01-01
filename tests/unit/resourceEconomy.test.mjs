@@ -201,10 +201,14 @@ test('derivePlanetaryElementalProfile & harvesting strongly depend on physical b
   const hAst = stepResourceHarvesting(probe, { id: 'a1', posM: [0, 0, 0], radiusM: 60_000, massKg: 2e18 }, metalAst, invAst, caps, 1.0);
   const hSe = stepResourceHarvesting(probe, { id: 'se1', posM: [0, 0, 0], radiusM: 9.5e6, massKg: 3.6e25 }, superEarth, invSe, caps, 1.0);
   const hGas = stepResourceHarvesting(probe, { id: 'g1', posM: [0, 0, 0], radiusM: 7e7, massKg: 1.9e27 }, giant, invGas, caps, 1.0);
+  const invSubNep = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const hSubNep = stepResourceHarvesting(probe, { id: 'sn1', posM: [0, 0, 0], radiusM: 1.85e7, massKg: 1.0e26 }, subNep, invSubNep, caps, 1.0);
 
   assert.ok(hAst.extractedKg > hSe.extractedKg * 2.0, `Expected metallic asteroid (${hAst.extractedKg}) to harvest >2x faster than Super-Earth (${hSe.extractedKg})`);
   assert.ok((invGas.snapshot().isotopesKg['He-3'] || 0) > 0, 'Gas giant ram-scoop must harvest He-3');
   assert.equal(hGas.extractionMethod, 'gas-scoop');
+  assert.ok((invSubNep.snapshot().isotopesKg['He-3'] || 0) > 0, 'Sub-Neptune envelope skim must harvest He-3');
+  assert.equal(hSubNep.extractionMethod, 'envelope-skim');
 
   for (const prof of [star, giant, subNep, metalAst, superEarth, carbonAst, ocean, derivePlanetaryElementalProfile({ planetClass: 'volcanic-moon', tempK: 220 }), derivePlanetaryElementalProfile({ planetClass: 'greenhouse', tempK: 700 }), derivePlanetaryElementalProfile({ planetClass: 'icy-moon', tempK: 110 })]) {
     assert.ok(prof.extractionLabel.length <= 18, `extractionLabel too long for single-line HUD: "${prof.extractionLabel}"`);

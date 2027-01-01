@@ -235,7 +235,8 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
     return probe;
   }
 
-  if (!probe.autopilotApproach && probe.transferPlan) {
+  if (probe.autopilotApproach || probe.transferPlan) {
+    probe.autopilotApproach = false;
     probe.transferPlan = null;
   }
 
@@ -456,7 +457,7 @@ export function stepResourceHarvesting(
   if (yieldsKg.U > 0) {
     yieldsIsoKg['U-235'] = yieldsKg.U * 0.0072;
   }
-  if ((method === 'solar-plasma' || method === 'gas-scoop') && yieldsKg.He > 0) {
+  if ((method === 'solar-plasma' || method === 'gas-scoop' || method === 'envelope-skim') && yieldsKg.He > 0) {
     yieldsIsoKg['He-3'] = yieldsKg.He * 0.0003;
   }
   if (yieldsKg.H > 0) {

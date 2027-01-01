@@ -2608,6 +2608,7 @@ async function boot() {
     audio.setMiningHum(false);
     audio.setThrustRumble(false);
     audio.setWindAmbience(0, 0);
+    audio.dispose();
     net.stop();
     cosmologySim.dispose();
     galaxySim?.dispose();

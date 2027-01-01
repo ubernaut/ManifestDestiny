@@ -13,8 +13,23 @@ export function createAudioSynth() {
   let windFilter = null;
   let windGain = null;
 
+  function resetNodes() {
+    miningOsc = null;
+    miningGain = null;
+    thrustOsc = null;
+    thrustFilter = null;
+    thrustGain = null;
+    windSource = null;
+    windFilter = null;
+    windGain = null;
+  }
+
   function ensureCtx() {
     if (muted || typeof window === 'undefined') return null;
+    if (ctx && ctx.state === 'closed') {
+      ctx = null;
+      resetNodes();
+    }
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
@@ -166,6 +181,19 @@ export function createAudioSynth() {
         setWindAmbience(0, 0);
       }
     },
-    isMuted: () => muted
+    isMuted: () => muted,
+    dispose() {
+      muted = true;
+      for (const node of [miningOsc, thrustOsc, windSource]) {
+        if (!node) continue;
+        try { node.stop?.(); } catch { /* ignore */ }
+        try { node.disconnect?.(); } catch { /* ignore */ }
+      }
+      if (ctx) {
+        try { ctx.close?.().catch?.(() => {}); } catch { /* ignore */ }
+        ctx = null;
+      }
+      resetNodes();
+    }
   });
 }

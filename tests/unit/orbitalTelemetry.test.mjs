@@ -342,6 +342,11 @@ test('computeSolarRadiationPressureAccel matches exact Poynting photon pressure 
   assert.ok(Math.abs(ref1.radPressurePa - abs1.radPressurePa * 2) < 1e-10, 'specular reflection must double momentum transfer');
   assert.ok(abs1.accelMS2[0] > 0 && Math.abs(abs1.accelMS2[1]) < 1e-18 && Math.abs(abs1.accelMS2[2]) < 1e-18);
   assert.ok(Math.abs(abs2.radPressurePa - abs1.radPressurePa * 0.25) < 1e-9, 'radiation pressure must follow inverse square');
+
+  const nanRefl = computeSolarRadiationPressureAccel([auM, 0, 0], [sun], { areaM2: 10, massKg: 1_000, reflectivity: Number.NaN });
+  assert.ok(Number.isFinite(nanRefl.radPressurePa) && nanRefl.radPressurePa > 0);
+  const nanFrac = computeProbePropulsionBudget({ cargoMassKg: 5_000, reactionMassFrac: Number.NaN });
+  assert.ok(Number.isFinite(nanFrac.deltaVMS) && nanFrac.deltaVMS > 0);
 });
 
 test('computeCircleEclipseFraction handles clear, total umbra, annular transit, and monotonic penumbra', () => {
@@ -613,6 +618,10 @@ test('computeJeansAtmosphericRetention matches Earth, Moon, Titan, Jupiter, and 
   assert.equal(jup.regimeLabel, 'Primordial H₂/He');
   assert.equal(jup.retainedSpecies.includes('H2'), true);
   assert.equal(jup.retainedSpecies.includes('He'), true);
+
+  const ast = computeJeansAtmosphericRetention({ isStar: false, massKg: 3.0e18, radiusM: 57_000, tempK: 160 });
+  assert.equal(ast.regimeLabel, 'Airless (Jeans Escape)');
+  assert.match(ast.summary, /v_esc 8[345] m\/s/);
 });
 
 test('computeHohmannTransferTelemetry switches to planetocentric frame inside a moon system', () => {
@@ -678,6 +687,12 @@ test('computeStellarPreviewMetrics and GALAXY_SELECT star formatters stay exact 
   const bm = computeStellarPreviewMetrics(binary);
   assert.ok(Math.abs(bm.hzCenterAu - 1.2) < 1e-6);
   assert.ok(Math.abs(bm.snowLineAu - 3.24) < 1e-6);
+
+  const bm2 = computeStellarPreviewMetrics({
+    architecture: 'binary-p-type',
+    stars: [{ massSolar: 2.0, luminositySolar: 16.0, spectralCode: 'A4V' }, { massSolar: 0.5, spectralCode: 'M1V' }]
+  });
+  assert.ok(Math.abs(bm2.totalLumSolar - (16.0 + Math.pow(0.5, 3.5))) < 1e-6);
 
   const wd = { architecture: 'binary-p-type', radiusGal: 4.0, stars: [{ massSolar: 0.76, luminositySolar: 3e-4, spectralCode: 'DA-WD' }] };
   const wm = computeStellarPreviewMetrics(wd);

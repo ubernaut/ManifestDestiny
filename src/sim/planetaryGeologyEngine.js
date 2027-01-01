@@ -371,14 +371,21 @@ export function applySiteMineralEnrichment(baseElementalProfile, landingSite) {
   for (const [sym, w] of Object.entries(weighted)) {
     normalized[sym] = w / sum;
   }
-  const topElements = Object.entries(normalized)
+  const zLookup = new Map();
+  if (Array.isArray(baseElementalProfile?.ranked)) {
+    for (const r of baseElementalProfile.ranked) {
+      if (r?.symbol) zLookup.set(r.symbol, r.z || 0);
+    }
+  }
+  const ranked = Object.entries(normalized)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
-    .map(([symbol, fraction]) => ({ symbol, fraction }));
+    .map(([symbol, fraction]) => Object.freeze({ symbol, z: zLookup.get(symbol) || 0, fraction }));
+  const topElements = ranked.slice(0, 6);
   return Object.freeze({
     ...baseElementalProfile,
     fractions: Object.freeze(normalized),
     elements: Object.freeze(normalized),
+    ranked: Object.freeze(ranked),
     topElements: Object.freeze(topElements)
   });
 }

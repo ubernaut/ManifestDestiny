@@ -202,7 +202,8 @@ export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
 
   const area = Math.max(0, Number(areaM2) || 0);
   const mass = Math.max(1, Number(massKg) || 10_000);
-  const refl = Math.max(0, Math.min(1, Number(reflectivity) ?? 0.65));
+  const rawRefl = Number(reflectivity);
+  const refl = Number.isFinite(rawRefl) ? Math.max(0, Math.min(1, rawRefl)) : 0.65;
   const px = Number(probePosM?.[0]) || 0;
   const py = Number(probePosM?.[1]) || 0;
   const pz = Number(probePosM?.[2]) || 0;
@@ -292,7 +293,8 @@ export function computeProbePropulsionBudget({
   const cargo = Math.max(0, Number(cargoMassKg) || 0);
   const thrust = Math.max(1, Number(thrustN) || 120_000);
   const power = Math.max(1, Number(powerW) || 15_000);
-  const frac = Math.max(0, Math.min(1, Number(reactionMassFrac) ?? 0.25));
+  const rawFrac = Number(reactionMassFrac);
+  const frac = Number.isFinite(rawFrac) ? Math.max(0, Math.min(1, rawFrac)) : 0.25;
   const vExhaustMS = Math.max(18_000, Math.min(120_000, (2 * 0.72 * power) / Math.max(1, thrust * 0.002)));
   const ispS = vExhaustMS / G0_SI;
   const propellantKg = cargo * frac;
@@ -1113,14 +1115,15 @@ export function computeJeansAtmosphericRetention(body) {
   else if (retainedSpecies.includes('N2') && retainedSpecies.includes('H2O')) regimeLabel = 'Secondary N₂/H₂O/CO₂';
   else if (retainedSpecies.includes('CO2') || retainedSpecies.includes('N2')) regimeLabel = 'Heavy N₂/CO₂';
 
+  const vEscStr = vEscMS < 1000 ? `${Math.round(vEscMS)} m/s` : `${(vEscMS / 1000).toFixed(1)} km/s`;
   let summary;
   if (retainedSpecies.includes('H2')) {
-    summary = `Jeans: ${regimeLabel} (v_esc ${(vEscMS / 1000).toFixed(1)} km/s)`;
+    summary = `Jeans: ${regimeLabel} (v_esc ${vEscStr})`;
   } else if (retainedSpecies.length > 0) {
     const lost = JEANS_SPECIES.map(([k]) => k).find((k) => !retainedSpecies.includes(k));
     summary = `Jeans: Retains ${retainedSpecies.join('/')}${lost ? ` (loses ${lost})` : ''}`;
   } else {
-    summary = `Jeans: Airless (loses CO2+, v_esc ${(vEscMS / 1000).toFixed(1)} km/s)`;
+    summary = `Jeans: Airless (loses CO2+, v_esc ${vEscStr})`;
   }
 
   return Object.freeze({
@@ -1147,9 +1150,17 @@ export function computeStellarPreviewMetrics(starSystem) {
   const massSolar = Math.max(0.05, Number(p.massSolar) || 1.0);
   const primaryLum = Math.max(1e-6, Number(p.luminositySolar) || Math.pow(massSolar, 3.5));
   let totalLumSolar = 0;
-  for (const s of stars) {
+  for (let i = 0; i < stars.length; i += 1) {
+    const s = stars[i];
     const lum = Number(s?.luminositySolar);
-    totalLumSolar += (Number.isFinite(lum) && lum > 0) ? lum : primaryLum;
+    if (Number.isFinite(lum) && lum > 0) {
+      totalLumSolar += lum;
+    } else if (i === 0) {
+      totalLumSolar += primaryLum;
+    } else {
+      const mComp = Math.max(0.05, Number(s?.massSolar) || 0.2);
+      totalLumSolar += Math.pow(mComp, 3.5);
+    }
   }
   totalLumSolar = Math.max(1e-6, totalLumSolar);
   const isRemnant = /WD|NS|BH/i.test(String(p.spectralCode || p.spectralType || ''));
