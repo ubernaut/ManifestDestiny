@@ -384,7 +384,8 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
   let lit = albedo * (0.16 + 1.08 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
 
-  let selRim = vec3<f32>(0.35, 0.92, 1.0) * fres * selected * 1.45;
+  let selFres = pow(1.0 - max(0.0, dot(n, vDir)), 4.6);
+  let selRim = vec3<f32>(0.35, 0.92, 1.0) * selFres * selected * 0.65;
   return vec4<f32>(lit + selRim, 1.0);
 }
 `;

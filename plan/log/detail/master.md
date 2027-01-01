@@ -45,11 +45,28 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK`, total JS `7047.4 KiB`, zero leaked paths).
 - `npm run test:e2e`: **2/2 passing** (full single-player loop 25.6 s + two-tab live PeerCompute sync 6.7 s, 0 console/page errors, all screenshots audited).
 
-### Next (Milestone 4 candidates spotted during screenshot audit)
+### Milestone 4 (Live GH Pages Deploy #3)
 
-- Fix `planetInspectionSim` cache key collision across star systems (`${systemId}:${bodyId}` + reset on `enterGalaxySelect`) so SPH & interior stats always refresh when switching stars!
-- Stagger spectrograph feature labels to prevent `CH₄` / `Edge 1135nm` overlap.
-- Center `WORKSHOP_BUILD` camera target in open canvas area left of the dock; wire `readTelemetry: true` so `LIVE DAG` updates live step/time/peak T cleanly.
-- Clear stale error toast on phase switch; fix `1 other players` pluralization.
-- Upgrade `PROBE_PLAY` to allow true **landing / orbital cutaway & Wings3D mesh sculpting**, add keyboard `1..6` / system bookmark share URLs (`?galaxy=...&system=...`), add 2-tab live mining depletion sync verification, and push Live GitHub Pages Deploy #3.
+- Fixed cross-system SPH/interior cache collision (`${systemId}:${bodyId}` + `clear()` on galaxy/system switch) — verified distinct interior values (`g=8.2` vs `19.4 m/s²`, `P_c=118.8` vs `672.1 GPa`).
+- Fixed spectrograph label overlaps with staggered 2-row rendering (`CH₄` / `NH₃` crisp & separated).
+- Fixed Workshop `LIVE DAG` multiphysics telemetry streaming (`step 4 · t=0.064s`) and centered Workshop camera target at `[0.55, 0.1, 0]` left of the dock.
+- Added autonomous self-replicating Child VNProbe fleet (`src/sim/childProbeFleet.js`) mining directly into shared cargo with golden 3D craft & beams.
+- Added resource-gated Workshop part inspector: ULG2 Law Graph active law badge (`inspectWorkshopEntityLawGraph`), Scale ±15%, and Wings3D Catmull-Clark Smooth / Hollow Shell ops (`wingsBodySmoothCatmullClark`, `wingsBodyHollow`).
+- Added procedural WebAudio synth (`src/ui/audioSynth.js`), Mute & Invite Link buttons (`?galaxy=&system=&room=`), Remote Peer Roster with Warp-to-Peer, Xbox gamepad input (`readXboxGamepadInput`), keyboard shortcuts (`B`/`F`/`G`/`H`), stale toast clearing on phase switch, and pluralization fix.
+- Isolated two-tab PeerCompute E2E into a fresh `?room=` namespace after discovering live remote peers on `secretworkshop.net` (`Probe-8G3X`, `Probe-DAYP`, `Probe-JSHN`) were actually connecting and sharing state! Added mining depletion sync verification.
+
+### Verification (Milestone 4)
+
+- `npm test`: **20/20 passing** (1.34 s).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK`, total JS `7083.0 KiB`, zero leaked paths).
+- `npm run test:e2e`: **2/2 passing** (full loop 24.4 s + two-tab PeerCompute structure + depletion sync 6.6 s, 0 errors).
+
+### Next (Milestone 5 candidates spotted during screenshot audit)
+
+- Soften planet selection rim shader (replace hard grazing `pow(1-ndv, 4.6)` ring with a crisp orbital selection reticle line + subtle atmospheric Fresnel) and force-test `planetaryGenesisSphGpu` on a guaranteed terrestrial/rocky planet in E2E (`11-planet-closeup-sph.png`).
+- Notice in `11-planet-closeup-sph.png` a faint sharp shading edge on the terminator from `pow(ndv, ...)` or sphere normal interpolation — verify sphere vertex winding/smooth normals and polish lighting into true ACES filmic tone-mapping + atmospheric scattering glow.
+- Add **Persistent Local Save/Resume** (`localStorage`/`IndexedDB` for cargo inventory, VNProbe Workshop assembly, and child probe fleet across browser refreshes!) + **Reset/New Probe** option.
+- Add **Workshop Part Material Swap** dropdown inside Selected Part Inspector and **40-OOM Direct Scale Ladder** jump pills (`Lab 1m` / `Planet 10Mm` / `System 1AU` / `Galaxy 10kpc` / `Web 100Mpc`) so the player can seamlessly inspect/scale across ULG2's 40 OOMs!
+- Add **Touch / Mobile Virtual Controls** check at `390×844` mobile viewport screenshot (`12-mobile-layout.png`)!
+
 

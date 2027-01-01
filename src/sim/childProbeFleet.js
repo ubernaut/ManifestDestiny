@@ -1,0 +1,130 @@
+// Autonomous self-replicating Child Von Neumann Probe fleet manager.
+// Every fabricated `child-vnprobe-replica` flies autonomously between ore bodies
+// in the active star system and harvests exact mass-conserving elements into the
+// player's shared cargo bay (respecting finite node depletion and capacity).
+import { bodyPositionM, bodyRadiusM, stepResourceHarvesting } from './probePhysics.js';
+
+export function createChildProbeFleet() {
+  const probes = [];
+  let seq = 1;
+
+  function spawnChildProbe({
+    id = null,
+    systemId = 'sys',
+    posM = [0, 0, 0],
+    targetBodyId = null,
+    miningRateKgS = 165
+  } = {}) {
+    const unit = {
+      id: id || `child-${seq++}`,
+      systemId,
+      posM: [Number(posM[0]) || 0, Number(posM[1]) || 0, Number(posM[2]) || 0],
+      velMS: [0, 0, 0],
+      targetBodyId,
+      miningRateKgS: Math.max(40, Number(miningRateKgS) || 165),
+      beamActive: false,
+      harvestedTotalKg: 0,
+      lastHarvestRateKgS: 0,
+      distanceToTargetM: Infinity,
+      autopilotApproach: true
+    };
+    probes.push(unit);
+    return unit;
+  }
+
+  function pickTargetBody(probe, bodies) {
+    if (!Array.isArray(bodies) || bodies.length === 0) return null;
+    if (probe.targetBodyId) {
+      const existing = bodies.find((b) => b.id === probe.targetBodyId && !b.isStar);
+      if (existing) return existing;
+    }
+    // Prefer metal-rich asteroid belt clusters first, then nearest rocky body
+    const clusters = bodies.filter((b) => b.isCluster);
+    const pool = clusters.length > 0 ? clusters : bodies.filter((b) => !b.isStar);
+    if (pool.length === 0) return null;
+    let best = pool[0];
+    let bestD = Infinity;
+    for (const b of pool) {
+      const bp = bodyPositionM(b);
+      const d = Math.hypot(bp[0] - probe.posM[0], bp[1] - probe.posM[1], bp[2] - probe.posM[2]);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    probe.targetBodyId = best.id;
+    return best;
+  }
+
+  function stepFleet(systemId, bodies, inventory, depletionsKg, dtS, {
+    harvestRangeM = 2.5e10,
+    transferSpeedMS = 6e9
+  } = {}) {
+    const dt = Math.max(0, Math.min(2.0, Number(dtS) || 0));
+    if (dt <= 0) return 0;
+    let extractedTotal = 0;
+
+    for (const p of probes) {
+      if (p.systemId !== systemId) {
+        p.beamActive = false;
+        continue;
+      }
+      const target = pickTargetBody(p, bodies);
+      if (!target) {
+        p.beamActive = false;
+        continue;
+      }
+      const tp = bodyPositionM(target);
+      const standOff = Math.max(bodyRadiusM(target) * 2.4, 2.5e7);
+      const dx = tp[0] - p.posM[0];
+      const dy = tp[1] - p.posM[1];
+      const dz = tp[2] - p.posM[2];
+      const dist = Math.hypot(dx, dy, dz);
+
+      if (dist > standOff) {
+        const move = Math.min(dist - standOff, transferSpeedMS * dt);
+        const inv = 1.0 / Math.max(1e-6, dist);
+        p.posM[0] += dx * inv * move;
+        p.posM[1] += dy * inv * move;
+        p.posM[2] += dz * inv * move;
+      }
+
+      const surfDist = Math.max(0, Math.hypot(tp[0] - p.posM[0], tp[1] - p.posM[1], tp[2] - p.posM[2]) - bodyRadiusM(target));
+      p.distanceToTargetM = surfDist;
+
+      if (surfDist <= harvestRangeM && target.elementalProfile) {
+        const res = stepResourceHarvesting(
+          p,
+          target,
+          target.elementalProfile,
+          inventory,
+          { miningRateKgS: p.miningRateKgS },
+          dt,
+          { harvestRangeM, depletionsKg }
+        );
+        p.beamActive = res.ok;
+        extractedTotal += res.extractedKg;
+      } else {
+        p.beamActive = false;
+      }
+    }
+    return extractedTotal;
+  }
+
+  function listProbes(systemId = null) {
+    return systemId ? probes.filter((p) => p.systemId === systemId) : [...probes];
+  }
+
+  function getFleetSummary(systemId = null) {
+    const active = listProbes(systemId);
+    return Object.freeze({
+      count: active.length,
+      activeMiners: active.filter((p) => p.beamActive).length,
+      totalFleetHarvestedKg: active.reduce((s, p) => s + p.harvestedTotalKg, 0)
+    });
+  }
+
+  return Object.freeze({
+    spawnChildProbe,
+    stepFleet,
+    listProbes,
+    getFleetSummary
+  });
+}

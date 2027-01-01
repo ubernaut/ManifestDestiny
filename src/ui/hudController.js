@@ -67,7 +67,21 @@ export function createHudController({
   netText.id = 'md-net-status';
   netText.style.fontFamily = 'var(--mono)';
   netText.style.fontSize = '10.5px';
-  netPill.append(netDot, netText);
+  const inviteBtn = el('button', 'btn', 'Invite');
+  inviteBtn.dataset.testid = 'copy-invite';
+  inviteBtn.style.padding = '3px 7px';
+  inviteBtn.style.fontSize = '10px';
+  inviteBtn.addEventListener('click', () => callbacks.onCopyInvite?.());
+  const muteBtn = el('button', 'btn', '🔊');
+  muteBtn.dataset.testid = 'toggle-mute';
+  muteBtn.style.padding = '3px 7px';
+  muteBtn.style.fontSize = '10px';
+  muteBtn.setAttribute('aria-label', 'Toggle sound');
+  muteBtn.addEventListener('click', () => {
+    const nextMuted = callbacks.onToggleMute?.();
+    muteBtn.textContent = nextMuted ? '🔇' : '🔊';
+  });
+  netPill.append(netDot, netText, inviteBtn, muteBtn);
   topbar.append(brand, telemetry, netPill);
 
   const middle = el('div', 'hud-middle');
@@ -130,6 +144,14 @@ export function createHudController({
   rootEl.append(topbar, middle, bottom);
 
   let toastTimer = null;
+  function clearToast() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    toastEl.textContent = '';
+    toastEl.className = 'toast hidden';
+  }
   function showToast(message, kind = 'info', durationMs = 3800) {
     toastEl.textContent = message;
     toastEl.className = `toast ${kind}`;
@@ -304,7 +326,7 @@ export function createHudController({
     }
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, followProbeCamera }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -313,9 +335,26 @@ export function createHudController({
       el('div', 'item-sub', `Mass: ${formatMassKg(capabilities?.totalMassKg || 0)} · Thrust: ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN`),
       el('div', 'item-sub', `Power: ${((capabilities?.powerW || 0) / 1000).toFixed(0)} kW · Speed: ${speedKms.toFixed(1)} km/s`),
       el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
-      el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`)
+      el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
+      el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
     );
     leftPanel.append(stats);
+
+    if (Array.isArray(remotePeers) && remotePeers.length > 0) {
+      leftPanel.append(el('h3', '', 'Remote Peers'));
+      const peerList = el('div', 'list-scroll');
+      peerList.style.maxHeight = '76px';
+      for (const rp of remotePeers.slice(0, 4)) {
+        const pr = el('button', 'list-item');
+        pr.append(
+          el('div', 'item-top', `Warp → ${rp.callsign || rp.peerId.slice(0, 6)}`),
+          el('div', 'item-sub', rp.systemId === systemId ? 'In this system' : (rp.galaxyId || 'Other system'))
+        );
+        pr.addEventListener('click', () => callbacks.onWarpToPeer?.(rp.peerId));
+        peerList.append(pr);
+      }
+      leftPanel.append(peerList);
+    }
 
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
@@ -433,7 +472,7 @@ export function createHudController({
       hint.textContent = 'Drag: Orbit Probe · Wheel: Zoom · Resource-Gated ULG2 Workshop Builder';
     }
 
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     if (forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey)) {
       lastRenderedPhase = phase;
       lastSelectionKey = selKey;
@@ -457,6 +496,7 @@ export function createHudController({
           inspectionState: ctx.inspectionState
         });
       } else if (phase === GAME_PHASES.PROBE_PLAY) {
+        const remotePeers = Object.values(netSnap.presence || {}).filter((p) => p.peerId !== ctx.selfPeerId);
         renderProbePanels({
           bodies: ctx.bodies || [],
           selectedBodyId: ctx.selectedBodyId,
@@ -466,6 +506,8 @@ export function createHudController({
           structures: netSnap.structures,
           systemId: ctx.systemSummary?.systemId,
           peerCount: (netSnap.countsBySystem?.[ctx.systemSummary?.systemId] || 1),
+          remotePeers,
+          fleetSummary: ctx.fleetSummary,
           followProbeCamera: ctx.followProbeCamera
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
@@ -476,6 +518,7 @@ export function createHudController({
 
   return Object.freeze({
     update,
-    showToast
+    showToast,
+    clearToast
   });
 }

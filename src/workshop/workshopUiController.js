@@ -59,8 +59,8 @@ export function createWorkshopUiController({
       return;
     }
     const simT = Number(tel.simTimeS ?? tel.timeS ?? 0);
-    const step = Number(tel.stepIndex ?? tel.step ?? 0);
-    const peakT = Number(tel.fvmPeakTempK ?? tel.peakTempK ?? 290);
+    const step = Number(tel.stepCount ?? tel.stepIndex ?? tel.step ?? 0);
+    const peakT = Number(tel.fvmPeakTempK ?? tel.maxSolidTempK ?? tel.peakTempK ?? 290);
     const bodies = Number(tel.bodyCount ?? bridge.getCompiled()?.bodyCount ?? 1);
     physTelEl.textContent = `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
   }
@@ -342,6 +342,75 @@ export function createWorkshopUiController({
       pList.append(row);
     });
     root.append(pList);
+
+    // Selected Part Inspector (ULG2 Law Graph badge + resource-gated Edit / Wings3D Smooth & Hollow)
+    if (selectedPartIdx >= 0 && selectedPartIdx < assembly.parts.length) {
+      const selPart = assembly.parts[selectedPartIdx];
+      const lawInfo = bridge.inspectPartLaws(selectedPartIdx);
+      const inspCard = el('div', 'ws-card');
+      inspCard.dataset.testid = 'ws-selected-inspector';
+      inspCard.append(
+        el('div', 'item-top', `Inspector: ${selPart.name || selPart.id}`),
+        el('div', 'item-sub', `Laws (${lawInfo.activeCount}/${lawInfo.totalCount}): ${lawInfo.activeLabels.slice(0, 4).join(' · ') || 'Rigid'}`)
+      );
+      const editRow = el('div', 'btn-row');
+      const shrinkBtn = el('button', 'btn', 'Scale -15%');
+      shrinkBtn.addEventListener('click', () => {
+        const s = selPart.scale || [0.2, 0.2, 0.2];
+        const res = bridge.tryEditPart(selectedPartIdx, { scale: [s[0] * 0.85, s[1] * 0.85, s[2] * 0.85] });
+        if (res.ok) showToast(`Shrank ${selPart.name} (+${formatMassKg(res.refundedKg || 0)})`, 'success');
+        else showToast('Could not shrink part', 'error');
+        render();
+      });
+      const growBtn = el('button', 'btn', 'Scale +15%');
+      growBtn.addEventListener('click', () => {
+        const s = selPart.scale || [0.2, 0.2, 0.2];
+        const res = bridge.tryEditPart(selectedPartIdx, { scale: [s[0] * 1.15, s[1] * 1.15, s[2] * 1.15] });
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = `Scale ${selPart.name}`;
+          showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+        } else {
+          lastDeficits = [];
+          showToast(`Scaled ${selPart.name} +15%`, 'success');
+        }
+        render();
+      });
+      editRow.append(shrinkBtn, growBtn);
+
+      const wingsRow = el('div', 'btn-row');
+      const smoothBtn = el('button', 'btn', 'Wings Smooth');
+      smoothBtn.dataset.testid = 'ws-wings-smooth';
+      smoothBtn.addEventListener('click', () => {
+        const res = bridge.tryApplyWingsOp(selectedPartIdx, 'smooth');
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = 'Wings Smooth';
+          showToast(res.reason || `Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error');
+        } else {
+          lastDeficits = [];
+          showToast('Applied Catmull-Clark smooth!', 'success');
+        }
+        render();
+      });
+      const hollowBtn = el('button', 'btn', 'Wings Hollow');
+      hollowBtn.dataset.testid = 'ws-wings-hollow';
+      hollowBtn.addEventListener('click', () => {
+        const res = bridge.tryApplyWingsOp(selectedPartIdx, 'hollow');
+        if (!res.ok) {
+          lastDeficits = res.deficits || [];
+          lastActionLabel = 'Wings Hollow';
+          showToast(res.reason || `Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error');
+        } else {
+          lastDeficits = [];
+          showToast(`Hollowed shell (+${formatMassKg(res.refundedKg || 0)})`, 'success');
+        }
+        render();
+      });
+      wingsRow.append(smoothBtn, hollowBtn);
+      inspCard.append(editRow, wingsRow);
+      root.append(inspCard);
+    }
   }
 
   return Object.freeze({

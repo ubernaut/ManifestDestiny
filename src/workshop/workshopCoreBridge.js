@@ -4,13 +4,17 @@
 import {
   WORKSHOP_SHAPE_LIST,
   compileWorkshopAssembly,
+  inspectWorkshopEntityLawGraph,
   normalizeWorkshopAssembly
 } from '@ulg/src/runtime/unified/workshopAssemblyCompiler.js';
 import { WORKSHOP_MATERIAL_CATALOG } from '@ulg/src/runtime/unified/workshopMaterialPhysics.js';
 import { createWorkshopMultiphysicsSessionWebGpu } from '@ulg/src/runtime/unified/workshopMultiphysicsGpu.js';
 import {
   WINGS_PRIMITIVE_KINDS,
-  createWingsPrimitive
+  convertWorkshopPartToWingsMesh,
+  createWingsPrimitive,
+  wingsBodyHollow,
+  wingsBodySmoothCatmullClark
 } from '@ulg/src/runtime/unified/workshopWingsMeshEngine.js';
 import {
   commitResourceGatedAssemblyMutation,
@@ -38,6 +42,9 @@ export function createWorkshopCoreBridge({
   let compiled = compileWorkshopAssembly(assembly);
   let physicsSession = null;
   let physicsPlaying = false;
+  let physStepInFlight = false;
+  let physFrameCount = 0;
+  let lastPhysTelemetry = null;
   let lastMutationResult = null;
 
   function syncInventoryCapacity() {
@@ -208,6 +215,53 @@ export function createWorkshopCoreBridge({
     return commitCandidate({ ...assembly, parts });
   }
 
+  function tryApplyWingsOp(partIndex, opName) {
+    if (partIndex < 0 || partIndex >= assembly.parts.length) {
+      return { ok: false, deficits: [], reason: 'invalid-index' };
+    }
+    const orig = assembly.parts[partIndex];
+    try {
+      const baseMesh = orig.shape === 'CustomMesh' && orig.customMesh
+        ? orig.customMesh
+        : convertWorkshopPartToWingsMesh(orig);
+      let nextMesh = baseMesh;
+      if (opName === 'smooth') {
+        const res = wingsBodySmoothCatmullClark(baseMesh, 1);
+        nextMesh = res?.mesh || res;
+      } else if (opName === 'hollow') {
+        const res = wingsBodyHollow(baseMesh, 0.035);
+        nextMesh = res?.mesh || res;
+      } else {
+        return { ok: false, deficits: [], reason: 'unknown-wings-op' };
+      }
+      const parts = assembly.parts.map((p, idx) => (idx === partIndex ? {
+        ...p,
+        shape: 'CustomMesh',
+        customMesh: nextMesh
+      } : p));
+      return commitCandidate({ ...assembly, parts });
+    } catch (err) {
+      return { ok: false, deficits: [], reason: err?.message || 'wings-op-failed' };
+    }
+  }
+
+  function inspectPartLaws(partIndex = -1) {
+    try {
+      const report = inspectWorkshopEntityLawGraph(compiled, partIndex, lastPhysTelemetry);
+      const activeLabels = (report?.nodes || [])
+        .filter((n) => n.activeForEntity)
+        .map((n) => n.label || n.name || n.id);
+      return Object.freeze({
+        activeCount: report?.activeCount ?? activeLabels.length,
+        totalCount: report?.totalCount ?? (report?.nodes?.length || 0),
+        activeLabels: Object.freeze(activeLabels),
+        scaleRegimeNote: report?.scaleRegimeNote || ''
+      });
+    } catch {
+      return Object.freeze({ activeCount: 0, totalCount: 0, activeLabels: Object.freeze([]), scaleRegimeNote: '' });
+    }
+  }
+
   function startLivePhysicsTest() {
     if (!device) return null;
     stopLivePhysicsTest();
@@ -219,6 +273,9 @@ export function createWorkshopCoreBridge({
         label: 'md-workshop-probe-test'
       });
       physicsPlaying = true;
+      physFrameCount = 0;
+      physStepInFlight = false;
+      lastPhysTelemetry = physicsSession.getTelemetry?.() || null;
       return physicsSession;
     } catch (err) {
       console.warn('[workshopCoreBridge] live physics session failed:', err);
@@ -229,17 +286,30 @@ export function createWorkshopCoreBridge({
   }
 
   function stepPhysicsTest(dtS) {
-    if (!physicsSession || !physicsPlaying) return;
-    try {
-      physicsSession.step(Math.max(0.001, Math.min(0.016, Number(dtS) || 0.016)));
-    } catch (err) {
-      console.warn('[workshopCoreBridge] physics step failed:', err);
-      physicsPlaying = false;
-    }
+    if (!physicsSession || !physicsPlaying || physStepInFlight) return;
+    const sess = physicsSession;
+    const doRead = (physFrameCount % 3) === 0;
+    physFrameCount += 1;
+    physStepInFlight = true;
+    Promise.resolve(sess.step(Math.max(0.001, Math.min(0.016, Number(dtS) || 0.016)), { readTelemetry: doRead }))
+      .then((tel) => {
+        if (physicsSession === sess) {
+          lastPhysTelemetry = tel || sess.getTelemetry?.() || lastPhysTelemetry;
+        }
+      })
+      .catch((err) => {
+        console.warn('[workshopCoreBridge] physics step failed:', err);
+        if (physicsSession === sess) physicsPlaying = false;
+      })
+      .finally(() => {
+        if (physicsSession === sess) physStepInFlight = false;
+      });
   }
 
   function stopLivePhysicsTest() {
     physicsPlaying = false;
+    physStepInFlight = false;
+    lastPhysTelemetry = null;
     if (physicsSession) {
       try { physicsSession.dispose(); } catch { /* ignore */ }
       physicsSession = null;
@@ -260,6 +330,7 @@ export function createWorkshopCoreBridge({
 
   function getPhysicsTelemetry() {
     if (!physicsSession) return null;
+    if (lastPhysTelemetry) return lastPhysTelemetry;
     try {
       return physicsSession.getTelemetry?.() || null;
     } catch {
@@ -299,6 +370,8 @@ export function createWorkshopCoreBridge({
     tryAddWingsPrimitive,
     tryEditPart,
     tryDeletePart,
+    tryApplyWingsOp,
+    inspectPartLaws,
     startLivePhysicsTest,
     stepPhysicsTest,
     stopLivePhysicsTest,

@@ -73,6 +73,7 @@ export function isEligibleForSphGeology(bodySpec) {
 }
 
 export function createPlanetInspectionManager(device) {
+  let activeBodyKey = null;
   let activeBodyId = null;
   let activeSession = null;
   let activeInterior = null;
@@ -87,12 +88,23 @@ export function createPlanetInspectionManager(device) {
     }
   }
 
-  async function inspectBody(bodySpec, { onReady = null } = {}) {
+  function clear() {
+    requestSeq += 1;
+    activeBodyKey = null;
+    activeBodyId = null;
+    activeInterior = null;
+    activeStatus = 'idle';
+    clearSession();
+  }
+
+  async function inspectBody(bodySpec, { systemId = '', onReady = null } = {}) {
     if (disposed || !bodySpec) return null;
-    if (bodySpec.id === activeBodyId && (activeStatus === 'ready' || activeStatus === 'computing' || activeStatus === 'analytic-only')) {
+    const key = `${systemId || 'sys'}:${bodySpec.id}`;
+    if (key === activeBodyKey && (activeStatus === 'ready' || activeStatus === 'computing' || activeStatus === 'analytic-only')) {
       return getState();
     }
     const seq = ++requestSeq;
+    activeBodyKey = key;
     activeBodyId = bodySpec.id;
     activeInterior = computeInteriorSummary(bodySpec);
     clearSession();
@@ -105,7 +117,7 @@ export function createPlanetInspectionManager(device) {
 
     activeStatus = 'computing';
     try {
-      const seed = hashStringToSeed(bodySpec.id || bodySpec.name || 'planet');
+      const seed = hashStringToSeed(key);
       const session = createPlanetaryGenesisSphSessionWebGpu(device, bodySpec, {
         parcelCount: 2048,
         gridN: 24,
@@ -179,6 +191,7 @@ export function createPlanetInspectionManager(device) {
     inspectBody,
     getActiveSphMap,
     getState,
+    clear,
     dispose
   });
 }

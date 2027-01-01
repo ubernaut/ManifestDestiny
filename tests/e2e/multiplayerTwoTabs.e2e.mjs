@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 const shotDir = resolve('test-results/screenshots');
 
-test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral galaxy & sees Tab A structure', async ({ context }) => {
+test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral galaxy, sees structure & mining depletion', async ({ context }) => {
   mkdirSync(shotDir, { recursive: true });
   const errors = [];
   const watchPage = (page, label) => {
@@ -18,9 +18,12 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
     });
   };
 
+  const roomId = `md-e2e-${Date.now().toString(36)}`;
+  const url = `/?room=${roomId}`;
+
   const pageA = await context.newPage();
   watchPage(pageA, 'tabA');
-  await pageA.goto('/', { waitUntil: 'domcontentloaded' });
+  await pageA.goto(url, { waitUntil: 'domcontentloaded' });
   await pageA.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
   await pageA.evaluate(() => window.__manifestDestiny.skipBigBang());
   await pageA.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
@@ -35,14 +38,16 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   await pageA.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'SYSTEM_PREVIEW', { timeout: 30_000 });
   await pageA.getByTestId('deploy-probe').click();
   await pageA.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
-  await pageA.evaluate(() => window.__manifestDestiny.publishTestStructure('PeerA Orbital Relay'));
+  await pageA.evaluate(() => {
+    window.__manifestDestiny.publishTestStructure('PeerA Orbital Relay');
+    window.__manifestDestiny.approachAndHarvestFast(10_000);
+  });
 
-  // Now open Tab B and warp to 16.0 Gyr — it MUST automatically select `gal-spiral-1`!
+  // Now open Tab B in the SAME room and warp to 16.0 Gyr — it MUST automatically select `gal-spiral-1`!
   const pageB = await context.newPage();
   watchPage(pageB, 'tabB');
-  await pageB.goto('/', { waitUntil: 'domcontentloaded' });
+  await pageB.goto(url, { waitUntil: 'domcontentloaded' });
   await pageB.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
-  // Give BroadcastChannel / PeerCompute heartbeat a moment to sync Tab A's presence beacon
   await pageB.waitForFunction(() => window.__manifestDestiny.getState().net.countsByGalaxy['gal-spiral-1'] >= 1, { timeout: 20_000 });
   await pageB.evaluate(() => window.__manifestDestiny.skipBigBang());
   await pageB.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
@@ -52,6 +57,7 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   expect(stateB.activeGalaxy).toBe('gal-spiral-1');
   expect(stateB.net.activePeerCount).toBeGreaterThanOrEqual(2);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Orbital Relay')).toBe(true);
+  expect(Object.values(stateB.net.depletions).some((kg) => kg > 0)).toBe(true);
   await pageB.screenshot({ path: `${shotDir}/10-multiplayer-two-tabs.png` });
 
   await pageA.close();

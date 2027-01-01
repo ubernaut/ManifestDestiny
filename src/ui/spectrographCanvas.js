@@ -36,7 +36,7 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   const nmMax = 1200;
   const padL = 8;
   const padR = 8;
-  const padT = 14;
+  const padT = 22;
   const barH = 8;
   const plotW = w - padL - padR;
   const plotY0 = padT + 4;
@@ -91,11 +91,13 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // Feature markers & labels
-  ctx.font = '600 8.5px ui-monospace, Menlo, monospace';
+  // Feature markers & staggered 2-row labels to prevent text collisions
+  ctx.font = '600 8px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
-  let lastLabelX = -100;
-  for (const feat of features) {
+  const rowLastX = [-100, -100];
+  let rowPref = 0;
+  const sortedFeats = [...features].sort((a, b) => (Number(a.nm) || 600) - (Number(b.nm) || 600));
+  for (const feat of sortedFeats) {
     const nm = Number(feat.nm) || 600;
     if (nm < nmMin || nm > nmMax) continue;
     const px = padL + ((nm - nmMin) / (nmMax - nmMin)) * plotW;
@@ -104,10 +106,23 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
     ctx.moveTo(px, plotY0);
     ctx.lineTo(px, barY);
     ctx.stroke();
-    if (Math.abs(px - lastLabelX) > 28) {
+
+    const text = feat.label || `${nm}`;
+    const minGap = Math.max(46, text.length * 5.2 + 8);
+    let chosenRow = -1;
+    for (let k = 0; k < 2; k += 1) {
+      const rIdx = (rowPref + k) % 2;
+      if (px - rowLastX[rIdx] >= minGap) {
+        chosenRow = rIdx;
+        break;
+      }
+    }
+    if (chosenRow >= 0) {
       ctx.fillStyle = feat.isBio ? '#9ef7be' : '#ffd59a';
-      ctx.fillText(feat.label || `${nm}`, Math.max(padL + 14, Math.min(w - padR - 14, px)), 10);
-      lastLabelX = px;
+      const labelX = Math.max(padL + 18, Math.min(w - padR - 18, px));
+      ctx.fillText(text, labelX, chosenRow === 0 ? 9 : 19);
+      rowLastX[chosenRow] = labelX;
+      rowPref = (chosenRow + 1) % 2;
     }
   }
   return true;

@@ -1,0 +1,86 @@
+// Lightweight procedural WebAudio synth (zero external audio files).
+// Gracefully degrades to silent no-op if AudioContext is unavailable or muted.
+
+export function createAudioSynth() {
+  let ctx = null;
+  let muted = false;
+  let miningOsc = null;
+  let miningGain = null;
+
+  function ensureCtx() {
+    if (muted || typeof window === 'undefined') return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try {
+        ctx = new AC();
+      } catch {
+        return null;
+      }
+    }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  function tone(freqStart, freqEnd, durationS, gainPeak = 0.08, type = 'sine') {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), now + durationS);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + durationS);
+    osc.connect(g).connect(c.destination);
+    osc.start(now);
+    osc.stop(now + durationS + 0.02);
+  }
+
+  function setMiningHum(active) {
+    if (!active || muted) {
+      if (miningGain && ctx) {
+        miningGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
+      }
+      return;
+    }
+    const c = ensureCtx();
+    if (!c) return;
+    if (!miningOsc) {
+      miningOsc = c.createOscillator();
+      miningGain = c.createGain();
+      miningOsc.type = 'sawtooth';
+      miningOsc.frequency.value = 92;
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+      miningGain.gain.value = 0.0001;
+      miningOsc.connect(filter).connect(miningGain).connect(c.destination);
+      miningOsc.start();
+    }
+    miningGain.gain.setTargetAtTime(0.032, c.currentTime, 0.08);
+  }
+
+  return Object.freeze({
+    playBigBangPulse: () => tone(110, 38, 0.65, 0.07, 'triangle'),
+    playNebulaSettleChime: () => {
+      tone(330, 440, 0.35, 0.05, 'sine');
+      setTimeout(() => tone(495, 660, 0.45, 0.04, 'sine'), 110);
+    },
+    playBuildSuccess: () => {
+      tone(440, 587, 0.16, 0.055, 'triangle');
+      setTimeout(() => tone(659, 880, 0.22, 0.045, 'triangle'), 90);
+    },
+    playBuildBlocked: () => tone(190, 125, 0.22, 0.06, 'sawtooth'),
+    setMiningHum,
+    setMuted(next) {
+      muted = Boolean(next);
+      if (muted) setMiningHum(false);
+    },
+    isMuted: () => muted
+  });
+}

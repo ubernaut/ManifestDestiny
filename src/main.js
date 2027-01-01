@@ -25,6 +25,7 @@ import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
 import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
+import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
   bodyPositionM,
   createProbeState,
@@ -35,8 +36,10 @@ import { createPeerComputeUniverse } from './net/peerComputeUniverse.js';
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
 import { pickNearestCandidate, rayFromCameraScreen } from './render/picking.js';
 import { createHudController } from './ui/hudController.js';
+import { createAudioSynth } from './ui/audioSynth.js';
 import { stepSmoothOrbitTrackingTarget } from '@ulg/src/demos/ulgWorkshopRenderer.js';
 import { resolveWorkshopMaterial } from '@ulg/src/runtime/unified/workshopMaterialPhysics.js';
+import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
 
 function showWebGpuFallback(message) {
@@ -153,12 +156,20 @@ async function boot() {
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
 
+  const urlParams = new URLSearchParams(window.location.search || '');
+  const deepGalaxyId = urlParams.get('galaxy') || null;
+  const deepSystemId = urlParams.get('system') || null;
+  const customRoom = urlParams.get('room') || undefined;
+
   const sm = createGameStateMachine({ phase: GAME_PHASES.BIG_BANG });
   const scaleBridge = createScaleBridge40Oom({ initialScaleM: SCALE_BANDS_M.cosmicWeb });
   const inventory = createElementalInventory({}, { maxCapacityKg: 60_000 });
   const renderer = createUnified40OomRenderer(device, canvas);
-  const net = createPeerComputeUniverse({ enableNodeKernel: true, enableBroadcastChannel: true });
+  const net = createPeerComputeUniverse({ roomId: customRoom, enableNodeKernel: true, enableBroadcastChannel: true });
   const planetInspector = createPlanetInspectionManager(device);
+  const childFleet = createChildProbeFleet();
+  const audio = createAudioSynth();
+  audio.playBigBangPulse();
 
   const cosmologySim = createCosmologySim(device, { seed: UNIVERSE_SEED });
   let galaxySim = null;
@@ -187,16 +198,24 @@ async function boot() {
     initialAssembly: createStarterVnProbeAssembly(),
     onAssemblyChanged: () => {
       if (sm.getState().phase === GAME_PHASES.WORKSHOP_BUILD) {
-        camDist = Math.max(5.2, workshopBridge.getAssemblyBoundR() * 2.55);
+        camDist = Math.max(5.8, workshopBridge.getAssemblyBoundR() * 2.75);
       }
+      audio.playBuildSuccess();
       workshopUi?.render();
       hudRef?.update(buildHudContext(true));
     },
     onReplicaBuilt: ({ bom }) => {
       const sys = systemSim?.getSystemSummary();
+      const sysId = sys?.systemId || 'unknown';
       const id = `replica-${Date.now().toString(36)}`;
+      childFleet.spawnChildProbe({
+        id,
+        systemId: sysId,
+        posM: [probeState.posM[0] + 1.5e8, probeState.posM[1], probeState.posM[2]],
+        targetBodyId: probeState.targetBodyId
+      });
       net.publishStructure(id, {
-        systemId: sys?.systemId || 'unknown',
+        systemId: sysId,
         galaxyId: activeGalaxy?.id || 'gal-spiral-0',
         name: 'Child VNProbe Seed',
         posM: [...probeState.posM],
@@ -226,7 +245,9 @@ async function boot() {
     if (!systemSim) return;
     const body = systemSim.getBodyById(bodyId);
     if (!body) return;
+    const sysId = systemSim.getSystemSummary()?.systemId || '';
     planetInspector.inspectBody(body, {
+      systemId: sysId,
       onReady: () => {
         hudRef?.update(buildHudContext(true));
       }
@@ -236,11 +257,14 @@ async function boot() {
   function enterGalaxySelect(preferredGalaxyId = null) {
     if (nebularSim) { nebularSim.dispose(); nebularSim = null; }
     if (systemSim) { systemSim.dispose(); systemSim = null; }
+    planetInspector.clear();
+    audio.setMiningHum(false);
     planetFocusMode = false;
     followProbeCamera = false;
     const allGalaxies = cosmologySim.getGalaxies();
     const spiralPick = net.chooseMostPopulatedSpiralGalaxy(allGalaxies);
     const chosen = (preferredGalaxyId && allGalaxies.find((g) => g.id === preferredGalaxyId))
+      || (deepGalaxyId && allGalaxies.find((g) => g.id === deepGalaxyId))
       || spiralPick?.galaxy
       || allGalaxies[0];
     if (!chosen) return;
@@ -251,7 +275,7 @@ async function boot() {
       galaxySim = createGalaxySim(device, activeGalaxy);
     }
 
-    const firstStar = galaxySim.getStarSystems()[0] || null;
+    const firstStar = (deepSystemId && galaxySim.getStarById(deepSystemId)) || galaxySim.getStarSystems()[0] || null;
     if (sm.getState().phase !== GAME_PHASES.GALAXY_SELECT) {
       sm.transition(GAME_PHASES.GALAXY_SELECT, {
         selectedGalaxyId: activeGalaxy.id,
@@ -273,8 +297,9 @@ async function boot() {
       systemId: null,
       phase: GAME_PHASES.GALAXY_SELECT
     });
+    const otherCnt = spiralPick?.playerCount || 0;
     hudRef?.showToast(
-      `16.0 Gyr reached — spiral galaxy ${activeGalaxy.name} (${spiralPick?.playerCount || 0} other players)`,
+      `16.0 Gyr reached — spiral galaxy ${activeGalaxy.name} (${otherCnt} other player${otherCnt === 1 ? '' : 's'})`,
       'success'
     );
     hudRef?.update(buildHudContext(true));
@@ -310,12 +335,14 @@ async function boot() {
     const synth = nebularSim?.getSynthesizedSystem();
     if (!synth) return;
     if (systemSim) systemSim.dispose();
+    planetInspector.clear();
     systemSim = createSolarSystemSim(device, synth);
     const defaultBody = systemSim.getBodies().find((b) => !b.isStar) || systemSim.getBodies()[0];
     planetFocusMode = false;
     sm.transition(GAME_PHASES.SYSTEM_PREVIEW, {
       selectedBodyId: defaultBody?.id || null
     });
+    audio.playNebulaSettleChime();
     scaleBridge.setTargetScaleM(SCALE_BANDS_M.system);
     camTarget = [0, 0, 0];
     camDist = 24.0;
@@ -387,7 +414,16 @@ async function boot() {
       },
       onTogglePlanetFocus: () => {
         planetFocusMode = !planetFocusMode;
-        camDist = planetFocusMode ? 2.8 : 24.0;
+        if (planetFocusMode && systemSim) {
+          const sel = systemSim.getBodyById(sm.getState().selectedBodyId);
+          if (sel) {
+            const p = auPosToScene(sel.posAu);
+            // Frame planet at a dramatic side-lit crescent angle so the star never blocks the lens
+            camYaw = Math.atan2(p[0], p[2]) + 1.05;
+            camPitch = 0.24;
+          }
+        }
+        camDist = planetFocusMode ? 2.6 : 24.0;
         hudRef?.update(buildHudContext(true));
       },
       onToggleProbeCamera: () => {
@@ -419,18 +455,49 @@ async function boot() {
       },
       onOpenWorkshop: () => {
         probeState.miningActive = false;
+        audio.setMiningHum(false);
         sm.transition(GAME_PHASES.WORKSHOP_BUILD);
         scaleBridge.setTargetScaleM(SCALE_BANDS_M.probe);
-        camTarget = [0, 0.1, 0];
-        camDist = Math.max(5.6, workshopBridge.getAssemblyBoundR() * 2.55);
+        camTarget = [0.55, 0.1, 0];
+        camDist = Math.max(5.8, workshopBridge.getAssemblyBoundR() * 2.75);
         camPitch = 0.36;
         camYaw = 0.72;
         workshopUi.render();
         hudRef?.update(buildHudContext(true));
+      },
+      onCopyInvite: () => {
+        const u = new URL(window.location.href);
+        if (activeGalaxy?.id) u.searchParams.set('galaxy', activeGalaxy.id);
+        const sysId = sm.getState().selectedSystemId;
+        if (sysId) u.searchParams.set('system', sysId);
+        if (customRoom) u.searchParams.set('room', customRoom);
+        navigator.clipboard?.writeText(u.toString()).catch(() => {});
+        hudRef?.showToast(`Invite link copied for ${activeGalaxy?.name || 'universe'}!`, 'success');
+      },
+      onToggleMute: () => {
+        const next = !audio.isMuted();
+        audio.setMuted(next);
+        return next;
+      },
+      onWarpToPeer: (peerId) => {
+        const peer = net.getSnapshot().presence?.[peerId];
+        if (!peer) return;
+        if (peer.systemId === systemSim?.getSystemSummary()?.systemId && Array.isArray(peer.probePosM)) {
+          probeState.posM = [peer.probePosM[0] + 1e7, peer.probePosM[1], peer.probePosM[2]];
+          probeState.velMS = [...(peer.probeVelMS || [0, 0, 0])];
+          followProbeCamera = true;
+          camDist = 5.2;
+          hudRef?.showToast(`Warped beside ${peer.callsign}!`, 'success');
+        } else if (peer.galaxyId) {
+          enterGalaxySelect(peer.galaxyId);
+        }
       }
     }
   });
   hudRef = hud;
+  sm.subscribe(() => {
+    hudRef?.clearToast();
+  });
 
   function buildHudContext(forceRebuild = false) {
     const state = sm.getState();
@@ -438,12 +505,15 @@ async function boot() {
     const bodies = systemSim ? systemSim.getBodies() : [];
     const starSystems = galaxySim ? galaxySim.getStarSystems() : [];
     const selStar = starSystems.find((s) => s.id === state.selectedSystemId) || null;
+    const sysId = systemSim?.getSystemSummary()?.systemId || null;
     return {
       phase: state.phase,
       scaleChart: scaleBridge.getChart(),
       cosmicAgeGyr: cosmoState.reached16Gyr ? TARGET_UNIVERSE_AGE_GYR : cosmoState.ageGyr,
       cmbTempK: cosmoState.reached16Gyr ? COSMIC_STATE_AT_16_GYR.cmbTempK : cosmoState.cmbTempK,
       netSnap: net.getSnapshot(),
+      selfPeerId: net.peerId,
+      fleetSummary: childFleet.getFleetSummary(sysId),
       cosmologyState: cosmoState,
       nebularState: nebularSim?.getState() || null,
       galaxies: cosmologySim.getGalaxies(),
@@ -469,9 +539,34 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
     keys.add(e.code);
-    if (e.code === 'KeyH' && sm.getState().phase === GAME_PHASES.PROBE_PLAY) {
+    const curPhase = sm.getState().phase;
+    if (e.code === 'KeyH' && curPhase === GAME_PHASES.PROBE_PLAY) {
       probeState.miningActive = !probeState.miningActive;
       hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyB' && curPhase === GAME_PHASES.PROBE_PLAY) {
+      probeState.miningActive = false;
+      audio.setMiningHum(false);
+      sm.transition(GAME_PHASES.WORKSHOP_BUILD);
+      scaleBridge.setTargetScaleM(SCALE_BANDS_M.probe);
+      camTarget = [0.55, 0.1, 0];
+      camDist = Math.max(5.8, workshopBridge.getAssemblyBoundR() * 2.75);
+      workshopUi.render();
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyB' && curPhase === GAME_PHASES.WORKSHOP_BUILD) {
+      workshopBridge.stopLivePhysicsTest();
+      selectedWorkshopGizmoPos = null;
+      sm.transition(GAME_PHASES.PROBE_PLAY);
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyF' && curPhase === GAME_PHASES.SYSTEM_PREVIEW) {
+      planetFocusMode = !planetFocusMode;
+      camDist = planetFocusMode ? 2.8 : 24.0;
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyF' && curPhase === GAME_PHASES.PROBE_PLAY) {
+      followProbeCamera = !followProbeCamera;
+      camDist = followProbeCamera ? 4.8 : 16.0;
+      hud.update(buildHudContext(true));
+    } else if (e.code === 'KeyG' && (curPhase === GAME_PHASES.SYSTEM_PREVIEW || curPhase === GAME_PHASES.PROBE_PLAY)) {
+      enterGalaxySelect(activeGalaxy?.id);
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -610,6 +705,7 @@ async function boot() {
     sm,
     net,
     inventory,
+    childFleet,
     workshopBridge
   };
 
@@ -636,7 +732,7 @@ async function boot() {
     } else if (phase === GAME_PHASES.PROBE_PLAY && followProbeCamera) {
       desiredTarget = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      desiredTarget = [0, 0.1, 0];
+      desiredTarget = [0.55, 0.1, 0];
     }
 
     if (phase !== GAME_PHASES.WORKSHOP_BUILD) {
@@ -805,31 +901,42 @@ async function boot() {
         if (keys.has('KeyD') || keys.has('ArrowRight')) tx += 1;
         if (keys.has('Space')) ty += 1;
         if (keys.has('KeyC')) ty -= 1;
+        const gpRaw = typeof navigator.getGamepads === 'function' ? navigator.getGamepads()?.[0] : null;
+        const gp = gpRaw ? readXboxGamepadInput(gpRaw) : null;
+        if (gp?.connected) {
+          tx += gp.strafe;
+          tz -= gp.thrust;
+          ty += gp.ascend;
+          if (gp.tractor) probeState.miningActive = true;
+        }
         if (tx !== 0 || ty !== 0 || tz !== 0) probeState.autopilotApproach = false;
 
         stepProbePhysics(probeState, bodies, caps, {
           thrustVec: [tx, ty, tz],
-          boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
-          brake: keys.has('ControlLeft'),
+          boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
+          brake: keys.has('ControlLeft') || Boolean(gp?.brake > 0.3),
           inertialDamper: true,
           driveScale: 2400
         }, dtS);
 
         const pVis = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
         const targetBody = systemSim.getBodyById(probeState.targetBodyId || selId);
+        const depletions = net.getDepletionsMap();
+        const sysIdNow = systemSim.getSystemSummary().systemId;
+        const fleetYield = childFleet.stepFleet(sysIdNow, bodies, inventory, depletions, dtS);
+        let miningOkNow = false;
         if (probeState.miningActive && targetBody) {
-          const depletions = net.getDepletionsMap();
           const res = stepResourceHarvesting(probeState, targetBody, targetBody.elementalProfile, inventory, caps, dtS, {
             harvestRangeM: 2.5e10,
             depletionsKg: depletions
           });
+          miningOkNow = res.ok;
           if (res.ok && performance.now() - lastDepletionPushMs > 1200) {
             lastDepletionPushMs = performance.now();
             net.publishDepletion(targetBody.id, depletions[targetBody.id]);
           }
           if (res.ok) {
             const tVis = auPosToScene(targetBody.posAu);
-            // Multi-strand volumetric cyan/gold mining laser + moving ore extraction sparks
             for (const off of [[0, 0, 0], [0.05, 0.04, 0], [-0.05, -0.04, 0], [0, 0.05, -0.05]]) {
               lineList.push(
                 pVis[0] + off[0], pVis[1] + off[1], pVis[2] + off[2], 0.25, 0.96, 1.0, 0.95,
@@ -851,6 +958,27 @@ async function boot() {
                 emissive: 1.4,
                 seed: k
               });
+            }
+          }
+        }
+        audio.setMiningHum(miningOkNow || fleetYield > 0);
+
+        // Autonomous child VNProbes rendered as golden miniature craft with live harvesting beams
+        for (const cp of childFleet.listProbes(sysIdNow)) {
+          const cpVis = auPosToScene([cp.posM[0] / AU_M, cp.posM[1] / AU_M, cp.posM[2] / AU_M]);
+          partBoxes.push(
+            { pos: cpVis, scale: [0.14, 0.11, 0.20], color: [1.0, 0.82, 0.34], emissive: 0.55 },
+            { pos: [cpVis[0] + 0.28, cpVis[1], cpVis[2]], scale: [0.16, 0.02, 0.10], color: [0.95, 0.72, 0.26], emissive: 0.4 },
+            { pos: [cpVis[0] - 0.28, cpVis[1], cpVis[2]], scale: [0.16, 0.02, 0.10], color: [0.95, 0.72, 0.26], emissive: 0.4 }
+          );
+          if (cp.beamActive && cp.targetBodyId) {
+            const tb = systemSim.getBodyById(cp.targetBodyId);
+            if (tb) {
+              const tVis = auPosToScene(tb.posAu);
+              lineList.push(
+                cpVis[0], cpVis[1], cpVis[2], 1.0, 0.88, 0.36, 0.92,
+                tVis[0], tVis[1], tVis[2], 1.0, 0.65, 0.20, 0.75
+              );
             }
           }
         }
