@@ -130,3 +130,57 @@ test('keyboardShortcuts handles Workshop Undo, Redo, and Delete/Backspace with p
   assert.equal(h.send({ code: 'Backspace' }), true);
   assert.deepEqual(h.calls, ['deletePart', 'deletePart']);
 });
+
+test('editable controls keep their keyboard input and Escape can dismiss the Invite panel', () => {
+  const h = makeHarness({ overlayOpen: true });
+  const target = { tagName: 'INPUT' };
+  h.send({ code: 'Slash', key: '?', target });
+  h.send({ code: 'Escape', target });
+  h.state.overlayOpen = false;
+  h.send({ code: 'KeyH', target: { isContentEditable: true } });
+  h.send({ code: 'KeyH', isComposing: true });
+  h.send({ code: 'KeyH', defaultPrevented: true });
+  assert.deepEqual(h.calls, ['closeOverlays']);
+  assert.equal(h.keys.size, 0);
+});
+
+test('overlays suppress gameplay and Workshop edits while preserving help and Escape', () => {
+  const h = makeHarness({ overlayOpen: true, selectedPart: 0 });
+  h.send({ code: 'KeyW' });
+  h.send({ code: 'KeyB' });
+  h.state.phase = GAME_PHASES.WORKSHOP_BUILD;
+  h.send({ code: 'Delete' });
+  h.send({ code: 'KeyZ', ctrlKey: true });
+  h.send({ code: 'Slash', key: '?' });
+  h.send({ code: 'Escape' });
+  assert.deepEqual(h.calls, ['toggleHelp', 'closeOverlays']);
+  assert.equal(h.keys.size, 0);
+});
+
+test('repeats and browser shortcuts cannot toggle flight actions or recycle parts', () => {
+  const h = makeHarness({ selectedPart: 1 });
+  h.send({ code: 'KeyB', repeat: true });
+  h.send({ code: 'KeyF', metaKey: true });
+  h.send({ code: 'KeyH', ctrlKey: true });
+  h.send({ code: 'KeyG', altKey: true });
+  h.send({ code: 'KeyC', ctrlKey: true });
+  h.state.phase = GAME_PHASES.WORKSHOP_BUILD;
+  h.send({ code: 'Backspace', ctrlKey: true });
+  h.send({ code: 'Delete', repeat: true });
+  h.send({ code: 'KeyZ', ctrlKey: true, altKey: true });
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.keys.size, 0);
+});
+
+test('keyboard flight preserves button activation and tracks held movement, boost and brake', () => {
+  const h = makeHarness();
+  assert.equal(h.send({ code: 'Space', target: { tagName: 'BUTTON' } }), false);
+  assert.equal(h.keys.has('Space'), false);
+  h.send({ code: 'ShiftLeft', shiftKey: true });
+  h.send({ code: 'KeyW', shiftKey: true });
+  h.send({ code: 'ControlRight', ctrlKey: true });
+  assert.equal(h.send({ code: 'ArrowUp' }), true);
+  assert.equal(h.send({ code: 'ArrowUp', repeat: true }), true);
+  assert.equal(h.send({ code: 'Space' }), true);
+  assert.deepEqual(h.keys, new Set(['ShiftLeft', 'KeyW', 'ControlRight', 'ArrowUp', 'Space']));
+});

@@ -42,7 +42,7 @@ export function createPointerGestureController(actions = {}) {
   }
 
   function onPointerMove(e) {
-    if (!e) return;
+    if (!e || (dragging && !activePointers.has(e.pointerId))) return;
     if (activePointers.has(e.pointerId)) {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
@@ -75,7 +75,7 @@ export function createPointerGestureController(actions = {}) {
   }
 
   function handlePointerEnd(e, allowClick) {
-    if (!e) return;
+    if (!e || !activePointers.has(e.pointerId)) return;
     activePointers.delete(e.pointerId);
     if (activePointers.size === 1) {
       lastPinchDistPx = 0;

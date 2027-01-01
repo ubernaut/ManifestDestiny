@@ -1,6 +1,7 @@
 // Safe DOM HUD controller (zero innerHTML). Renders phase-appropriate overlays
 // across BIG_BANG, GALAXY_SELECT, NEBULAR_GENESIS, SYSTEM_PREVIEW, PROBE_PLAY,
 // and hosts the Workshop fabricator panel in WORKSHOP_BUILD.
+import { createTouchFlightPad } from './touchFlightPad.js';
 import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
@@ -123,6 +124,14 @@ function scrollSelectedIntoList(listEl, selectedBtn) {
   else requestAnimationFrame(applyScroll);
 }
 
+function instrument(height) {
+  const canvas = el('canvas', 'instrument');
+  canvas.width = 512;
+  canvas.height = 2 * height;
+  canvas.role = 'img';
+  return canvas;
+}
+
 function appendIsotopeLine(parentEl, inventorySnap) {
   const iso = formatIsotopeLine(inventorySnap);
   if (!iso) return;
@@ -172,7 +181,7 @@ export function createHudController({
   const netPill = el('div', 'net-pill hud-interactive');
   const netDot = el('span', 'net-dot');
   netDot.id = 'md-net-dot';
-  const netText = el('span', 'metric-val', 'PeerCompute: init');
+  const netText = el('button', 'metric-val', 'PeerCompute: init');
   netText.id = 'md-net-status';
   netText.dataset.testid = 'net-sync-btn';
   netText.title = 'Click to force PeerCompute mesh sync';
@@ -186,8 +195,8 @@ export function createHudController({
   inviteBtn.style.fontSize = '10px';
   inviteBtn.addEventListener('click', () => {
     if (meshPopover.classList.contains('hidden')) {
-      callbacks.onCopyInvite?.();
       setMeshPopoverVisible(true);
+      copyRoomLink();
     } else {
       setMeshPopoverVisible(false);
     }
@@ -248,18 +257,41 @@ export function createHudController({
   meshCopyBtn.dataset.testid = 'mesh-copy-invite';
   meshCopyBtn.style.padding = '3px 7px';
   meshCopyBtn.style.fontSize = '10.5px';
-  meshCopyBtn.addEventListener('click', () => callbacks.onCopyInvite?.());
+  const inviteLink = el('input', 'invite-link hidden');
+  inviteLink.readOnly = true;
+  inviteLink.ariaLabel = 'Invite link';
+  inviteLink.addEventListener('focus', () => inviteLink.select());
+  const inviteStatus = el('span', 'muted');
+  inviteStatus.role = 'status';
+  async function copyRoomLink() {
+    const result = await callbacks.onCopyInvite();
+    inviteLink.value = result.link;
+    inviteLink.classList.toggle('hidden', result.copied);
+    inviteStatus.textContent = result.copied ? 'Invite link copied' : 'Select the link below to copy it.';
+  }
+  meshCopyBtn.addEventListener('click', copyRoomLink);
   const meshSyncBtn = el('button', 'btn', 'Sync Now');
   meshSyncBtn.dataset.testid = 'mesh-force-sync';
   meshSyncBtn.style.padding = '3px 7px';
   meshSyncBtn.style.fontSize = '10.5px';
   meshSyncBtn.addEventListener('click', () => callbacks.onForceMeshSync?.());
   meshActions.append(meshCopyBtn, meshSyncBtn);
-  meshPopover.append(meshHead, meshMetaEl, callsignRow, roomRow, meshActions);
+  meshCallsignInput.ariaLabel = 'Callsign';
+  meshRoomInput.ariaLabel = 'Universe room';
+  meshCloseBtn.ariaLabel = 'Close invitation';
+  inviteBtn.ariaExpanded = 'false';
+  meshPopover.append(meshHead, meshMetaEl, callsignRow, roomRow, meshActions, inviteStatus, inviteLink);
 
   function setMeshPopoverVisible(visible) {
     const show = Boolean(visible);
+    const hadFocus = meshPopover.contains(document.activeElement);
     meshPopover.classList.toggle('hidden', !show);
+    inviteBtn.ariaExpanded = String(show);
+    if (show) {
+      callbacks.onOverlayOpen();
+      setMissionPopoverVisible(false);
+      meshCloseBtn.focus({ preventScroll: true });
+    } else if (hadFocus) inviteBtn.focus({ preventScroll: true });
     if (show && lastNetSnap) {
       meshCallsignInput.value = lastNetSnap.callsign || '';
       meshRoomInput.value = lastNetSnap.roomId || '';
@@ -271,8 +303,10 @@ export function createHudController({
   muteBtn.style.padding = '3px 7px';
   muteBtn.style.fontSize = '10px';
   muteBtn.setAttribute('aria-label', 'Toggle sound');
+  muteBtn.ariaPressed = 'false';
   muteBtn.addEventListener('click', () => {
     const nextMuted = callbacks.onToggleMute?.();
+    muteBtn.ariaPressed = String(nextMuted);
     muteBtn.textContent = nextMuted ? '🔇' : '🔊';
   });
   const resetBtn = el('button', 'btn danger', 'Reset');
@@ -293,7 +327,11 @@ export function createHudController({
 
   const bigBangCard = el('section', 'bigbang-banner hud-interactive');
   bigBangCard.id = 'panel-bigbang';
-  bigBangCard.append(el('h1', '', 'Genesis of the 16 Gyr Universe'));
+  bigBangCard.append(
+    el('div', 'eyebrow', 'Manifest Destiny'),
+    el('h1', '', 'The first galaxies'),
+    el('p', 'intro', 'Watch the universe cool or skip ahead to choose a star and build a probe.')
+  );
   const bbClock = el('div', 'bigbang-clock', '0.000 Gyr');
   bbClock.id = 'md-bb-clock';
   const bbSub = el('p', 'muted', 'Flat ΛCDM Friedmann expansion & ULG2 FLRW 3D-FFT TreePM structure cooling from recombination (z = 1100) to 16.0 Gyr.');
@@ -302,7 +340,7 @@ export function createHudController({
   const bbFill = el('div', 'progress-fill');
   bbFill.id = 'md-bb-fill';
   bbTrack.append(bbFill);
-  const bbSkip = el('button', 'btn primary', 'Warp to 16.0 Gyr');
+  const bbSkip = el('button', 'btn primary', 'Skip to galaxy selection  →');
   bbSkip.id = 'btn-skip-bigbang';
   bbSkip.dataset.testid = 'skip-bigbang';
   bbSkip.addEventListener('click', () => callbacks.onSkipBigBang?.());
@@ -357,7 +395,7 @@ export function createHudController({
   nebBack.dataset.testid = 'neb-back-galaxy';
   nebBack.addEventListener('click', () => callbacks.onBackToGalaxy?.());
   nebBtns.append(nebFast, nebBack);
-  nebularCard.append(nebTitle, nebStage, nebTrack, nebStats, nebSpeedRow, nebBtns);
+  nebularCard.append(el('div', 'eyebrow', 'Nebular genesis'), nebTitle, nebStage, nebTrack, nebStats, nebSpeedRow, nebBtns);
 
   middle.append(bigBangCard, leftPanel, nebularCard, rightPanel);
 
@@ -389,68 +427,54 @@ export function createHudController({
   missionBtn.append(missionBadge, missionText);
   const missionPopover = el('div', 'mission-popover hidden');
   missionPopover.dataset.testid = 'mission-popover';
-  missionBtn.addEventListener('click', () => {
-    missionPopover.classList.toggle('hidden');
+  function setMissionPopoverVisible(show) {
+    missionBtn.ariaExpanded = String(show);
+    missionPopover.classList.toggle('hidden', !show);
+    if (show) {
+      callbacks.onOverlayOpen();
+      setMeshPopoverVisible(false);
+    }
+  }
+  missionBtn.ariaExpanded = 'false';
+  missionBtn.addEventListener('click', () => setMissionPopoverVisible(missionPopover.classList.contains('hidden')));
+  document.addEventListener('pointerdown', event => {
+    if (!missionWrap.contains(event.target)) setMissionPopoverVisible(false);
+    if (!netPill.contains(event.target)) setMeshPopoverVisible(false);
   });
   missionWrap.append(missionBtn, missionPopover);
   const hint = el('div', 'control-hint', 'Drag: Orbit · Wheel: Zoom · Click: Select Body');
   hint.id = 'md-control-hint';
   const toastEl = el('div', 'toast hidden', '');
   toastEl.id = 'md-toast';
-  bottom.append(scaleLadder, missionWrap, hint, toastEl);
+  toastEl.role = 'status';
+  bottom.append(scaleLadder, missionWrap, hint);
 
-  // Mobile Touch Flight Pad (shown only in PROBE_PLAY on <=900px viewports)
-  const touchPad = el('div', 'touch-pad hud-interactive hidden');
-  touchPad.dataset.testid = 'touch-pad';
-  const touchDirs = [
-    { label: '▲', vec: [0, 0, -1], boost: false },
-    { label: '◀', vec: [-1, 0, 0], boost: false },
-    { label: '▼', vec: [0, 0, 1], boost: false },
-    { label: '▶', vec: [1, 0, 0], boost: false },
-    { label: 'Boost', vec: [0, 0, -1], boost: true }
-  ];
-  for (const td of touchDirs) {
-    const tb = el('button', 'btn', td.label);
-    tb.style.padding = '6px 9px';
-    tb.addEventListener('pointerdown', (ev) => {
-      ev.preventDefault();
-      callbacks.onTouchThrust?.(td.vec, td.boost);
-    });
-    const stopTouch = () => callbacks.onTouchThrust?.([0, 0, 0], false);
-    tb.addEventListener('pointerup', stopTouch);
-    tb.addEventListener('pointerleave', stopTouch);
-    tb.addEventListener('pointercancel', stopTouch);
-    touchPad.append(tb);
-  }
-  const touchDrillBtn = el('button', 'btn primary hidden', 'Drill');
-  touchDrillBtn.dataset.testid = 'touch-drill';
-  touchDrillBtn.style.padding = '6px 9px';
-  touchDrillBtn.addEventListener('click', () => callbacks.onToggleSurfaceDrill?.());
-  const touchLandBtn = el('button', 'btn warn hidden', 'Touchdown');
-  touchLandBtn.dataset.testid = 'touch-touchdown';
-  touchLandBtn.style.padding = '6px 9px';
-  touchLandBtn.addEventListener('click', () => callbacks.onToggleSurfaceTouchdown?.());
-  touchPad.append(touchDrillBtn, touchLandBtn);
+  const flightPad = createTouchFlightPad(callbacks);
 
   // Help / Controls & Physics Manual Modal
-  const helpBackdrop = el('div', 'help-modal-backdrop hud-interactive hidden');
+  const helpBackdrop = el('dialog', 'help-modal-backdrop hud-interactive hidden');
   helpBackdrop.id = 'md-help-modal';
   helpBackdrop.dataset.testid = 'help-modal';
   const helpCard = el('div', 'help-modal');
-  const helpHead = el('h2', '', 'Manifest Destiny — Flight & Physics Manual');
+  const helpHead = el('h2', '', 'Flight manual');
+  helpBackdrop.ariaLabel = 'Flight manual';
   const helpClose = el('button', 'btn', 'Close');
   helpClose.dataset.testid = 'close-help';
   helpClose.addEventListener('click', () => setHelpVisible(false));
   helpHead.append(helpClose);
-    const sections = [
-      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel, 2-finger pinch, or bottom Scale Ladder pills (hover for SI span) zoom smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Watch flat ΛCDM Friedmann H(z) & q(z) expansion/cooling to 16.0 Gyr, then click golden/emerald galaxy halos to switch spiral galaxies (burst briefly then freeze in place). Sort the star roster by Catalog, Mass, [Fe/H], or Multi-star, inspect multi-star spectral & combined luminosity with Hayashi frost line / HZ previews, click ANY live star mote (double-click to dive), watch the protoplanetary disk Myr timeline & 3 condensation fronts (Tar 425 K, H₂O 170 K, CO₂ 75 K) during Nebular Genesis, or click the emerald HZ: button to frame a system’s Kopparapu Habitable Zone.' },
-      { title: '3D SPH Geology & Planetary Landing', text: 'Filter worlds by All, HZ, Solid, or Rich and inspect HZ/MMR/Tidal badges, Hill/Roche/rigidity-scaled tidal-lock & Peale-Cassen-Reynolds tidal heating, Jeans-escape physics (micro-G m/s precision), radiative T_eq/ΔT_GH balance, observatory VIS|NIR spectrograph with exact Planck/Wien λ_max curves & golden star peak markers, airless zero-envelope interiors with I/MR² & MPa/kPa central pressure, and 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then hover Deploy & Land / Land on Planet Surface for pre-landing atmospheric entry & return-Δv advisories before descending onto the curved GPU terrain clipmap. Click mineral outcrops for autopilot, name & deploy PeerCompute outpost beacons, track waypoint ETA, wind vane & contrast-pill 120m Surface Radar, hover ↑ Launch to Orbit (and Field Workshop Ascent Go/No-Go) for ascent Δv budget, L to touchdown/hover, H to core drill (2.5×–3.5×), and B for the Field Workshop.' },
-      { title: 'VNProbe Flight, Mobile HUD & Workshop', text: 'Space: camera-relative WASD/Arrows fly, Space/C up/down, right-drag/V mouse-look, Shift boost, X/Ctrl brake, co-orbit frame lock, motion-dust parallax, H harvest, F follow/overview, G galaxy, B Workshop. Ground: W/S fly forward/back, A/D turn (right-drag/V for 4-way strafe), Q/E strafe, Space/C VTOL hover-hold (1.6 m auto-skim), L land/hover, Shift+Click / double-click empty terrain for waypoints (click outcrops directly), H core drill, B Field Workshop. Context-aware Escape closes overlays → part → autopilot. Features Hohmann transfers with synodic launch-window highlights, geometric umbra eclipses, 10-class harvesting (incl. sub-Neptune He-3), autonomous Child VNProbe fleets, 49 ULG2 materials, 9 blueprints, 4 Ship Class Refits, CAD transforms + Undo/Redo (Ctrl+Z/Y, Del recycle), mobile Tabbed HUD Drawer (<=900px), and topbar Invite Callsign & Room Switcher.' }
-    ];
+  const sections = [
+    ['Start exploring', 'Choose a galaxy, then select a star in the sky or catalog. Simulate the star system and finish genesis. Choose a solid world to land on, or deploy a probe in orbit.'],
+    ['Look around', 'Drag to orbit. Pinch or scroll to zoom. Use the scale buttons to return to a wider view. On a phone, 3D View hides the drawer. Open the objectives at the bottom for your next step.'],
+    ['Survey a planet', 'Filter by Solid for landing sites, Rich for resources or HZ for the habitable zone. Focus a world to inspect its geology. Choose a landing site in the Inspector before descending.'],
+    ['Fly in space', 'Fly with WASD or the arrows. Use Space and C for altitude, Q and E to turn, Shift to boost and X to brake. Right-drag or press V to look around. F switches the camera. G returns to the galaxy.'],
+    ['Land and drill', 'W and S move, A and D turn, Q and E strafe. Use Space and C to change altitude. Press L to land or hover. Select an outcrop to navigate there, or Shift-click or double-click the ground to set a waypoint.'],
+    ['Build and replicate', 'Press H to harvest or drill. Open the Workshop with B. Select a part on the ship to edit it. Undo with Ctrl+Z, redo with Ctrl+Y and recycle with Delete. Collect missing elements to build a child probe.'],
+    ['Get unstuck', 'Escape closes an overlay, deselects a part or cancels autopilot. Press ? to reopen this manual. Invite lets you copy a room link and change your callsign.']
+  ];
   helpCard.append(helpHead);
   for (const sec of sections) {
     const box = el('div', 'ws-card');
-    box.append(el('div', 'item-top', sec.title), el('p', 'muted', sec.text));
+    box.append(el('div', 'item-top', sec[0]), el('p', 'muted', sec[1]));
     helpCard.append(box);
   }
   helpBackdrop.append(helpCard);
@@ -459,10 +483,25 @@ export function createHudController({
   });
 
   function setHelpVisible(show) {
+    if (show === helpBackdrop.open) return;
     helpBackdrop.classList.toggle('hidden', !show);
+    if (show) {
+      setMeshPopoverVisible(false);
+      setMissionPopoverVisible(false);
+      callbacks.onOverlayOpen();
+      helpBackdrop.showModal();
+      helpCard.scrollTop = 0;
+      helpClose.focus();
+    } else {
+      helpBackdrop.close();
+    }
   }
+  helpBackdrop.addEventListener('cancel', event => {
+    event.preventDefault();
+    setHelpVisible(false);
+  });
   function toggleHelpModal() {
-    helpBackdrop.classList.toggle('hidden');
+    setHelpVisible(!helpBackdrop.open);
   }
 
   let mobileTab = 'right';
@@ -481,9 +520,10 @@ export function createHudController({
 
   function applyMobileTabUi() {
     rootEl.dataset.mobileTab = mobileTab;
-    mobileTabLeft.classList.toggle('active', mobileTab === 'left');
-    mobileTabRight.classList.toggle('active', mobileTab === 'right');
-    mobileTabClear.classList.toggle('active', mobileTab === 'clear');
+    for (const [tab, id] of [[mobileTabLeft, 'left'], [mobileTabRight, 'right'], [mobileTabClear, 'clear']]) {
+      tab.classList.toggle('active', mobileTab === id);
+      tab.ariaPressed = String(mobileTab === id);
+    }
   }
 
   mobileTabLeft.addEventListener('click', () => {
@@ -500,7 +540,7 @@ export function createHudController({
   });
   mobileTabsBar.append(mobileTabLeft, mobileTabRight, mobileTabClear);
 
-  rootEl.append(topbar, middle, mobileTabsBar, touchPad, bottom, helpBackdrop);
+  rootEl.append(topbar, middle, mobileTabsBar, flightPad.pad, bottom, toastEl, helpBackdrop);
 
   let toastTimer = null;
   function clearToast() {
@@ -545,7 +585,7 @@ export function createHudController({
     settleBadge.title = 'Spiral galaxy rotation auto-freezes so individual star motes are easy to click (use Freeze/Resume to toggle)';
     settleBadge.style.color = galaxySettle?.settled ? 'var(--good)' : 'var(--accent-2)';
     settleBadge.style.flex = '1';
-    settleBadge.style.whiteSpace = 'nowrap';
+    settleBadge.style.whiteSpace = 'normal';
     settleBadge.style.overflow = 'hidden';
     settleBadge.style.textOverflow = 'ellipsis';
     const freezeBtn = el('button', `btn${galaxySettle?.frozen ? ' primary' : ''}`, galaxySettle?.frozen ? 'Resume' : 'Freeze');
@@ -556,7 +596,7 @@ export function createHudController({
     freezeBtn.addEventListener('click', () => callbacks.onToggleGalaxyFreeze?.());
     settleRow.append(settleBadge, freezeBtn);
     leftPanel.append(settleRow);
-    leftPanel.append(el('p', 'muted', 'Auto-focused on the most populated spiral galaxy on the PeerCompute mesh. Click any luminous star mote directly in the galaxy (double-click to dive) or pick from the catalog.'));
+    leftPanel.append(el('p', 'muted', 'Choose a star in the sky or catalog. Double-click a star to simulate its system.'));
 
     const galList = el('div', 'list-scroll');
     galList.style.maxHeight = '145px';
@@ -565,7 +605,7 @@ export function createHudController({
       btn.dataset.testid = `galaxy-${g.id}`;
       const pop = countsByGalaxy?.[g.id] || 0;
       const top = el('div', 'item-top');
-      top.append(el('span', '', g.name), el('span', '', `${pop} plyr`));
+      top.append(el('span', '', g.name), el('span', '', `${pop} online`));
       const morphLabel = formatGalaxyMorphologyLabel(g);
       const overden = Number.isFinite(Number(g.overdensity)) ? ` · δ=${Number(g.overdensity).toFixed(2)}` : '';
       btn.title = `${g.name} · ${g.morphologyLabel || morphLabel} · Halo ${g.haloMassSolar.toExponential(2)} M☉${overden}`;
@@ -650,11 +690,11 @@ export function createHudController({
         galHzLine
       );
       rightPanel.append(stats);
-      const simBtn = el('button', 'btn primary', 'Simulate Star System (Nebular Theory)');
+      const simBtn = el('button', 'btn primary', 'Simulate Star System  →');
       simBtn.id = 'btn-simulate-star';
       simBtn.dataset.testid = 'simulate-star';
       simBtn.addEventListener('click', () => callbacks.onSimulateStar?.(selStar.id));
-      rightPanel.append(simBtn);
+      rightPanel.insertBefore(simBtn, stats);
     }
     if (colony) {
       const cCard = el('div', 'ws-card');
@@ -902,13 +942,7 @@ export function createHudController({
 
       // Orbital Spectrograph Canvas
       rightPanel.append(el('h3', '', 'Orbital Spectroscopy (380–1200 nm)'));
-      const specCanvas = document.createElement('canvas');
-      specCanvas.width = 256;
-      specCanvas.height = 76;
-      specCanvas.style.width = '100%';
-      specCanvas.style.height = '76px';
-      specCanvas.style.borderRadius = '6px';
-      specCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
+      const specCanvas = instrument(76);
       specCanvas.dataset.testid = 'orbital-spectrograph';
       const specTempK = Number(sel.tempK || sel.effectiveTempK) || 280;
       const wienNm = Math.round(computeWienPeakNm(specTempK));
@@ -917,6 +951,7 @@ export function createHudController({
         : (specTempK >= 950
           ? `Reflectance + NIR Thermal Emission (380–1200 nm) · T ${Math.round(specTempK)} K · Wien peak λ_max = ${wienNm} nm`
           : `Orbital Reflectance Spectroscopy (380–1200 nm) · T ${Math.round(specTempK)} K · Thermal peak λ_max = ${(wienNm / 1000).toFixed(1)} µm`);
+      specCanvas.ariaLabel = specCanvas.title;
       drawOrbitalSpectrograph(specCanvas, sel.spectroscopy, sel);
       rightPanel.append(specCanvas);
 
@@ -934,15 +969,10 @@ export function createHudController({
         );
         rightPanel.append(iCard);
 
-        const intCanvas = document.createElement('canvas');
-        intCanvas.width = 256;
-        intCanvas.height = 118;
-        intCanvas.style.width = '100%';
-        intCanvas.style.height = '118px';
-        intCanvas.style.borderRadius = '6px';
-        intCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
+        const intCanvas = instrument(118);
         intCanvas.dataset.testid = 'interior-cutaway';
         intCanvas.title = sphStat.title;
+        intCanvas.ariaLabel = intCanvas.title;
         drawInteriorCrossSection(intCanvas, intr, sel);
         rightPanel.append(intCanvas);
       }
@@ -1062,6 +1092,7 @@ export function createHudController({
     row.style.gridTemplateColumns = '1fr auto auto';
     const input = document.createElement('input');
     input.type = 'text';
+    input.ariaLabel = 'Chat message';
     input.placeholder = 'Hail mesh...';
     input.maxLength = 120;
     input.dataset.testid = 'comms-input';
@@ -1253,10 +1284,10 @@ export function createHudController({
     mineBtn.dataset.testid = 'probe-mine';
     mineBtn.addEventListener('click', () => callbacks.onToggleMining?.());
     actions.append(warpBtn, mineBtn);
-    leftPanel.append(actions);
+    leftPanel.insertBefore(actions, stats);
 
     const camRow = el('div', 'btn-row');
-    const camBtn = el('button', 'btn', followProbeCamera ? 'Follow Probe' : 'System Overview');
+    const camBtn = el('button', 'btn', followProbeCamera ? 'System Overview' : 'Follow Probe');
     camBtn.dataset.testid = 'toggle-probe-camera';
     camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
     const circBtn = el('button', `btn${probeState?.freeOrbit ? ' success' : ''}`, probeState?.freeOrbit ? 'Orbit Locked' : 'Circularize');
@@ -1422,7 +1453,7 @@ export function createHudController({
           oBtn.style.padding = '3px 6px';
           const top = el('div', 'item-top');
           top.append(el('span', '', oc.shortLabel), el('span', '', `${Math.round(oc.distM || 0)} m`));
-          oBtn.append(top, el('div', 'item-sub', isActive ? '2.5× Vein Bonus ACTIVE' : (isAp ? 'Autopilot cruising...' : 'Click to autopilot')));
+          oBtn.append(top, el('div', 'item-sub', isActive ? '3.5× drill rate · Active' : (isAp ? 'Autopilot cruising...' : 'Click to autopilot')));
           oBtn.addEventListener('click', () => callbacks.onApproachOutcrop?.(oc.id));
           ocList.append(oBtn);
         }
@@ -1443,6 +1474,7 @@ export function createHudController({
       beaconRow.style.gridTemplateColumns = '1fr auto';
       const beaconInput = document.createElement('input');
       beaconInput.type = 'text';
+      beaconInput.ariaLabel = 'Outpost name';
       beaconInput.placeholder = 'Outpost name...';
       beaconInput.maxLength = 36;
       beaconInput.dataset.testid = 'surface-beacon-name';
@@ -1559,7 +1591,8 @@ export function createHudController({
     lastNetSnap = netSnap;
     const online = netSnap.transportMode === 'p2p-mesh' || netSnap.transportMode === 'relay-online' || netSnap.transportMode === 'local-broadcast';
     netDot.className = `net-dot${online ? ' online' : ''}`;
-    netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
+    netText.textContent = `${netSnap.activePeerCount} online${online ? '' : ' · connecting'}`;
+    netText.ariaLabel = `Sync ${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
     const nowWallMs = Date.now();
     const netTooltipSig = `${netSnap.transportMode}|${netSnap.activePeerCount}|${netSnap.syncCount || 0}`;
     if (netTooltipSig !== lastNetTooltipSig || (nowWallMs - lastNetTooltipUpdateMs) >= 1000) {
@@ -1579,6 +1612,7 @@ export function createHudController({
     const canGal = phase !== GAME_PHASES.BIG_BANG;
     for (const [id, btn] of Object.entries(ladderBtns)) {
       btn.classList.toggle('active', id === activeStop);
+      btn.ariaPressed = String(id === activeStop);
       btn.disabled = id === 'probe' ? !canProbe : (id === 'planet' || id === 'system' ? !canSys : !canGal);
     }
 
@@ -1598,6 +1632,7 @@ export function createHudController({
           row.title = step.hint || '';
           row.append(el('span', '', marker), el('span', '', step.title));
           missionPopover.append(row);
+          if (step.active) missionPopover.append(el('p', 'mission-hint muted', step.hint));
         }
         if (ctx.colony) {
           const kRow = el('div', 'item-sub', `K-${ctx.colony.kardashevIndex.toFixed(3)} · ${ctx.colony.tierLabel}`);
@@ -1611,9 +1646,8 @@ export function createHudController({
 
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
-    touchPad.classList.toggle('hidden', phase !== GAME_PHASES.PROBE_PLAY && phase !== GAME_PHASES.PLANET_SURFACE);
-    touchDrillBtn.classList.toggle('hidden', phase !== GAME_PHASES.PLANET_SURFACE);
-    touchLandBtn.classList.toggle('hidden', phase !== GAME_PHASES.PLANET_SURFACE);
+    flightPad.update(phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.PLANET_SURFACE,
+      phase === GAME_PHASES.PLANET_SURFACE ? ctx.surfaceState : null);
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
     rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
     rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
@@ -1621,6 +1655,9 @@ export function createHudController({
     rootEl.dataset.phase = phase;
     const tabSpec = getMobilePanelTabSpec(phase);
     if (phase !== lastMobilePhase) {
+      leftPanel.scrollTop = rightPanel.scrollTop = 0;
+      setMissionPopoverVisible(false);
+      setMeshPopoverVisible(false);
       mobileTab = tabSpec.defaultTab;
       lastMobilePhase = phase;
     }
@@ -1642,9 +1679,9 @@ export function createHudController({
       bbSub.textContent = `z = ${cosmologyState.redshiftZ.toFixed(cosmologyState.redshiftZ > 10 ? 0 : 2)} · H = ${hStr} km/s/Mpc · T_CMB = ${Math.round(cosmologyState.cmbTempK)} K · ${cosmologyState.eraId}`;
       bbSub.title = `Flat ΛCDM Friedmann · a = ${aStr} · H(z) = ${hStr} km/s/Mpc · q = ${qStr} (${cosmologyState.expansionRegime || '—'}) · ${cosmologyState.particleCount} TreePM parcels`;
       bbFill.style.width = `${(cosmologyState.progress * 100).toFixed(1)}%`;
-      hint.textContent = 'Simulating Big Bang expansion & cooling to 16.0 Gyr...';
+      hint.textContent = 'Expanding to 16 billion years';
     } else if (phase === GAME_PHASES.NEBULAR_GENESIS && nebularState) {
-      nebTitle.textContent = `Nebular Genesis: ${ctx.selectedStarName || 'Star System'}`;
+      nebTitle.textContent = ctx.selectedStarName || 'Star System';
       nebStage.textContent = formatNebularStageLine(nebularState);
       nebFill.style.width = `${(nebularState.progress * 100).toFixed(1)}%`;
       nebStats.textContent = formatNebularStatsLine(nebularState);
@@ -1652,17 +1689,17 @@ export function createHudController({
       for (const [m, node] of Object.entries(nebSpeedBtns)) {
         node.classList.toggle('primary', Math.abs(Number(m) - nebularState.timeScale) < 0.05);
       }
-      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Realtime GPU protoplanetary disk coalescence';
+      hint.textContent = 'Drag to orbit · Scroll to zoom · Adjust time below';
     } else if (phase === GAME_PHASES.GALAXY_SELECT) {
-      hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom · Click any star mote · Double-click: Dive & Simulate';
+      hint.textContent = 'Drag to orbit · Scroll to zoom · Double-click a star to dive';
     } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
-      hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom (1:1 SI) · Click planet to zoom in · Zoom out for Galaxy';
+      hint.textContent = 'Select a planet to inspect it · F to focus · G to return';
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
-      hint.textContent = 'WASD: Fly · Space/C: Up/Down · R-Drag/V: Look · Shift: Boost · X: Brake · B: Workshop · H: Harvest';
+      hint.textContent = 'WASD fly · Space/C altitude · X brake · H harvest · B workshop';
     } else if (phase === GAME_PHASES.PLANET_SURFACE) {
-      hint.textContent = 'W/S: Fly · A/D: Turn (R-Drag/V: Strafe) · Q/E: Strafe · Space/C: Hover · L: Land · H: Drill';
+      hint.textContent = 'W/S fly · A/D turn · Space/C altitude · L land · H drill';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
-      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Ctrl+Z/Y: Undo/Redo · Del: Recycle';
+      hint.textContent = 'Select a part · Ctrl+Z/Y undo/redo · Delete recycle';
     }
 
     const nowHudMs = performance.now();
@@ -1671,6 +1708,11 @@ export function createHudController({
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
     if (leftChanged || rightChanged) {
+      // Rebuilding a panel on incoming mesh data must preserve typing and
+      // keyboard position, including the cursor in a partially edited draft.
+      const samePhase = lastRenderedPhase === phase;
+      const focused = samePhase && middle.contains(document.activeElement) ? document.activeElement : null;
+      const drafts = samePhase && leftChanged ? [...leftPanel.querySelectorAll('input[data-testid]')] : [];
       lastRenderedPhase = phase;
       if (leftChanged) lastSelectionKey = selKey;
       if (rightChanged) {
@@ -1745,7 +1787,17 @@ export function createHudController({
           rebuildRight: rightChanged || leftChanged
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
-        rightPanel.replaceChildren(workshopMountEl);
+        if (workshopMountEl.parentNode !== rightPanel) rightPanel.replaceChildren(workshopMountEl);
+      }
+      for (const old of drafts) {
+        const input = leftPanel.querySelector(`input[data-testid="${CSS.escape(old.dataset.testid)}"]`);
+        if (input && input !== old) {
+          input.value = old.value;
+          input.setSelectionRange(old.selectionStart, old.selectionEnd);
+        }
+      }
+      if (focused?.dataset.testid && !focused.isConnected) {
+        middle.querySelector(`[data-testid="${CSS.escape(focused.dataset.testid)}"]`)?.focus({ preventScroll: true });
       }
     }
 
@@ -1832,7 +1884,14 @@ export function createHudController({
     toggleHelpModal,
     setHelpVisible,
     setMeshPopoverVisible,
-    setMissionPopoverVisible: (show) => missionPopover.classList.toggle('hidden', !show),
+    setMissionPopoverVisible,
+    clearTouches: flightPad.clear,
+    revealWorkshopPart: () => {
+      mobileTab = 'right';
+      applyMobileTabUi();
+      const panel = rightPanel.querySelector('[data-testid="ws-selected-inspector"]');
+      if (panel) rightPanel.scrollTop += panel.getBoundingClientRect().top - rightPanel.getBoundingClientRect().top - 56;
+    },
     isOverlayOpen: () => !helpBackdrop.classList.contains('hidden') || !meshPopover.classList.contains('hidden') || !missionPopover.classList.contains('hidden')
   });
 }

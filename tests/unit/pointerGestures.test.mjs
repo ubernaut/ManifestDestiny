@@ -132,3 +132,14 @@ test('pointerGestures tracks rightDragging and suppresses onClick on right-butto
   assert.equal(pg.getState().rightDragging, false);
   assert.deepEqual(clicks, [], 'Right-button click/drag must never fire left-click handler');
 });
+
+test('flight-pad pointers cannot move the camera or end its drag', () => {
+  const orbits = [];
+  const pg = createPointerGestureController({ onOrbit: (dx, dy) => orbits.push([dx, dy]) });
+  pg.onPointerDown({ pointerId: 1, clientX: 100, clientY: 100 });
+  pg.onPointerMove({ pointerId: 2, clientX: 200, clientY: 400 });
+  pg.onPointerUp({ pointerId: 2 });
+  pg.onPointerMove({ pointerId: 1, clientX: 110, clientY: 100 });
+  assert.deepEqual(orbits, [[10, 0]]);
+  assert.equal(pg.getState().dragging, true);
+});

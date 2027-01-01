@@ -5,12 +5,43 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 
 export function createKeyboardShortcutHandler(actions = {}) {
   return function handleKeydown(e) {
-    if (!e) return;
+    if (!e || e.defaultPrevented || e.isComposing) return;
     const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    actions.keys?.add(e.code);
+    const overlay = actions.isOverlayOpen?.();
+    if (overlay && e.code === 'Escape') {
+      if (!e.repeat) actions.onCloseOverlays?.();
+      return;
+    }
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
 
     const curPhase = actions.getPhase?.();
+    const brakeKey = e.code === 'ControlLeft' || e.code === 'ControlRight';
+    if (e.altKey) return;
+    if (e.metaKey || (e.ctrlKey && !brakeKey)) {
+      if (!overlay && curPhase === GAME_PHASES.WORKSHOP_BUILD && (e.code === 'KeyZ' || e.code === 'KeyY')) {
+        e.preventDefault?.();
+        if (e.repeat) return;
+        if (e.code === 'KeyZ' && !e.shiftKey) actions.onWorkshopUndo?.();
+        else actions.onWorkshopRedo?.();
+      }
+      return;
+    }
+    if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
+      if (!e.repeat) actions.onToggleHelp?.();
+      return;
+    }
+    if (overlay) return;
+
+    const flying = curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE;
+    if (flying && (e.code === 'Space' || e.code?.startsWith('Arrow'))) {
+      // Let Space activate focused buttons without also firing the thrusters.
+      if (e.code === 'Space' && tag === 'BUTTON') return;
+      e.preventDefault?.();
+    }
+    // Movement is held in the key set until keyup. Toggles must fire only once.
+    if (e.repeat) return;
+    if (flying) actions.keys?.add(e.code);
+
     if (e.code === 'KeyH' && curPhase === GAME_PHASES.PROBE_PLAY) {
       actions.onToggleSpaceMining?.();
     } else if (e.code === 'KeyH' && curPhase === GAME_PHASES.PLANET_SURFACE) {
@@ -29,29 +60,19 @@ export function createKeyboardShortcutHandler(actions = {}) {
       actions.onBackToGalaxy?.();
     } else if (e.code === 'KeyV' && (curPhase === GAME_PHASES.PROBE_PLAY || curPhase === GAME_PHASES.PLANET_SURFACE)) {
       actions.onToggleMouseLook?.();
-    } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
-      actions.onToggleHelp?.();
     } else if (e.code === 'Escape') {
-      if (actions.isOverlayOpen?.()) {
-        actions.onCloseOverlays?.();
-      } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD && (actions.getSelectedWorkshopPartIndex?.() ?? -1) >= 0) {
+      if (curPhase === GAME_PHASES.WORKSHOP_BUILD && (actions.getSelectedWorkshopPartIndex?.() ?? -1) >= 0) {
         actions.onDeselectWorkshopPart?.();
       } else if (curPhase === GAME_PHASES.PLANET_SURFACE && actions.hasActiveSurfaceWaypoint?.()) {
         actions.onCancelSurfaceWaypoint?.();
       } else if (curPhase === GAME_PHASES.PROBE_PLAY && actions.isSpaceTransferActive?.()) {
         actions.onCancelSpaceTransfer?.();
       }
-    } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
-        e.preventDefault?.();
-        actions.onWorkshopUndo?.();
-      } else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) {
-        e.preventDefault?.();
-        actions.onWorkshopRedo?.();
-      } else if ((e.code === 'Delete' || e.code === 'Backspace') && (actions.getSelectedWorkshopPartIndex?.() ?? -1) >= 0) {
-        e.preventDefault?.();
-        actions.onWorkshopDeleteSelectedPart?.();
-      }
+    } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD
+      && (e.code === 'Delete' || e.code === 'Backspace')
+      && (actions.getSelectedWorkshopPartIndex?.() ?? -1) >= 0) {
+      e.preventDefault?.();
+      actions.onWorkshopDeleteSelectedPart?.();
     }
   };
 }
