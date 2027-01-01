@@ -32,6 +32,25 @@ if (!existsSync(join(docsDir, 'index.html'))) {
 if (!existsSync(join(docsDir, '.nojekyll'))) {
   fail('Missing docs/.nojekyll');
 }
+const faviconPath = join(docsDir, 'favicon.svg');
+if (!existsSync(faviconPath)) {
+  fail('Missing docs/favicon.svg');
+} else if (!readFileSync(faviconPath, 'utf8').includes('<svg')) {
+  fail('docs/favicon.svg: missing <svg> element');
+}
+const relayConfigPath = join(docsDir, 'relay-config.json');
+if (!existsSync(relayConfigPath)) {
+  fail('Missing docs/relay-config.json');
+} else {
+  try {
+    const relayCfg = JSON.parse(readFileSync(relayConfigPath, 'utf8'));
+    if (!relayCfg || typeof relayCfg !== 'object' || !Array.isArray(relayCfg.bootstrapPeers) || relayCfg.bootstrapPeers.length === 0) {
+      fail('docs/relay-config.json: expected object with non-empty bootstrapPeers array');
+    }
+  } catch (err) {
+    fail(`docs/relay-config.json: invalid JSON (${err?.message || err})`);
+  }
+}
 
 const forbiddenPatterns = [
   { label: 'local /home/ path leak', regex: /\/home\/[a-zA-Z0-9._-]+\// },

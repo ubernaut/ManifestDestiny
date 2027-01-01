@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeColonyProgression, formatPowerW } from '../../src/core/colonyProgression.js';
-import { buildColonySnapshot, buildDebugStateSnapshot } from '../../src/core/sessionHelpers.js';
+import {
+  buildColonySnapshot,
+  buildDebugStateSnapshot,
+  buildProbeStandOffPosM,
+  buildTrueScaleOrbitRingVerts
+} from '../../src/core/sessionHelpers.js';
 import { computeInteriorSummary } from '../../src/sim/planetInspectionSim.js';
 import { formatColonyMetricsLines, formatSphStatusLine, formatTectonicsSummaryLine } from '../../src/ui/hudFormatters.js';
 
@@ -182,4 +187,24 @@ test('formatColonyMetricsLines fits high counts cleanly into two compact lines',
   assert.equal(lines.worldsLine, 'Surveyed 42 · Landed 11 · Assays 49');
   assert.ok(lines.assetsLine.length <= 39);
   assert.ok(lines.worldsLine.length <= 39);
+});
+
+test('buildTrueScaleOrbitRingVerts rejects non-positive/non-finite radii and handles centers cleanly', () => {
+  assert.deepEqual(buildTrueScaleOrbitRingVerts(0), []);
+  assert.deepEqual(buildTrueScaleOrbitRingVerts(-5), []);
+  assert.deepEqual(buildTrueScaleOrbitRingVerts(Number.NaN), []);
+  assert.deepEqual(buildTrueScaleOrbitRingVerts(Infinity), []);
+
+  const verts = buildTrueScaleOrbitRingVerts(2.5, [1, 0.5, 0, 1], 16, [1, Number.NaN, -2]);
+  assert.equal(verts.length, 16 * 14);
+  assert.ok(verts.every((v) => Number.isFinite(v)));
+});
+
+test('buildProbeStandOffPosM produces finite stand-off >= 20 Mm when radiusM is missing or NaN', () => {
+  const pMissing = buildProbeStandOffPosM({ posM: [1e11, 0, 0] });
+  const pNaN = buildProbeStandOffPosM({ posM: [0, 0, 0], radiusM: Number.NaN });
+  assert.ok(pMissing.every((v) => Number.isFinite(v)));
+  assert.ok(pNaN.every((v) => Number.isFinite(v)));
+  assert.ok(Math.hypot(pMissing[0] - 1e11, pMissing[1], pMissing[2]) >= 2.0e7);
+  assert.ok(Math.hypot(pNaN[0], pNaN[1], pNaN[2]) >= 2.0e7);
 });

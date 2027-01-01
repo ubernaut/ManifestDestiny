@@ -5,16 +5,19 @@ import { bodyPositionM } from '../sim/probePhysics.js';
 import { computeColonyProgression } from './colonyProgression.js';
 
 export function buildTrueScaleOrbitRingVerts(radiusChart, color = [0.35, 0.58, 0.92, 0.34], segs = 128, center = [0, 0, 0]) {
+  const r = Number(radiusChart);
+  if (!Number.isFinite(r) || r <= 0) return [];
+  const nSegs = Math.max(8, Math.floor(Number(segs) || 128));
   const out = [];
-  const cx = center[0] || 0;
-  const cy = center[1] || 0;
-  const cz = center[2] || 0;
-  for (let i = 0; i < segs; i += 1) {
-    const a0 = (i / segs) * Math.PI * 2;
-    const a1 = ((i + 1) / segs) * Math.PI * 2;
+  const cx = Number.isFinite(Number(center?.[0])) ? Number(center[0]) : 0;
+  const cy = Number.isFinite(Number(center?.[1])) ? Number(center[1]) : 0;
+  const cz = Number.isFinite(Number(center?.[2])) ? Number(center[2]) : 0;
+  for (let i = 0; i < nSegs; i += 1) {
+    const a0 = (i / nSegs) * Math.PI * 2;
+    const a1 = ((i + 1) / nSegs) * Math.PI * 2;
     out.push(
-      cx + Math.cos(a0) * radiusChart, cy, cz + Math.sin(a0) * radiusChart, ...color,
-      cx + Math.cos(a1) * radiusChart, cy, cz + Math.sin(a1) * radiusChart, ...color
+      cx + Math.cos(a0) * r, cy, cz + Math.sin(a0) * r, ...color,
+      cx + Math.cos(a1) * r, cy, cz + Math.sin(a1) * r, ...color
     );
   }
   return out;
@@ -30,7 +33,8 @@ export function starVisualColor(tempK) {
 
 export function buildProbeStandOffPosM(body) {
   const bp = bodyPositionM(body);
-  const standOff = Math.max(body.radiusM * 2.5, 2.0e7);
+  const rM = Number(body?.radiusM);
+  const standOff = Math.max(Number.isFinite(rM) && rM > 0 ? rM * 2.5 : 0, 2.0e7);
   // Position probe perpendicular to the star->body vector for dramatic side-lit planet backdrop
   const rLen = Math.hypot(bp[0], bp[2]);
   if (rLen > 1e5) {
