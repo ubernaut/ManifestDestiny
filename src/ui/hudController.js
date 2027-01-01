@@ -43,7 +43,7 @@ function formatFleetReadout(fleetSummary) {
   const activeMiners = fleetSummary?.activeMiners || 0;
   const mined = fleetSummary?.totalFleetHarvestedKg || 0;
   const rate = fleetSummary?.totalHarvestRateKgS || 0;
-  return `Child Probes: ${count} (${activeMiners} mining${mined > 10 ? ` · ${formatMassKg(mined)} mined` : ''}${rate > 1 ? ` · +${Math.round(rate)} kg/s` : ''})`;
+  return `Child Probes: ${count} (${activeMiners} mining${mined > 10 ? ` · ${formatMassKg(mined)}` : ''}${rate > 1 ? ` · +${Math.round(rate)}/s` : ''})`;
 }
 
 function appendIsotopeLine(parentEl, inventorySnap) {
@@ -763,7 +763,7 @@ export function createHudController({
 
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
-    targetList.style.maxHeight = '106px';
+    targetList.style.maxHeight = (fleetSummary?.count || 0) > 0 ? '82px' : '106px';
     for (const b of bodies) {
       if (b.isStar) continue;
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
@@ -809,7 +809,8 @@ export function createHudController({
     leftPanel.append(camRow);
 
     if ((fleetSummary?.count || 0) > 0 && selBody && !selBody.isStar) {
-      const fleetBtn = el('button', 'btn', `Assign Fleet (${fleetSummary.count}) → ${selBody.name || selBody.id}`);
+      const shortTgtName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
+      const fleetBtn = el('button', 'btn', `Assign Fleet (${fleetSummary.count}) → ${shortTgtName}`);
       fleetBtn.dataset.testid = 'assign-fleet-target';
       fleetBtn.addEventListener('click', () => callbacks.onAssignFleetTarget?.(selBody.id));
       leftPanel.append(fleetBtn);

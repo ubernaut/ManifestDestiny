@@ -627,7 +627,7 @@ export function createPresetShipAssembly(presetId) {
         { id: 'hull', name: 'Ti Lander Body', shape: 'Box', material: 'Ti', pos: [0, 0.12, 0], rotDeg: [0, 0, 0], scale: [0.64, 0.36, 0.64], weldGroupId: 'vnprobe-frame', tempK: 280 },
         { id: 'skid-l', name: 'Ti Landing Skid Port', shape: 'Box', material: 'Ti', pos: [-0.82, -0.52, 0], rotDeg: [0, 0, 0], scale: [0.14, 0.08, 0.88], weldGroupId: 'vnprobe-frame', tempK: 265 },
         { id: 'skid-r', name: 'Ti Landing Skid Stbd', shape: 'Box', material: 'Ti', pos: [0.82, -0.52, 0], rotDeg: [0, 0, 0], scale: [0.14, 0.08, 0.88], weldGroupId: 'vnprobe-frame', tempK: 265 },
-        { id: 'drill-auger', name: 'SiC Core Drill Auger', shape: 'Cone', material: 'SiC', pos: [0, -0.46, 0], rotDeg: [180, 0, 0], scale: [0.20, 0.42, 0.20], weldGroupId: 'vnprobe-frame', tempK: 340 },
+        { id: 'drill-auger', name: 'SiC Core Drill Auger', shape: 'Cone', material: 'SiC', pos: [0, -0.32, 0], rotDeg: [180, 0, 0], scale: [0.20, 0.28, 0.20], weldGroupId: 'vnprobe-frame', tempK: 340 },
         { id: 'drill-nose', name: 'SiC Heat Shield Collar', shape: 'Cylinder', material: 'SiC', pos: [0, -0.18, 0], rotDeg: [0, 0, 0], scale: [0.28, 0.12, 0.28], weldGroupId: 'vnprobe-frame', tempK: 315 },
         { id: 'drill-coil', name: 'Cu Torque Drive Coil', shape: 'Torus', material: 'Cu', pos: [0, -0.24, 0], rotDeg: [0, 0, 0], scale: [0.34, 0.07, 0.34], coilCurrentA: 920, weldGroupId: 'vnprobe-frame', tempK: 310 },
         { id: 'sample-bay', name: 'Al Sample Canister', shape: 'Cylinder', material: 'Al', pos: [0, 0.62, 0], rotDeg: [0, 0, 0], scale: [0.36, 0.28, 0.36], weldGroupId: 'vnprobe-frame', tempK: 270 },
@@ -637,4 +637,37 @@ export function createPresetShipAssembly(presetId) {
     });
   }
   return createStarterVnProbeAssembly();
+}
+
+/**
+ * Computes physical vertical clearance [m] from assembly origin to its lowest
+ * rotated part face (skids, nozzles, belly core drills) so landed craft sit flush
+ * on curved SPH planetary terrain without clipping underground.
+ */
+export function computeAssemblyBottomClearanceM(assembly) {
+  if (!assembly || !Array.isArray(assembly.parts) || assembly.parts.length === 0) return 0.55;
+  const degToRad = Math.PI / 180;
+  let minY = 0;
+  for (const p of assembly.parts) {
+    const py = Number(p?.pos?.[1]) || 0;
+    const sx = Math.max(0.01, Number(p?.scale?.[0]) || 0.1);
+    const sy = Math.max(0.01, Number(p?.scale?.[1]) || 0.1);
+    const sz = Math.max(0.01, Number(p?.scale?.[2]) || 0.1);
+    const rx = (Number(p?.rotDeg?.[0]) || 0) * degToRad;
+    const ry = (Number(p?.rotDeg?.[1]) || 0) * degToRad;
+    const rz = (Number(p?.rotDeg?.[2]) || 0) * degToRad;
+    const cx = Math.cos(rx);
+    const sxR = Math.sin(rx);
+    const cy = Math.cos(ry);
+    const syR = Math.sin(ry);
+    const cz = Math.cos(rz);
+    const szR = Math.sin(rz);
+    // Row 1 (world Y) of R = Rz(rz) * Ry(ry) * Rx(rx)
+    const r10 = szR * cy;
+    const r11 = cz * cx + szR * syR * sxR;
+    const r12 = -cz * sxR + szR * syR * cx;
+    const halfY = Math.abs(r10) * sx + Math.abs(r11) * sy + Math.abs(r12) * sz;
+    minY = Math.min(minY, py - halfY);
+  }
+  return Math.max(0.45, Math.min(2.5, -minY + 0.05));
 }

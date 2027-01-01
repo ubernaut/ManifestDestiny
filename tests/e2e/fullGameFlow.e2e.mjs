@@ -516,19 +516,54 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
   if (builtReplica) {
     await expect(page.getByTestId('probe-fleet-readout')).toContainText('Child Probes: 1');
-    const altFleetTarget = await page.evaluate(() => {
-      const curId = window.__manifestDestiny.getState().probe.targetBodyId;
+    const fleetTargetPlan = await page.evaluate(() => {
+      const st = window.__manifestDestiny.getState();
+      const curId = st.probe.targetBodyId;
       const navIds = Array.from(document.querySelectorAll('[data-testid^="nav-"]'))
         .map((el) => el.dataset.testid.replace(/^nav-/, ''));
-      return navIds.find((id) => id !== curId) || curId;
+      const gasBody = (st.bodiesSummary || []).find(
+        (b) => !b.isStar && b.id !== curId && navIds.includes(b.id) && /gas-giant|ice-giant|neptune|jupiter/i.test(b.planetClass || '')
+      );
+      if (gasBody) {
+        return { id: gasBody.id, isGas: true, isGasGiant: /gas-giant|jupiter/i.test(gasBody.planetClass || '') };
+      }
+      const fallback = navIds.find((id) => id !== curId) || curId;
+      return { id: fallback, isGas: false, isGasGiant: false };
     });
-    await page.getByTestId(`nav-${altFleetTarget}`).click();
+    await page.getByTestId(`nav-${fleetTargetPlan.id}`).click();
     await page.waitForTimeout(100);
     await page.getByTestId('assign-fleet-target').click();
-    await page.waitForTimeout(650);
+    await page.waitForTimeout(250);
+    const assignBox = await page.getByTestId('assign-fleet-target').boundingBox();
+    expect(assignBox).not.toBeNull();
+    expect(assignBox.y + assignBox.height).toBeLessThanOrEqual(690);
     const fleetSum = await page.evaluate(() => window.__manifestDestiny.childFleet.getFleetSummary());
-    expect(fleetSum.assignedTargetId).toBe(altFleetTarget);
-    await page.screenshot({ path: `${shotDir}/08b-child-fleet-mining.png` });
+    expect(fleetSum.assignedTargetId).toBe(fleetTargetPlan.id);
+
+    if (fleetTargetPlan.isGas) {
+      // Stop any leftover asteroid mining before transferring to the gas giant
+      const wasMining = await page.evaluate(() => window.__manifestDestiny.getState().probe.miningActive);
+      if (wasMining) {
+        await page.getByTestId('probe-mine').click();
+        await page.waitForTimeout(80);
+      }
+      await page.getByTestId('probe-approach').click();
+      await page.waitForFunction(() => window.__manifestDestiny.getState().probe.autopilotApproach === false, { timeout: 15_000 });
+      await expect(page.getByTestId('probe-harvest-mode')).toContainText(/Atmo Ram-Scoop|Envelope Skim/);
+      const invBeforeScoop = await page.evaluate(() => window.__manifestDestiny.getState().inventory);
+      await page.getByTestId('probe-mine').click();
+      await page.waitForTimeout(1100);
+      const invAfterScoop = await page.evaluate(() => window.__manifestDestiny.getState().inventory);
+      expect(invAfterScoop.elementsKg.H || 0).toBeGreaterThan(invBeforeScoop.elementsKg.H || 0);
+      expect(invAfterScoop.elementsKg.He || 0).toBeGreaterThan(invBeforeScoop.elementsKg.He || 0);
+      expect(invAfterScoop.elementsKg.Fe || 0).toBe(invBeforeScoop.elementsKg.Fe || 0);
+      if (fleetTargetPlan.isGasGiant) {
+        expect(invAfterScoop.isotopesKg['He-3'] || 0).toBeGreaterThan(0);
+      }
+      await page.screenshot({ path: `${shotDir}/08b-gas-giant-ram-scoop.png` });
+    } else {
+      await page.screenshot({ path: `${shotDir}/08b-gas-giant-ram-scoop.png` });
+    }
   }
 
   // 12. Verify Persistent Local Save / Resume across full page.reload()

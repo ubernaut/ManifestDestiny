@@ -25,7 +25,7 @@ import {
   wrapPeriodicMpc
 } from './core/continuousCamera.js';
 import { createElementalInventory } from './sim/resourceEconomy.js';
-import { createStarterVnProbeAssembly } from './workshop/vnProbeBlueprints.js';
+import { computeAssemblyBottomClearanceM, createStarterVnProbeAssembly } from './workshop/vnProbeBlueprints.js';
 import { createWorkshopCoreBridge } from './workshop/workshopCoreBridge.js';
 import { createWorkshopUiController } from './workshop/workshopUiController.js';
 import { createCosmologySim } from './sim/cosmologySim.js';
@@ -273,18 +273,20 @@ async function boot() {
       const sys = systemSim?.getSystemSummary();
       const sysId = sys?.systemId || 'unknown';
       const id = `replica-${Date.now().toString(36)}`;
+      const spawnPosM = [probeState.posM[0] + 1.5e7, probeState.posM[1], probeState.posM[2]];
       childFleet.spawnChildProbe({
         id,
         systemId: sysId,
-        posM: [probeState.posM[0] + 1.5e7, probeState.posM[1], probeState.posM[2]],
+        posM: spawnPosM,
         targetBodyId: probeState.targetBodyId
       });
       persistProgressNow();
       net.publishStructure(id, {
+        kind: 'child-probe',
         systemId: sysId,
         galaxyId: activeGalaxy?.id || 'gal-spiral-0',
         name: 'Child VNProbe Seed',
-        posM: [...probeState.posM],
+        posM: spawnPosM,
         massKg: bom.totalMassKg
       });
     },
@@ -295,7 +297,7 @@ async function boot() {
         systemId: sys?.systemId || 'unknown',
         galaxyId: activeGalaxy?.id || 'gal-spiral-0',
         name: `${workshopBridge.getAssembly().name || 'VNProbe'} Beacon`,
-        posM: [...probeState.posM],
+        posM: [probeState.posM[0] + 12, probeState.posM[1] + 2, probeState.posM[2]],
         massKg: bom?.totalMassKg || 0
       });
       hudRef?.showToast('Orbital Beacon published to PeerCompute mesh!', 'success');
@@ -355,7 +357,9 @@ async function boot() {
     const bodies = systemSim ? systemSim.getBodies() : [];
     const targetBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
     const landedBody = (isSurfacePhase && systemSim) ? systemSim.getBodyById(state.selectedBodyId) : null;
-    const surfaceState = surfaceSim ? surfaceSim.getSurfaceRenderState() : null;
+    const surfaceState = surfaceSim
+      ? surfaceSim.getSurfaceRenderState({ landingClearanceM: computeAssemblyBottomClearanceM(workshopBridge.getAssembly()) })
+      : null;
     return buildProbeTelemetryBundle({
       probeState,
       bodies,
@@ -2534,10 +2538,12 @@ async function boot() {
             }
           }
         }
+        const hasLocalChildProbes = childFleet.listProbes(sysIdNow).length > 0;
         for (const st of Object.values(netSnap.structures || {})) {
           if (st.systemId !== sysIdNow || !Array.isArray(st.posM)) continue;
+          if ((st.kind === 'child-probe' || String(st.id || '').startsWith('replica-')) && hasLocalChildProbes) continue;
           const sProj = projectTrueScaleBodyToChart(st.posM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
-          if (sProj.trueDistChart < 40.0) {
+          if (sProj.trueDistChart > 4.0 * meterToChart && sProj.trueDistChart < 40.0) {
             partBoxes.push(
               { pos: sProj.posChart, scale: [0.6 * meterToChart, 0.6 * meterToChart, 0.6 * meterToChart], color: [1.0, 0.82, 0.32], emissive: 0.6 },
               { pos: [sProj.posChart[0], sProj.posChart[1] + 0.9 * meterToChart, sProj.posChart[2]], scale: [0.22 * meterToChart, 0.8 * meterToChart, 0.22 * meterToChart], color: [1.0, 0.90, 0.52], emissive: 0.8 }
@@ -2607,7 +2613,7 @@ async function boot() {
           boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight')
         });
       }
-      const sState = surfaceSim.getSurfaceRenderState();
+      const sState = surfaceSim.getSurfaceRenderState({ landingClearanceM: computeAssemblyBottomClearanceM(workshopBridge.getAssembly()) });
       const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
       if (phase === GAME_PHASES.PLANET_SURFACE && systemSim) {
         const sysIdSurf = systemSim.getSystemSummary().systemId;

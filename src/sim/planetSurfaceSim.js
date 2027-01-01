@@ -613,8 +613,9 @@ export function createPlanetSurfaceSim(device, {
     return rec;
   }
 
-  function getSurfaceRenderState() {
-    const probeY = lastGroundH + altitudeAglM + (landed ? 0.55 : 0.9);
+  function getSurfaceRenderState({ landingClearanceM = 0.55 } = {}) {
+    const clearM = clamp(Number(landingClearanceM) || 0.55, 0.45, 2.5);
+    const probeY = lastGroundH + altitudeAglM + (landed ? clearM : Math.max(0.9, clearM + 0.25));
     const probeWorldPos = [posX, probeY, posZ];
     const groundPt = [posX, lastGroundH, posZ];
     const localSample = session.getLocalSample?.() || null;

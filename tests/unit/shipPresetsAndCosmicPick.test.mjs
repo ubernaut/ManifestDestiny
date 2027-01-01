@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   VNPROBE_SHIP_PRESETS,
   appendBlueprintToAssembly,
+  computeAssemblyBottomClearanceM,
   createPresetShipAssembly,
   createStarterVnProbeAssembly,
   deriveProbeCapabilitiesFromAssembly
@@ -75,4 +76,18 @@ test('formatLiveDagTelemetry avoids reporting ambient 20K deep-space temp over w
 
   const hotSim = formatLiveDagTelemetry({ stepCount: 12, simTimeS: 0.192, maxSolidTempK: 980, bodyCount: 2 }, asm, 1);
   assert.match(hotSim, /Peak 980 K/);
+});
+
+test('computeAssemblyBottomClearanceM projects rotated parts and clears lander skids/drill', () => {
+  const starterClear = computeAssemblyBottomClearanceM(createStarterVnProbeAssembly());
+  const landerClear = computeAssemblyBottomClearanceM(createPresetShipAssembly('surface-geology-lander'));
+  assert.ok(starterClear >= 0.45 && starterClear <= 0.55, `Expected starter clearance in [0.45, 0.55], got ${starterClear}`);
+  assert.ok(landerClear >= 0.64 && landerClear <= 0.72, `Expected lander clearance in [0.64, 0.72], got ${landerClear}`);
+  assert.ok(landerClear > starterClear);
+
+  const rotatedTall = {
+    parts: [{ pos: [0, 0, 0], scale: [0.2, 0.2, 1.0], rotDeg: [90, 0, 0] }]
+  };
+  const rotClear = computeAssemblyBottomClearanceM(rotatedTall);
+  assert.ok(rotClear >= 1.04, `Expected rotated tall box clearance >= 1.04, got ${rotClear}`);
 });
