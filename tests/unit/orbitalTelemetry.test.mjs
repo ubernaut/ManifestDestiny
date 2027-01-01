@@ -900,14 +900,22 @@ test('computeBodyDynamicalMetrics computes Peale-Cassen-Reynolds tidal heating a
   const io = { id: 'io', index: 2, parent: 1, isStar: false, massKg: 8.9319e22, radiusM: 1.8216e6, posM: [4.217e8, 0, 0], eccentricity: 0.0041 };
   const ioDyn = computeBodyDynamicalMetrics(io, [{ id: 'sol', index: 0, isStar: true, massKg: 1.9885e30 }, jupiter, io]);
   assert.ok(ioDyn.tidalHeatingW > 1e12, `Expected Io-like tidal power >1 TW, got ${ioDyn.tidalHeatingW}`);
-  assert.ok(ioDyn.tidalFluxWM2 > 0.1, `Expected Io-like tidal flux >0.1 W/m², got ${ioDyn.tidalFluxWM2}`);
+  assert.ok(ioDyn.tidalFluxWM2 > 0.15, `Expected Io-like tidal flux >0.15 W/m², got ${ioDyn.tidalFluxWM2}`);
   assert.match(formatBodyDynamicsLine(ioDyn).title, /Tidal .*TW.*W\/m²/);
 
   const sun = { id: 'sol', index: 0, isStar: true, massKg: 1.9885e30, radiusM: 6.96e8, posM: [0, 0, 0] };
   const earth = { id: 'earth', index: 1, isStar: false, massKg: 5.972e24, radiusM: 6.371e6, aAu: 1.0, eccentricity: 0.0167, posM: [1.496e11, 0, 0] };
   const earthDyn = computeBodyDynamicalMetrics(earth, [sun, earth]);
+  assert.ok(earthDyn.loveNumberK2 > 0.25, `Expected Earth elastic k2 > 0.25, got ${earthDyn.loveNumberK2}`);
   assert.ok(earthDyn.tidalFluxWM2 < 0.001, `Expected negligible Earth solar tidal flux, got ${earthDyn.tidalFluxWM2}`);
   assert.doesNotMatch(formatBodyDynamicsLine(earthDyn).title, /Tidal /);
+
+  const mDwarf = { id: 'md', index: 0, isStar: true, massKg: 0.27 * 1.9885e30, radiusM: 2e8, posM: [0, 0, 0] };
+  const asteroid = { id: 'ast', index: 1, parent: 0, isStar: false, massKg: 2.4e18, radiusM: 45_000, aAu: 0.25, planetClass: 'iron-asteroid' };
+  const astDyn = computeBodyDynamicalMetrics(asteroid, [mDwarf, asteroid]);
+  assert.ok(astDyn.loveNumberK2 < 0.001, `Expected strength-dominated asteroid k2 < 0.001, got ${astDyn.loveNumberK2}`);
+  assert.equal(astDyn.tidallyLocked, false, '45 km asteroid at 0.25 AU should stay a free rotator');
+  assert.ok(astDyn.tidalFluxWM2 < 0.001);
 });
 
 test('createAudioSynth handles proportional numeric and boolean setThrustRumble safely in Node', () => {

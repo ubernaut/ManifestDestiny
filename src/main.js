@@ -81,7 +81,7 @@ import {
   getWheelZoomBoundsForPhase
 } from './input/flightInput.js';
 import { computeSecondaryStarLight } from './core/multiStarLighting.js';
-import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode } from './ui/hudController.js';
+import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode, formatStarSpectralSummary } from './ui/hudController.js';
 import {
   buildColonySnapshot,
   buildDebugStateSnapshot,
@@ -508,13 +508,13 @@ async function boot() {
       index: starSys.bodyIndex,
       id: starSys.id,
       systemName: starSys.systemName,
-      spectral: formatStarSpectralCode(starSys),
+      spectral: formatStarSpectralSummary(starSys),
       posGal: [...starSys.posGal]
     };
     sm.updateSelection({ selectedSystemId: starSys.id });
     if (announce) {
       audio.playMoteSelectPing();
-      hudRef?.showToast(`Selected GPU mote #${starSys.bodyIndex}: ${starSys.systemName} (${formatStarSpectralCode(starSys)})`, 'info', 2600);
+      hudRef?.showToast(`Selected GPU mote #${starSys.bodyIndex}: ${starSys.systemName} (${formatStarSpectralSummary(starSys)})`, 'info', 2600);
     }
     hudRef?.update(buildHudContext(true));
   }
@@ -564,7 +564,7 @@ async function boot() {
         index: initialStar.bodyIndex,
         id: initialStar.id,
         systemName: initialStar.systemName,
-        spectral: formatStarSpectralCode(initialStar),
+        spectral: formatStarSpectralSummary(initialStar),
         posGal: [...initialStar.posGal]
       };
     }
@@ -620,7 +620,7 @@ async function boot() {
       index: star.bodyIndex,
       id: star.id,
       systemName: star.systemName,
-      spectral: formatStarSpectralCode(star),
+      spectral: formatStarSpectralSummary(star),
       posGal: [...star.posGal]
     };
     galaxyFocusPos = [...star.posGal];
@@ -1537,7 +1537,7 @@ async function boot() {
           hoverMote = res ? {
             index: res.starSys.bodyIndex,
             posGal: [...res.starSys.posGal],
-            spectral: formatStarSpectralCode(res.starSys)
+            spectral: formatStarSpectralSummary(res.starSys)
           } : null;
         })
         .catch(() => {});

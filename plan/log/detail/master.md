@@ -884,6 +884,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **163/163 passing** (`1.73s`); `npm run build:pages` OK (`docs/` verified, `1.20s`, `7665.1 KiB`, `index-CIAaCYYV.js` `393.57 kB` / `128.87 kB` gzip, `index-CJbOTrs6.css` `12.45 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/15c-field-workshop-on-surface.png`** (emerald `Ascent: Δv 2.45 km/s · TWR 19.8× (Go)`!), **`05-planet-closeup-true-scale.png`** (`Norma-367 b-I` & `c-I` ember `Tidal` pills!), and **`04-system-preview-true-scale.png`** (`Eridani-665 c-I [HZ] [5:2] [Tidal] Moon`!).
 - **Next (Milestone 80 candidates):** Surface waypoint ETA live visual polish check, extract pure `SYSTEM_PREVIEW` / `PROBE_PLAY` body-list badge helpers or frame telemetry helpers from `src/main.js`, inspect `15f` & `15d` & `02` for subtle visual refinements as we enter the final ~2.5h of the 12h campaign.
 
+## Milestone 80 — Rigidity-Scaled Tidal Love Number k₂, Multi-Star Mote Reticles & Container Auto-Scroll (Deploy #77)
+- **Changes:**
+  - `src/core/orbitalTelemetry.js`, `src/ui/hudController.js`: Replaced flat rocky `k₂ = 0.3, Q = 100` with elastic rigidity-scaled Love number `k₂ = min(0.35, 1.5 / (1 + 19*3e10 / (2*rho*g*R)))` and `Q = 50` (envelope worlds `k₂ = 0.5, Q = 1e4`), exposed `loveNumberK2`, and lowered `.tidal-badge` display threshold `0.25 -> 0.15 W/m²`.
+  - `src/main.js`: Switched live 3D spiral-galaxy mote reticle & selection toast spectral strings to `formatStarSpectralSummary` so binary/trinary systems display `DA-WD + A4V` right on the galaxy mote.
+  - `src/ui/hudController.js`: Added container-only `scrollSelectedIntoList(listEl, selectedBtn)` using `getBoundingClientRect()` + `listEl.scrollTop` (zero `scrollIntoView()` viewport shift) across `GALAXY_SELECT` `starList`, `SYSTEM_PREVIEW` `bodyList`, and `PROBE_PLAY` `targetList`.
+  - `tests/unit/orbitalTelemetry.test.mjs`: Added strength-dominated `45 km` asteroid (`loveNumberK2 < 0.001`, `tidallyLocked === false`), Earth (`loveNumberK2 > 0.25`), and Io (`tidalFluxWM2 > 0.15`) assertions.
+- **Verification:** `npm test` **163/163 passing** (`1.97s`); `npm run build:pages` OK (`docs/` verified, `1.10s`, `7665.6 KiB`, `index-DNSkQEpf.js` `394.05 kB` / `129.12 kB` gzip, `index-CJbOTrs6.css` `12.45 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/14-asteroid-jagged-closeup.png`** (`Belt Ore Cluster 1` auto-scrolled into view, bogus `· Locked` eliminated!), **`08g-deep-core-harvester-subneptune-skim.png`** (`Lyra-577 d` auto-scrolled cleanly into highlight!), and **`10-multiplayer-two-tabs.png`** (`Carina-907 · DA-WD + A4V` on the 3D mote reticle!).
+- **Next (Milestone 81 candidates):** Check `08b`/`08c` `galaxy` / `star` / `surface` minor polish, consider extracting pure `renderSystemPreview` badge builder or frame helper from `src/main.js`, and keep refining physics/UX cleanly through `>= 2027-01-01T09:24:18-09:00`.
+
 
 
 

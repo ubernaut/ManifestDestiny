@@ -81,6 +81,24 @@ function el(tag, className = '', text = '') {
   return node;
 }
 
+function scrollSelectedIntoList(listEl, selectedBtn) {
+  if (!listEl || !selectedBtn) return;
+  requestAnimationFrame(() => {
+    if (!listEl.clientHeight) return;
+    const listRect = listEl.getBoundingClientRect();
+    const btnRect = selectedBtn.getBoundingClientRect();
+    const top = (btnRect.top - listRect.top) + listEl.scrollTop;
+    const bottom = top + btnRect.height;
+    const viewTop = listEl.scrollTop;
+    const viewBottom = viewTop + listEl.clientHeight;
+    if (top < viewTop) {
+      listEl.scrollTop = Math.max(0, top - 4);
+    } else if (bottom > viewBottom) {
+      listEl.scrollTop = Math.max(0, bottom - listEl.clientHeight + 4);
+    }
+  });
+}
+
 function appendIsotopeLine(parentEl, inventorySnap) {
   const iso = formatIsotopeLine(inventorySnap);
   if (!iso) return;
@@ -535,6 +553,7 @@ export function createHudController({
     starList.style.maxHeight = '215px';
     const renderSortedStarList = () => {
       starList.replaceChildren();
+      let selectedStarBtn = null;
       for (const s of sortStarCatalog(starSystems, starSortMode)) {
         const isSel = s.id === selectedStarId;
         const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
@@ -547,8 +566,10 @@ export function createHudController({
         top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(pStar.massSolar || 1).toFixed(2)} M☉`));
         btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${formatStarArchLabel(s.architecture)} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
         btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
+        if (isSel) selectedStarBtn = btn;
         starList.append(btn);
       }
+      scrollSelectedIntoList(starList, selectedStarBtn);
     };
     for (const smOpt of [
       { id: 'default', label: 'Catalog' },
@@ -673,8 +694,10 @@ export function createHudController({
         bodyList.append(el('div', 'muted', 'No matching worlds in this system.'));
         return;
       }
+      let selectedBodyBtn = null;
       for (const b of filtered) {
-        const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+        const isSel = b.id === selectedBodyId;
+        const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
         btn.dataset.testid = `body-${b.id}`;
         const hzClass = classifyBodyHabitableZone(b, hz, bodies);
         const top = el('div', 'item-top');
@@ -699,7 +722,7 @@ export function createHudController({
           rightMeta.append(mmrBadge);
         }
         const bDyn = !b.isStar ? computeBodyDynamicalMetrics(b, bodies) : null;
-        if ((bDyn?.tidalFluxWM2 || 0) >= 0.25) {
+        if ((bDyn?.tidalFluxWM2 || 0) >= 0.15) {
           const tW = Number(bDyn.tidalHeatingW) || 0;
           const twStr = tW >= 1e12 ? `${(tW / 1e12).toFixed(1)} TW` : `${(tW / 1e9).toFixed(1)} GW`;
           const fluxStr = bDyn.tidalFluxWM2 >= 10 ? Math.round(bDyn.tidalFluxWM2) : bDyn.tidalFluxWM2.toFixed(2);
@@ -711,8 +734,10 @@ export function createHudController({
         top.append(el('span', '', b.name || b.id), rightMeta);
         btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
         btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+        if (isSel) selectedBodyBtn = btn;
         bodyList.append(btn);
       }
+      scrollSelectedIntoList(bodyList, selectedBodyBtn);
     };
     for (const bfOpt of [
       { id: 'all', label: 'All' },
@@ -1101,8 +1126,10 @@ export function createHudController({
         targetList.append(el('div', 'muted', 'No matching targets.'));
         return;
       }
+      let selectedNavBtn = null;
       for (const b of navBodies) {
-        const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
+        const isSel = b.id === selectedBodyId;
+        const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
         btn.dataset.testid = `nav-${b.id}`;
         const top = el('div', 'item-top');
         top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
@@ -1113,8 +1140,10 @@ export function createHudController({
         const bMultStr = bProf?.orbitalRateMultiplier ? ` · ${bProf.orbitalRateMultiplier.toFixed(1)}×` : '';
         btn.append(top, el('span', 'item-sub', `${bElemStr}${bMultStr}`));
         btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
+        if (isSel) selectedNavBtn = btn;
         targetList.append(btn);
       }
+      scrollSelectedIntoList(targetList, selectedNavBtn);
     };
     for (const nfOpt of [
       { id: 'all', label: 'All' },

@@ -944,11 +944,13 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
   const hillInRadii = rBodyM > 0 ? hillRadiusM / rBodyM : 0;
   const rocheInRadii = rBodyM > 0 ? rocheLimitM / rBodyM : 0;
 
-  // Peale (1977) / Gladman et al. (1996) tidal despinning timescale from canonical 12 h primordial spin
+  // Peale (1977) / Gladman et al. (1996) tidal despinning timescale with elastic rigidity Love number k2
   const clsLower = String(body.planetClass || '').toLowerCase();
   const isEnvelopeWorld = rBodyM >= 1.6e7 || /gas|jupiter|neptune|hycean|ice-giant/.test(clsLower);
-  const qFactor = isEnvelopeWorld ? 1e4 : 100;
-  const k2 = isEnvelopeWorld ? 0.5 : 0.3;
+  const gSurfMS2 = (mBodyKg > 0 && rBodyM > 0) ? (G_SI * mBodyKg) / (rBodyM * rBodyM) : 0;
+  const rigidityTerm = (19 * 3e10) / Math.max(1, 2 * bulkDensityKgM3 * gSurfMS2 * rBodyM);
+  const k2 = isEnvelopeWorld ? 0.5 : Math.min(0.35, 1.5 / (1 + rigidityTerm));
+  const qFactor = isEnvelopeWorld ? 1e4 : 50;
   const inertiaC = isEnvelopeWorld ? 0.26 : 0.35;
   const omega0 = (2 * Math.PI) / (12 * 3600);
   const tidalLockTimeS = (mBodyKg > 0 && rBodyM > 0)
@@ -975,6 +977,7 @@ export function computeBodyDynamicalMetrics(body, bodies = []) {
     rocheInRadii,
     bulkDensityKgM3,
     isMoon,
+    loveNumberK2: k2,
     tidalLockTimeS,
     tidalLockTimeGyr,
     tidallyLocked,
