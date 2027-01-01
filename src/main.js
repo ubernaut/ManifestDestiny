@@ -69,6 +69,7 @@ import {
   buildTransferArcPoints,
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
+import { computeProbeOrbitalTelemetry } from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -1051,6 +1052,7 @@ async function boot() {
       || null;
     const sysId = systemSim?.getSystemSummary()?.systemId || null;
     const tgtBody = systemSim ? systemSim.getBodyById(probeState.targetBodyId || state.selectedBodyId) : null;
+    const orbitalTelemetry = tgtBody ? computeProbeOrbitalTelemetry(probeState, tgtBody) : null;
     const targetRangeLabel = (state.phase === GAME_PHASES.PROBE_PLAY && tgtBody)
       ? (() => {
           const bp = bodyPositionM(tgtBody);
@@ -1100,6 +1102,7 @@ async function boot() {
       capabilities: workshopBridge.getCapabilities(),
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
+      orbitalTelemetry,
       mission: computeMissionState(),
       forceRebuild
     };
@@ -1420,6 +1423,10 @@ async function boot() {
       coolingProgress: systemSim?.getCoolingProgress() ?? 0,
       inspection: planetInspector.getState(),
       probe: { ...probeState, posM: [...probeState.posM], velMS: [...probeState.velMS] },
+      orbitalTelemetry: (() => {
+        const tgt = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        return tgt ? computeProbeOrbitalTelemetry(probeState, tgt) : null;
+      })(),
       inventory: inventory.snapshot(),
       workshopParts: workshopBridge.getAssembly().parts.length,
       workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
@@ -2481,6 +2488,21 @@ async function boot() {
 
       const landedBody = systemSim?.getBodyById(sm.getState().selectedBodyId) || sState.bodySpec || null;
       const skyEphemeris = computeSurfaceSkyBodies(landedBody, systemSim?.getBodies() || [], { skyDistM: 2800 });
+      for (const s of skyEphemeris.skySpheres) {
+        if (s.kind !== 0 && s.kind !== 2 && s.id !== skyEphemeris.sunSkyBody?.id) continue;
+        const isStarSky = s.kind === 0 || s.id === skyEphemeris.sunSkyBody?.id;
+        surfaceMarkers.push({
+          kind: 'sky',
+          label: `${s.name} · ${formatTargetRangeM(s.distM)}`,
+          color: isStarSky ? '#ffefc8' : '#cfe5ff',
+          borderColor: isStarSky ? 'rgba(255,212,130,0.4)' : 'rgba(130,178,255,0.35)',
+          posChart: [
+            eyeSurf[0] + s.posOffset[0],
+            eyeSurf[1] + s.posOffset[1] + s.radius * 0.08,
+            eyeSurf[2] + s.posOffset[2]
+          ]
+        });
+      }
 
       lastRenderFrame = renderer.renderSurfaceScene({
         eye: eyeSurf,

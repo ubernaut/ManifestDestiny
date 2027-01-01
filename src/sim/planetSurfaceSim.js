@@ -228,7 +228,7 @@ export function computeSurfaceSkyBodies(landedBody, allBodies = [], { skyDistM =
     ];
   }
   refUp = norm3(refUp);
-  const elevTilt = vParentWorld ? 0.28 : 0.44;
+  const elevTilt = vParentWorld ? 0.18 : 0.36;
   const ct = Math.cos(elevTilt);
   const st = Math.sin(elevTilt);
   const fwdHorz = norm3([
@@ -283,6 +283,8 @@ export function computeSurfaceSkyBodies(landedBody, allBodies = [], { skyDistM =
     const col1 = other.isStar ? [1.0, 0.96, 0.88] : (other.color1 || [0.36, 0.30, 0.24]);
     const rec = {
       id: other.id,
+      name: other.name || other.id,
+      distM,
       posOffset,
       dirLocal,
       radius,

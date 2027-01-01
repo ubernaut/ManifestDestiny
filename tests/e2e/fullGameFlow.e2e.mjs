@@ -274,6 +274,15 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.screenshot({ path: `${shotDir}/15b-mobile-surface-layout.png` });
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.waitForTimeout(250);
+    await page.getByTestId('open-workshop').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'WORKSHOP_BUILD', { timeout: 15_000 });
+    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    await page.waitForTimeout(350);
+    await expect(page.getByTestId('fab-planetary-core-drill')).toBeVisible({ timeout: 5_000 });
+    await page.screenshot({ path: `${shotDir}/15c-field-workshop-on-surface.png` });
+    await page.getByTestId('close-workshop').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 15_000 });
+    await page.waitForTimeout(250);
     await page.getByTestId('launch-to-orbit').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
     await page.waitForTimeout(400);

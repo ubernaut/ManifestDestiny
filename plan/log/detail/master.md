@@ -302,6 +302,21 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **65/65 passing**; `npm run build:pages` OK (`docs/` verified, `7553.8 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`** & **`15b-mobile-surface-layout.png`** (massive sunlit banded gas giant **`Norma-367 b`** looming majestically above the jagged moon horizon on both desktop AND mobile!).
 - **Next (Milestone 23 candidates):** Slight `elevTilt` adjustment (`0.28 → 0.16`) so the full banded gas giant disk clears the topbar cleanly in `15-planet-surface-landed.png`; Workshop live build E2E check for `planetary-core-drill` / `surface-geology-lander`; code-splitting / lazy-chunk warning review.
 
+### Milestone 23 — Surface Sky Labels, Topbar Tag Clamping, Keplerian Orbital Telemetry & Field Workshop E2E (Deploy #22)
+
+- **Surface sky framing & labels (`src/sim/planetSurfaceSim.js`, `src/main.js`, `src/ui/reticleOverlay.js`):**
+  - Lowered `elevTilt` (`0.28 → 0.18` with parent giant, `0.44 → 0.36` otherwise) so banded giant disks clear the topbar more cleanly while staying well above the horizon (`sin(0.18) = 0.179 > 0.15`).
+  - Added `name` and `distM` to `skySpheres` records and pushed subtle `kind: 'sky'` markers for host stars and gas giants on `PLANET_SURFACE` (`Norma-367 b (Gas Giant) · 374.4 Mm`).
+  - Fixed topbar label clipping caught during visual audit by clamping `drawTag` initial `ty` to `[minTop, maxTop]` (`58 px` desktop / `96 px` mobile) and anchoring sky labels near `+0.08 * radius`, cleanly fixing both `15-planet-surface-landed.png` and `06-probe-4m-true-scale.png` (`Belt Asteroid Cluster` label).
+- **First-principles Keplerian orbital telemetry (`src/core/orbitalTelemetry.js`, `src/main.js`, `src/ui/hudController.js`):**
+  - Added pure DOM-free `computeProbeOrbitalTelemetry(probeState, targetBody)` computing `distM`, `altitudeM`, `localG`, `vCircMS`, `vEscMS`, `vRelMS`, and `regime` (`Bound Orbit` vs `Hyperbolic Escape`).
+  - Wired into `buildHudContext`, `window.__manifestDestiny.getState()`, and a crisp 1-line readout inside `VNProbe Flight` (`v_circ 0.79 km/s · v_esc 1.12 km/s · Bound Orbit`).
+- **Tests (`tests/unit/orbitalTelemetry.test.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Verified exact Earth 400 km LEO kinematics (`v_circ ≈ 7.67 km/s`, `v_esc ≈ 10.85 km/s`, `localG ≈ 8.69 m/s²`), relative-velocity hyperbolic escape detection, and null/inside-radius clamping.
+  - Added on-surface Field Workshop E2E flow asserting `fab-planetary-core-drill` visibility and clean `WORKSHOP_BUILD → PLANET_SURFACE` round-trip (`15c-field-workshop-on-surface.png`).
+- **Verification:** `npm test` **68/68 passing**; `npm run build:pages` OK (`docs/` verified, `7555.7 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`**, **`15c-field-workshop-on-surface.png`**, and **`06-probe-4m-true-scale.png`**.
+- **Next (Milestone 24 candidates):** Live Workshop build/refit verification for `planetary-core-drill` / `surface-geology-lander` + visual audit of lander geometry on terrain; carbon (`SiC`/graphite) world SPH visual audit; surface atmospheric horizon haze & ring-arc polish; WebGPU resource-disposal/memory stress audit & Vite chunk-splitting review.
+
 
 
 

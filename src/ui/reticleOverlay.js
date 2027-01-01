@@ -167,9 +167,11 @@ export function createReticleOverlay(canvasEl) {
       const h = 15;
       const maxRight = widthCss > 920 ? widthCss - (rightPanelWide ? 366 : 304) : widthCss - 10;
       const minLeft = widthCss > 920 ? 304 : 10;
-      if (!force && (x < minLeft - 4 || x > maxRight + 4)) return false;
+      const minTop = widthCss > 920 ? 58 : 96;
+      const maxTop = Math.max(minTop, heightCss - 60 - h);
+      if (!force && (x < minLeft - 4 || x > maxRight + 4 || y < -8 || y > heightCss + 8)) return false;
       let tx = x;
-      let ty = y - h * 0.5;
+      let ty = Math.max(minTop, Math.min(maxTop, y - h * 0.5));
       if (tx + w > maxRight) tx = x - w - 16;
       if (tx + w > maxRight) tx = maxRight - w;
       if (tx < minLeft) tx = minLeft;
@@ -178,7 +180,7 @@ export function createReticleOverlay(canvasEl) {
         const offsets = [0, -18, 18, -36, 36, -54, 54];
         let placed = false;
         for (const off of offsets) {
-          const candY = Math.max(44, Math.min(heightCss - 60 - h, ty + off));
+          const candY = Math.max(minTop, Math.min(maxTop, ty + off));
           const cand = { x: tx, y: candY, w, h };
           if (!overlapsAny(cand, placedBoxes)) {
             box = cand;
@@ -502,11 +504,19 @@ export function createReticleOverlay(canvasEl) {
       }
     }
 
-    // 3d. Surface mineral outcrop & deployed outpost beacon range tags
+    // 3d. Surface mineral outcrop, outpost beacon & celestial sky body range tags
     if (surfaceMarkers.length > 0) {
       for (const sm of surfaceMarkers) {
         const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
         if (!pt) continue;
+        if (sm.kind === 'sky') {
+          ctx.fillStyle = sm.color || '#cfe5ff';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          drawTag(sm.label, pt.x + 8, pt.y, sm.color || '#dbeeff', sm.borderColor || 'rgba(130,178,255,0.32)');
+          continue;
+        }
         const isBeacon = sm.kind === 'beacon';
         ctx.fillStyle = sm.color || (isBeacon ? '#fbbf24' : '#4ec8ff');
         ctx.beginPath();
