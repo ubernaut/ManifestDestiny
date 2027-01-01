@@ -188,6 +188,22 @@ test('formatSurfaceSiteLine, formatProbeTargetLine, formatOrbitalDisplay, and fo
   assert.equal(escLine.text, 'v_c 8.35 · v_e 11.80 km/s · Escape');
   assert.ok(escLine.text.length <= 38);
 
+  const dayEc = formatOrbitalDisplay(
+    { vCircMS: 7670, vEscMS: 10840, eccentricity: 0.002, periapsisAltM: 400_000, apoapsisAltM: 405_000, orbitalPeriodS: 5545, regime: 'Bound Orbit' },
+    null,
+    null,
+    { hasEclipseOnOrbit: true, currentlyEclipsed: false, eclipseFractionOfOrbit: 0.35, eclipseDurationS: 1940, timeToNextEclipseS: 800, timeToExitEclipseS: 0 }
+  );
+  assert.match(dayEc.title, /Shadow 35% \(.*next in .*\)/);
+
+  const nightEc = formatOrbitalDisplay(
+    { vCircMS: 7670, vEscMS: 10840, eccentricity: 0.002, periapsisAltM: 400_000, apoapsisAltM: 405_000, orbitalPeriodS: 5545, regime: 'Bound Orbit' },
+    null,
+    null,
+    { hasEclipseOnOrbit: true, currentlyEclipsed: true, eclipseFractionOfOrbit: 0.35, eclipseDurationS: 1940, timeToNextEclipseS: 0, timeToExitEclipseS: 620 }
+  );
+  assert.match(nightEc.title, /In Shadow \(exits in .*\)/);
+
   const normCargo = formatCargoBayRatioLine({ totalMassKg: 50_000, maxCapacityKg: 100_000 });
   assert.equal(normCargo.overCap, false);
   assert.equal(normCargo.pctClamped, 50);

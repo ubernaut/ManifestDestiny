@@ -26,6 +26,7 @@ export function buildProbeFlightSceneOverlays({
   selfPeerId = null,
   sysIdNow = null,
   eclipse = null,
+  orbitEclipse = null,
   getBodyByIdFn = () => null
 }) {
   const lineVerts = [];
@@ -65,9 +66,13 @@ export function buildProbeFlightSceneOverlays({
         for (let k = 0; k < kep.pointsM.length - 1; k += 1) {
           const a0 = projectTrueScaleBodyToChart(kep.pointsM[k], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
           const a1 = projectTrueScaleBodyToChart(kep.pointsM[k + 1], 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+          const inShadowSeg = Boolean(orbitEclipse?.eclipsedFlags?.[k]);
+          const cr = inShadowSeg ? 0.42 : 0.22;
+          const cg = inShadowSeg ? 0.60 : 0.96;
+          const cb = inShadowSeg ? 1.0 : 0.72;
           lineVerts.push(
-            a0[0], a0[1], a0[2], 0.22, 0.96, 0.72, alpha,
-            a1[0], a1[1], a1[2], 0.22, 0.96, 0.72, alpha
+            a0[0], a0[1], a0[2], cr, cg, cb, alpha,
+            a1[0], a1[1], a1[2], cr, cg, cb, alpha
           );
         }
         if (cam.log10SpanM >= 3.8 || kep.eccentricity > 0.04) {

@@ -78,6 +78,32 @@ test('buildProbeFlightSceneOverlays builds arc, Keplerian ring, umbra cone, flee
   // Orbit ring + apsides + umbra shadow cone + child beam + peer beam all populated
   assert.ok(res.orbitApsides.length === 2);
   assert.ok(res.lineVerts.length > 52 * 14);
+
+  // Shadow segments along Keplerian orbit ring tint shadow-indigo [0.42, 0.60, 1.0]
+  const flags = Array.from({ length: 72 }, (_, i) => i < 36);
+  const shadowRes = buildProbeFlightSceneOverlays({
+    phase: GAME_PHASES.PROBE_PLAY,
+    probeState: { posM: [1.5e11 + 1.5e8, 0, 0], velMS: [0, 0, 13_000 + 29_000], freeOrbit: true },
+    targetBody: planet,
+    primaryStar: star,
+    starPosM: [0, 0, 0],
+    projectedById,
+    cam: { focusWorldM: [1.5e11 + 1.5e8, 0, 0], eyeChart: [0, 0, 12], chartScaleM: 1e7, log10SpanM: 8.0 },
+    followProbeCamera: true,
+    orbitEclipse: { hasEclipseOnOrbit: true, eclipsedFlags: flags },
+    getBodyByIdFn: (id) => (id === 'p1' ? planet : null)
+  });
+  let shadowVerts = 0;
+  let sunlitVerts = 0;
+  for (let i = 0; i < shadowRes.lineVerts.length; i += 14) {
+    const r = shadowRes.lineVerts[i + 3];
+    const g = shadowRes.lineVerts[i + 4];
+    const b = shadowRes.lineVerts[i + 5];
+    if (Math.abs(r - 0.42) < 1e-4 && Math.abs(g - 0.60) < 1e-4 && Math.abs(b - 1.0) < 1e-4) shadowVerts += 1;
+    if (Math.abs(r - 0.22) < 1e-4 && Math.abs(g - 0.96) < 1e-4 && Math.abs(b - 0.72) < 1e-4) sunlitVerts += 1;
+  }
+  assert.equal(shadowVerts, 36);
+  assert.equal(sunlitVerts, 36);
 });
 
 test('formatSurfaceStatusLine and formatSurfacePressureLine stay single-line (<= 40 chars)', () => {

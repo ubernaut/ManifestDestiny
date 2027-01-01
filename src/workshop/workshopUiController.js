@@ -125,6 +125,7 @@ export function createWorkshopUiController({
   onReturnToFlight,
   onSelectPart,
   onShareBlueprint,
+  onJettisonExcessCargo = null,
   onBuildBlocked,
   showToast
 }) {
@@ -225,6 +226,16 @@ export function createWorkshopUiController({
       thermSummaryEl,
       cargoSummaryEl
     );
+    if (cargoSummary.overCap && onJettisonExcessCargo) {
+      const jetBtn = el('button', 'btn warn', `Jettison Excess (${formatMassKg(invSnap.totalMassKg - invSnap.maxCapacityKg)})`);
+      jetBtn.dataset.testid = 'jettison-excess-cargo';
+      jetBtn.style.marginTop = '3px';
+      jetBtn.addEventListener('click', () => {
+        onJettisonExcessCargo();
+        render();
+      });
+      summary.append(jetBtn);
+    }
     const shareRow = el('div', 'btn-row');
     const shareBtn = el('button', 'btn', 'Share Mesh');
     shareBtn.dataset.testid = 'ws-share-blueprint';

@@ -22,7 +22,7 @@ import {
   idealBodyFramingLog10Span,
   projectTrueScaleBodyToChart
 } from './core/continuousCamera.js';
-import { createElementalInventory } from './sim/resourceEconomy.js';
+import { createElementalInventory, formatMassKg } from './sim/resourceEconomy.js';
 import {
   computeAssemblyAftNozzleOffsetM,
   computeAssemblyBottomClearanceM,
@@ -91,6 +91,7 @@ import {
   computeAtmosphericEntryProfile,
   computeCircularizeVelocityMS,
   computeLocalStellarFluxWM2,
+  computeOrbitEclipsePrediction,
   computeSolarRadiationPressureAccel,
   computeStellarEclipseState,
   formatDurationS,
@@ -387,11 +388,22 @@ async function boot() {
     });
   }
 
+  function handleJettisonExcessCargo() {
+    const res = inventory.trimExcessCargo(1.0);
+    if (res.jettisonedKg > 0) {
+      persistProgressNow();
+      workshopUi.render();
+      hudRef?.update(buildHudContext(true));
+      hudRef?.showToast(`Jettisoned ${formatMassKg(res.jettisonedKg)} surplus bulk ore (rare elements preserved)`, 'info', 3000);
+    }
+  }
+
   const workshopUi = createWorkshopUiController({
     bridge: workshopBridge,
     inventory,
     getLocalFluxWM2: () => getCurrentLocalSolarFluxWM2(),
     getSystemBodies: () => (systemSim ? systemSim.getBodies() : []),
+    onJettisonExcessCargo: handleJettisonExcessCargo,
     onTrackMiningTarget: (rec) => {
       if (!rec?.bodyId || !systemSim) return;
       workshopBridge.stopLivePhysicsTest();
@@ -870,6 +882,7 @@ async function boot() {
     rootEl: hudRoot,
     workshopMountEl: workshopUi.el,
     callbacks: {
+      onJettisonExcessCargo: handleJettisonExcessCargo,
       onSkipBigBang: async () => {
         if (sm.getState().phase !== GAME_PHASES.BIG_BANG) return;
         await cosmologySim.skipTo16Gyr();
@@ -1258,6 +1271,7 @@ async function boot() {
       capabilities: tel.capabilities,
       localSolarFluxWM2: tel.localSolarFluxWM2,
       eclipse: tel.eclipse,
+      orbitEclipse: tel.orbitEclipse,
       probeThermal: tel.probeThermal,
       propulsionBudget: tel.propulsionBudget,
       hohmannTransfer: tel.hohmannTransfer,
@@ -1587,6 +1601,7 @@ async function boot() {
         capabilities: tel.capabilities,
         localSolarFluxWM2: tel.localSolarFluxWM2,
         eclipse: tel.eclipse,
+        orbitEclipse: tel.orbitEclipse,
         probeThermal: tel.probeThermal,
         propulsionBudget: tel.propulsionBudget,
         hohmannTransfer: tel.hohmannTransfer,
@@ -2074,6 +2089,9 @@ async function boot() {
           : 0;
         const netSnap = net.getSnapshot();
         const eclipseNow = computeStellarEclipseState(probeState.posM, bodies);
+        const orbitEclipseNow = (phase === GAME_PHASES.PROBE_PLAY && targetBody && !targetBody.isStar)
+          ? computeOrbitEclipsePrediction(probeState, targetBody, bodies)
+          : null;
         const probeOverlays = buildProbeFlightSceneOverlays({
           phase,
           probeState,
@@ -2088,6 +2106,7 @@ async function boot() {
           selfPeerId: net.peerId,
           sysIdNow,
           eclipse: eclipseNow,
+          orbitEclipse: orbitEclipseNow,
           getBodyByIdFn: (id) => systemSim.getBodyById(id)
         });
         const probeRenderPosChart = probeOverlays.probeRenderPosChart;

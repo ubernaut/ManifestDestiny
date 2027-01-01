@@ -1,6 +1,8 @@
 // First-principles two-body Keplerian orbital telemetry & inverse-square stellar irradiance
 // for VNProbe relative to its system stars and target body.
 // Pure DOM-free module suitable for HUD telemetry, Workshop physics, and Node unit tests.
+import { buildKeplerianOrbitPointsM } from './orbitalTrajectories.js';
+
 export const G_SI = 6.67430e-11;
 export const G0_SI = 9.80665;
 export const R_GAS_SI = 8.314462618;
@@ -635,10 +637,14 @@ export function buildProbeTelemetryBundle({
     massKg: totalMassKg,
     reflectivity: 0.65
   });
+  const orbitEclipse = (!isSurfacePhase && probeState && targetBody && !targetBody.isStar)
+    ? computeOrbitEclipsePrediction(probeState, targetBody, bodies)
+    : null;
 
   return Object.freeze({
     localSolarFluxWM2,
     eclipse,
+    orbitEclipse,
     capabilities,
     orbitalTelemetry,
     probeThermal,
@@ -646,5 +652,86 @@ export function buildProbeTelemetryBundle({
     hohmannTransfer,
     surfaceAtmoProfile,
     solarRadiationAccel
+  });
+}
+
+/**
+ * Predicts eclipse duration, fraction of orbit, and forward countdown along the
+ * probe's bound Keplerian orbit by sampling `computeStellarEclipseState`.
+ */
+export function computeOrbitEclipsePrediction(probeState, targetBody, bodies = [], { segments = 72 } = {}) {
+  if (!probeState || !targetBody || targetBody.isStar || !Array.isArray(bodies) || bodies.length === 0) {
+    return null;
+  }
+  const ot = computeProbeOrbitalTelemetry(probeState, targetBody);
+  if (!ot || !Number.isFinite(ot.orbitalPeriodS) || ot.orbitalPeriodS <= 0 || ot.eccentricity >= 0.92 || ot.periapsisAltM <= 0) {
+    return null;
+  }
+  const kep = buildKeplerianOrbitPointsM(probeState, targetBody, { segments });
+  if (!kep || !Array.isArray(kep.pointsM) || kep.pointsM.length < 4) return null;
+
+  const n = kep.pointsM.length - 1;
+  const px = Number(probeState.posM?.[0]) || 0;
+  const py = Number(probeState.posM?.[1]) || 0;
+  const pz = Number(probeState.posM?.[2]) || 0;
+  const eclipsedFlags = new Array(n);
+  let eclipsedCount = 0;
+  let startIdx = 0;
+  let bestD2 = Infinity;
+
+  for (let k = 0; k < n; k += 1) {
+    const pt = kep.pointsM[k];
+    const ec = computeStellarEclipseState(pt, bodies);
+    const inShadow = Boolean(ec.inUmbra || ec.inPenumbra);
+    eclipsedFlags[k] = inShadow;
+    if (inShadow) eclipsedCount += 1;
+    const dx = pt[0] - px;
+    const dy = pt[1] - py;
+    const dz = pt[2] - pz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      startIdx = k;
+    }
+  }
+
+  const hasEclipseOnOrbit = eclipsedCount > 0;
+  const eclipseFractionOfOrbit = eclipsedCount / n;
+  const eclipseDurationS = eclipseFractionOfOrbit * ot.orbitalPeriodS;
+  const currentlyEclipsed = Boolean(eclipsedFlags[startIdx]);
+  let timeToNextEclipseS = null;
+  let timeToExitEclipseS = null;
+
+  if (currentlyEclipsed) {
+    timeToNextEclipseS = 0;
+    let exitStep = n;
+    for (let step = 1; step <= n; step += 1) {
+      if (!eclipsedFlags[(startIdx + step) % n]) {
+        exitStep = step;
+        break;
+      }
+    }
+    timeToExitEclipseS = (exitStep / n) * ot.orbitalPeriodS;
+  } else if (hasEclipseOnOrbit) {
+    timeToExitEclipseS = 0;
+    let nextStep = n;
+    for (let step = 1; step <= n; step += 1) {
+      if (eclipsedFlags[(startIdx + step) % n]) {
+        nextStep = step;
+        break;
+      }
+    }
+    timeToNextEclipseS = (nextStep / n) * ot.orbitalPeriodS;
+  }
+
+  return Object.freeze({
+    hasEclipseOnOrbit,
+    currentlyEclipsed,
+    eclipseFractionOfOrbit,
+    eclipseDurationS,
+    timeToNextEclipseS,
+    timeToExitEclipseS,
+    orbitalPeriodS: ot.orbitalPeriodS,
+    eclipsedFlags: Object.freeze(eclipsedFlags)
   });
 }

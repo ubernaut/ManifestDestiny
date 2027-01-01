@@ -128,7 +128,19 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
   });
   await page.waitForTimeout(250);
   await expect(page.getByTestId('ws-cargo-summary')).toContainText('OVER');
+  await expect(page.getByTestId('jettison-excess-cargo')).toBeVisible();
   await page.screenshot({ path: 'test-results/screenshots/08h-alon-recon-scout-workshop.png' });
+
+  // Verify smart bulk-first jettison restores cargo <= capacity while preserving rare Au / U-235
+  const preJet = await page.evaluate(() => window.__manifestDestiny.inventory.snapshot());
+  await page.getByTestId('jettison-excess-cargo').click();
+  await page.waitForTimeout(200);
+  const postJet = await page.evaluate(() => window.__manifestDestiny.inventory.snapshot());
+  expect(postJet.totalMassKg).toBeLessThanOrEqual(postJet.maxCapacityKg + 1);
+  expect(postJet.elementsKg.Au || 0).toBeGreaterThanOrEqual((preJet.elementsKg.Au || 0) - 1e-6);
+  expect(postJet.isotopesKg['U-235'] || 0).toBeGreaterThanOrEqual((preJet.isotopesKg['U-235'] || 0) - 1e-6);
+  await expect(page.getByTestId('ws-cargo-summary')).not.toContainText('OVER');
+  await expect(page.getByTestId('jettison-excess-cargo')).toHaveCount(0);
 
   expect(errors, `Ship classes & Sub-Neptune E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

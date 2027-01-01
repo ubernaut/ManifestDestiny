@@ -367,6 +367,65 @@ export function createElementalInventory(initialElementsKg = {}, {
     emit();
   }
 
+  /**
+   * Trims surplus elemental cargo down to `capacityKg * targetFraction` using
+   * bulk-first water-filling so rare trace elements and isotopes are preserved.
+   */
+  function trimExcessCargo(targetFraction = 1.0) {
+    const frac = Math.max(0, Math.min(1, Number(targetFraction) ?? 1.0));
+    const targetMass = capacityKg * frac;
+    const startMass = totalMassKg();
+    let excessKg = startMass - targetMass;
+    if (excessKg <= MASS_EPS_KG) {
+      return { jettisonedKg: 0, remainingMassKg: startMass, jettisonedElementsKg: {} };
+    }
+    const sorted = Object.entries(elements)
+      .filter(([, kg]) => kg > MASS_EPS_KG)
+      .sort((a, b) => b[1] - a[1]);
+    const jettisonedElementsKg = {};
+    let idx = 0;
+    while (excessKg > MASS_EPS_KG && idx < sorted.length) {
+      const curLevel = sorted[idx][1];
+      let endIdx = idx + 1;
+      while (endIdx < sorted.length && Math.abs(sorted[endIdx][1] - curLevel) <= 1e-6) {
+        endIdx += 1;
+      }
+      const nextLevel = endIdx < sorted.length ? sorted[endIdx][1] : 0;
+      const tierCount = endIdx;
+      const maxShed = (curLevel - nextLevel) * tierCount;
+      if (maxShed >= excessKg - MASS_EPS_KG) {
+        const perItem = excessKg / tierCount;
+        for (let j = 0; j < tierCount; j += 1) {
+          const sym = sorted[j][0];
+          const shed = Math.min(sorted[j][1], perItem);
+          sorted[j][1] -= shed;
+          jettisonedElementsKg[sym] = (jettisonedElementsKg[sym] || 0) + shed;
+        }
+        excessKg = 0;
+        break;
+      }
+      const perItem = curLevel - nextLevel;
+      for (let j = 0; j < tierCount; j += 1) {
+        const sym = sorted[j][0];
+        sorted[j][1] = nextLevel;
+        jettisonedElementsKg[sym] = (jettisonedElementsKg[sym] || 0) + perItem;
+      }
+      excessKg -= maxShed;
+      idx = endIdx;
+    }
+    for (const [sym, kg] of sorted) {
+      if (kg <= MASS_EPS_KG) delete elements[sym];
+      else elements[sym] = kg;
+    }
+    emit();
+    const remainingMassKg = totalMassKg();
+    return {
+      jettisonedKg: startMass - remainingMassKg,
+      remainingMassKg,
+      jettisonedElementsKg
+    };
+  }
+
   return Object.freeze({
     snapshot,
     totalMassKg,
@@ -376,6 +435,7 @@ export function createElementalInventory(initialElementsKg = {}, {
     addResources,
     consumeForBom,
     refundFromBom,
+    trimExcessCargo,
     hydrate,
     subscribe(listener) {
       listeners.add(listener);

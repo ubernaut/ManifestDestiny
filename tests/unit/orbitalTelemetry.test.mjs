@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -378,4 +378,46 @@ test('computeStellarEclipseState occludes irradiance and SRP in umbra/penumbra w
   const sunlitPos = [auM - 2.0e8, 0, 0];
   assert.equal(computeStellarEclipseState(sunlitPos, [sun, giant]).visibility, 1);
   assert.equal(computeStellarEclipseState([auM, 0, 0], [sun, giant]).visibility, 1);
+});
+
+test('computeOrbitEclipsePrediction predicts equatorial LEO eclipses and zero shadow for polar orbit', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, luminositySolar: 1.0, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const earth = { id: 'earth', isStar: false, massKg: 5.972e24, radiusM: 6_371_000, posM: [auM, 0, 0], velMS: [0, 0, 29_780] };
+  const rLeo = 6_771_000;
+  const vLeo = Math.sqrt((G_SI * earth.massKg) / rLeo);
+
+  // Dayside start in equatorial XZ plane
+  const dayPred = computeOrbitEclipsePrediction(
+    { posM: [auM - rLeo, 0, 0], velMS: [0, 0, 29_780 + vLeo] },
+    earth,
+    [sun, earth]
+  );
+  assert.ok(dayPred);
+  assert.equal(dayPred.hasEclipseOnOrbit, true);
+  assert.equal(dayPred.currentlyEclipsed, false);
+  assert.ok(dayPred.eclipseFractionOfOrbit > 0.25 && dayPred.eclipseFractionOfOrbit < 0.45, `Unexpected frac ${dayPred.eclipseFractionOfOrbit}`);
+  assert.ok(dayPred.eclipseDurationS > 1500 && dayPred.eclipseDurationS < 2600, `Unexpected dur ${dayPred.eclipseDurationS}`);
+  assert.ok(dayPred.timeToNextEclipseS > 0 && dayPred.timeToExitEclipseS === 0);
+
+  // Midnight start inside Earth's umbra
+  const nightPred = computeOrbitEclipsePrediction(
+    { posM: [auM + rLeo, 0, 0], velMS: [0, 0, 29_780 + vLeo] },
+    earth,
+    [sun, earth]
+  );
+  assert.ok(nightPred);
+  assert.equal(nightPred.currentlyEclipsed, true);
+  assert.ok(nightPred.timeToExitEclipseS > 0 && nightPred.timeToNextEclipseS === 0);
+
+  // Terminator polar orbit in YZ plane never crosses Earth's shadow cone
+  const polarPred = computeOrbitEclipsePrediction(
+    { posM: [auM, rLeo, 0], velMS: [0, 0, 29_780 + vLeo] },
+    earth,
+    [sun, earth]
+  );
+  assert.ok(polarPred);
+  assert.equal(polarPred.hasEclipseOnOrbit, false);
+  assert.equal(polarPred.eclipseFractionOfOrbit, 0);
+  assert.equal(polarPred.timeToNextEclipseS, null);
 });

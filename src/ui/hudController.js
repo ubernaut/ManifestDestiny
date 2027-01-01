@@ -23,7 +23,7 @@ function formatOrbitAltKm(altM) {
   return `${Math.round(km).toLocaleString()} km`;
 }
 
-export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = null) {
+export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = null, orbitEclipse = null) {
   if (probeState?.autopilotApproach && probeState?.transferPlan) {
     if (hohmannTransfer) {
       const days = hohmannTransfer.transferTimeDays >= 400
@@ -43,7 +43,14 @@ export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = nu
   const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
     ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)}`
     : `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${shortRegime}`;
-  const title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
+  let title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
+  if (orbitEclipse?.hasEclipseOnOrbit) {
+    if (orbitEclipse.currentlyEclipsed) {
+      title += ` · In Shadow (exits in ${formatDurationS(orbitEclipse.timeToExitEclipseS)})`;
+    } else {
+      title += ` · Shadow ${Math.round(orbitEclipse.eclipseFractionOfOrbit * 100)}% (${formatDurationS(orbitEclipse.eclipseDurationS)}, next in ${formatDurationS(orbitEclipse.timeToNextEclipseS)})`;
+    }
+  }
   return { text, title };
 }
 
@@ -847,7 +854,7 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel, eclipse }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel, eclipse, orbitEclipse }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -891,7 +898,7 @@ export function createHudController({
       stats.append(targetLine);
     }
     if (orbitalTelemetry) {
-      const disp = formatOrbitalDisplay(orbitalTelemetry, probeState, hohmannTransfer);
+      const disp = formatOrbitalDisplay(orbitalTelemetry, probeState, hohmannTransfer, orbitEclipse);
       const orbitLine = el('div', 'item-sub', disp.text);
       orbitLine.id = 'md-probe-live-orbit';
       orbitLine.title = disp.title;
@@ -1004,6 +1011,12 @@ export function createHudController({
     if (cargoRatio.overCap) fill.style.background = '#fbbf24';
     track.append(fill);
     rightPanel.append(track);
+    if (cargoRatio.overCap) {
+      const jetBtn = el('button', 'btn warn', `Jettison Excess (${formatMassKg(inventorySnap.totalMassKg - inventorySnap.maxCapacityKg)})`);
+      jetBtn.dataset.testid = 'jettison-excess-cargo';
+      jetBtn.addEventListener('click', () => callbacks.onJettisonExcessCargo?.());
+      rightPanel.append(jetBtn);
+    }
 
     const entries = Object.entries(inventorySnap.elementsKg || {}).sort((a, b) => b[1] - a[1]);
     if (entries.length === 0) {
@@ -1128,6 +1141,12 @@ export function createHudController({
       if (cargoRatio.overCap) fill.style.background = '#fbbf24';
       track.append(fill);
       rightPanel.append(track);
+      if (cargoRatio.overCap) {
+        const jetBtn = el('button', 'btn warn', `Jettison Excess (${formatMassKg(inventorySnap.totalMassKg - inventorySnap.maxCapacityKg)})`);
+        jetBtn.dataset.testid = 'jettison-excess-cargo';
+        jetBtn.addEventListener('click', () => callbacks.onJettisonExcessCargo?.());
+        rightPanel.append(jetBtn);
+      }
 
       const entries = Object.entries(inventorySnap.elementsKg || {}).sort((a, b) => b[1] - a[1]);
       if (entries.length === 0) {
@@ -1335,7 +1354,8 @@ export function createHudController({
           propulsionBudget: ctx.propulsionBudget || null,
           hohmannTransfer: ctx.hohmannTransfer || null,
           solarRadiationAccel: ctx.solarRadiationAccel || null,
-          eclipse: ctx.eclipse || null
+          eclipse: ctx.eclipse || null,
+          orbitEclipse: ctx.orbitEclipse || null
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
@@ -1392,7 +1412,7 @@ export function createHudController({
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {
-        const disp = formatOrbitalDisplay(ctx.orbitalTelemetry, ctx.probeState, ctx.hohmannTransfer);
+        const disp = formatOrbitalDisplay(ctx.orbitalTelemetry, ctx.probeState, ctx.hohmannTransfer, ctx.orbitEclipse);
         oEl.textContent = disp.text;
         oEl.title = disp.title;
       }

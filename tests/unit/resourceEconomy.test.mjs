@@ -324,3 +324,23 @@ test('all 49 ULG2 materials, 9 blueprints, and 4 ship presets are 100% stoichiom
   );
   assert.equal(res.ok, true, `Expected Fusion Tug refit to succeed, deficits: ${JSON.stringify(res.deficits || [])}`);
 });
+
+test('trimExcessCargo sheds bulk elements via water-filling while preserving rare elements and isotopes', () => {
+  const inv = createElementalInventory(
+    { Fe: 60_000, O: 50_000, Si: 20_000, Au: 50, Nb: 25 },
+    { initialIsotopesKg: { 'U-235': 2 }, maxCapacityKg: 100_000 }
+  );
+  const res = inv.trimExcessCargo(1.0);
+  assert.ok(Math.abs(res.jettisonedKg - 30_075) < 1e-3, `Expected 30075 kg shed, got ${res.jettisonedKg}`);
+  assert.ok(Math.abs(inv.totalMassKg() - 100_000) < 1e-3);
+  const snap = inv.snapshot();
+  assert.equal(snap.elementsKg.Si, 20_000);
+  assert.equal(snap.elementsKg.Au, 50);
+  assert.equal(snap.elementsKg.Nb, 25);
+  assert.equal(snap.isotopesKg['U-235'], 2);
+  // Water-fill lowers Fe and O equally (from 60k+50k=110k down by 30,075 -> 39,962.5 each)
+  assert.ok(Math.abs(snap.elementsKg.Fe - snap.elementsKg.O) < 1e-3);
+
+  const noop = inv.trimExcessCargo(1.0);
+  assert.equal(noop.jettisonedKg, 0);
+});
