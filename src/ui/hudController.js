@@ -239,11 +239,11 @@ export function createHudController({
   helpClose.dataset.testid = 'close-help';
   helpClose.addEventListener('click', () => setHelpVisible(false));
   helpHead.append(helpClose);
-  const sections = [
-    { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; click ANY live star mote (double-click to dive) in a spiral galaxy to collapse its nebula in realtime.' },
-    { title: 'VNProbe Flight & Resource Harvesting', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle mining laser, F follow/overview, G back to galaxy, B toggle Workshop. Xbox gamepads supported automatically. Harvest exact elemental mass before building.' },
-    { title: 'Resource-Gated ULG2 Workshop', text: '49 real ULG2 materials (including SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), isotopes, Wings3D B-rep primitives & Smooth/Hollow ops, live multiphysics DAG testing, material swaps (85% recycle refund), 3 Ship Class Refits, and PeerCompute blueprint sharing.' }
-  ];
+    const sections = [
+      { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then settle to 0.01× drift (or click Freeze) so you can effortlessly click ANY live star mote (double-click to dive).' },
+      { title: '3D SPH Geology & Planetary Landing', text: 'Inspect any rocky planet, moon, or asteroid for real 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land (or Land on Planet Surface) to descend onto the curved GPU terrain clipmap. Click nearby mineral outcrops for autopilot, deploy beacons synced to PeerCompute, L to touchdown/hover, H to core drill at 2.5× rate, and B for the Field Workshop.' },
+      { title: 'VNProbe Flight & Resource-Gated Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle mining laser, F follow/overview, G back to galaxy, B toggle Workshop. 49 real ULG2 materials (SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), Wings3D Smooth/Hollow ops, 3D click-to-select part nudging, 3 Ship Class Refits, and PeerCompute blueprint sharing.' }
+    ];
   helpCard.append(helpHead);
   for (const sec of sections) {
     const box = el('div', 'ws-card');
@@ -725,7 +725,9 @@ export function createHudController({
       leftPanel.append(el('h2', '', 'VNProbe Surface Ops'));
       const stats = el('div', 'ws-card');
       const alt = Number(surfaceState?.altitudeAglM) || 0;
-      const statusTxt = surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING');
+      const statusTxt = surfaceState?.autopilotOutcropId
+        ? 'AUTOPILOT'
+        : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m AGL`),
@@ -751,6 +753,25 @@ export function createHudController({
         }
         mCard.append(mGrid);
         leftPanel.append(mCard);
+      }
+
+      if (surfaceState?.outcrops?.length) {
+        leftPanel.append(el('h3', '', 'Nearby Mineral Outcrops'));
+        const ocList = el('div', 'list-scroll');
+        ocList.style.maxHeight = '98px';
+        for (const oc of surfaceState.outcrops) {
+          const isAp = surfaceState.autopilotOutcropId === oc.id;
+          const isActive = surfaceState.activeOutcrop?.id === oc.id;
+          const oBtn = el('button', `list-item${(isAp || isActive) ? ' selected' : ''}`);
+          oBtn.dataset.testid = `outcrop-${oc.id}`;
+          oBtn.style.padding = '3px 6px';
+          const top = el('div', 'item-top');
+          top.append(el('span', '', oc.shortLabel), el('span', '', `${Math.round(oc.distM || 0)} m`));
+          oBtn.append(top, el('div', 'item-sub', isActive ? '2.5× Vein Bonus ACTIVE' : (isAp ? 'Autopilot cruising...' : 'Click to autopilot')));
+          oBtn.addEventListener('click', () => callbacks.onApproachOutcrop?.(oc.id));
+          ocList.append(oBtn);
+        }
+        leftPanel.append(ocList);
       }
 
       const row1 = el('div', 'btn-row');
@@ -890,7 +911,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));

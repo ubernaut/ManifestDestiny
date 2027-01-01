@@ -107,6 +107,8 @@ export function createReticleOverlay(canvasEl) {
     pingFlares = [],
     surfacePins = [],
     surfaceMarkers = [],
+    groundShadow = null,
+    surfaceRadar = null,
     miningBeamOverlay = null,
     nebulaAlpha = 0
   } = {}) {
@@ -116,6 +118,29 @@ export function createReticleOverlay(canvasEl) {
     ctx.clearRect(0, 0, widthCss, heightCss);
     ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = 'middle';
+
+    // Soft radial translucent ground contact shadow under probe on PLANET_SURFACE
+    if (groundShadow && groundShadow.posChart) {
+      const sp = toScreen(vp, groundShadow.posChart, widthCss, heightCss);
+      if (sp) {
+        const alt = Math.max(0, Number(groundShadow.altitudeM) || 0);
+        const rx = Math.max(14, Math.min(82, Number(groundShadow.radiusPx) || 28));
+        const ry = rx * 0.42;
+        const alpha = 0.52 * Math.max(0.24, 1 - alt * 0.018);
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        ctx.scale(1, ry / rx);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+        g.addColorStop(0, `rgba(2, 5, 12, ${alpha.toFixed(3)})`);
+        g.addColorStop(0.52, `rgba(2, 5, 12, ${(alpha * 0.45).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(2, 5, 12, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     const placedBoxes = [];
 
@@ -519,6 +544,106 @@ export function createReticleOverlay(canvasEl) {
         drawFlare(p1.x, p1.y, 24 * tPulse);
         ctx.restore();
       }
+    }
+
+    // 5. Sleek circular Surface Radar compass (bottom-right open viewport margin on PLANET_SURFACE)
+    if (surfaceRadar && Array.isArray(surfaceRadar.probeXZ)) {
+      const rangeM = 120;
+      const isWide = widthCss > 920;
+      const cx = isWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 62;
+      const cy = isWide ? heightCss - 112 : heightCss - 160;
+      const r = isWide ? 46 : 38;
+      const [px0, pz0] = surfaceRadar.probeXZ;
+      const yaw = Number(surfaceRadar.yawRad) || 0;
+      const cY = Math.cos(yaw);
+      const sY = Math.sin(yaw);
+
+      const toRadar = (wx, wz) => {
+        const dx = wx - px0;
+        const dz = wz - pz0;
+        const sRight = dx * cY - dz * sY;
+        const sFwd = -dx * sY - dz * cY;
+        const frac = Math.hypot(sRight, sFwd) / rangeM;
+        const scale = frac > 0.94 ? (0.94 / frac) : 1.0;
+        return [cx + (sRight / rangeM) * r * scale, cy - (sFwd / rangeM) * r * scale];
+      };
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(110, 178, 255, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Inner 60 m range ring & crosshairs
+      ctx.strokeStyle = 'rgba(110, 178, 255, 0.18)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.5, 0, Math.PI * 2);
+      ctx.moveTo(cx - r, cy);
+      ctx.lineTo(cx + r, cy);
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx, cy + r);
+      ctx.stroke();
+
+      // True north tick
+      const [nx, ny] = toRadar(px0, pz0 - rangeM * 0.92);
+      ctx.font = '700 8.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(180, 224, 255, 0.85)';
+      ctx.fillText('N', nx, ny);
+
+      // Mineral outcrops (colored diamonds)
+      for (const oc of (surfaceRadar.outcrops || [])) {
+        const [ox, oy] = toRadar(oc.x, oc.z);
+        const rgb = Array.isArray(oc.color) ? oc.color : [0.35, 0.9, 1.0];
+        ctx.fillStyle = `rgb(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)})`;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - 3.5);
+        ctx.lineTo(ox + 3.5, oy);
+        ctx.lineTo(ox, oy + 3.5);
+        ctx.lineTo(ox - 3.5, oy);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Local (amber triangle) & remote peer (emerald square) surface beacons
+      for (const bc of (surfaceRadar.beacons || [])) {
+        const bx = Array.isArray(bc.posXZ) ? bc.posXZ[0] : (bc.x ?? 0);
+        const bz = Array.isArray(bc.posXZ) ? bc.posXZ[1] : (bc.z ?? 0);
+        const [rxPt, ryPt] = toRadar(bx, bz);
+        if (bc.remote) {
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(rxPt - 3, ryPt - 3, 6, 6);
+        } else {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.moveTo(rxPt, ryPt - 4);
+          ctx.lineTo(rxPt + 3.5, ryPt + 3);
+          ctx.lineTo(rxPt - 3.5, ryPt + 3);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Probe chevron at center pointing camera-forward
+      ctx.fillStyle = '#e8f7ff';
+      ctx.strokeStyle = '#38e0ff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 5);
+      ctx.lineTo(cx + 3.5, cy + 4);
+      ctx.lineTo(cx - 3.5, cy + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(180, 210, 240, 0.72)';
+      ctx.fillText('120m', cx, cy + r + 10);
+      ctx.restore();
     }
   }
 

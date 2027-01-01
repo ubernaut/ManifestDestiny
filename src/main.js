@@ -562,7 +562,10 @@ async function boot() {
   function focusBodySmooth(body) {
     if (!body) return;
     const bp = bodyPositionM(body);
-    const sideYaw = Math.atan2(bp[0], bp[2]) + 1.05;
+    const star0 = systemSim?.getBodies().find((b) => b.isStar);
+    const starPosM = star0 ? bodyPositionM(star0) : [0, 0, 0];
+    const sunYaw = Math.atan2(starPosM[0] - bp[0], starPosM[2] - bp[2]);
+    const sideYaw = sunYaw - 0.85;
     planetFocusMode = true;
     continuousCam.flyTo({
       log10SpanM: idealBodyFramingLog10Span(body),
@@ -836,6 +839,7 @@ async function boot() {
         net.publishStructure(b.id, {
           systemId: systemSim?.getSystemSummary()?.systemId || 'unknown',
           galaxyId: activeGalaxy?.id || 'gal-spiral-0',
+          bodyId: body?.id || null,
           name: b.name,
           posM: [...probeState.posM],
           surfacePosXZ: b.posXZ
@@ -843,6 +847,15 @@ async function boot() {
         audio.playBuildSuccess();
         hudRef?.showToast(`Deployed ${b.name} on terrain & published to mesh!`, 'success', 3200);
         hudRef?.update(buildHudContext(true));
+      },
+      onApproachOutcrop: (outcropId) => {
+        if (!surfaceSim) return;
+        const oc = surfaceSim.setTargetOutcrop(outcropId);
+        if (oc) {
+          audio.playMoteSelectPing();
+          hudRef?.showToast(`Autopilot cruising to ${oc.name} (2.5× bonus)`, 'info', 2800);
+          hudRef?.update(buildHudContext(true));
+        }
       },
       onLandOnPlanet: (bodyId, siteId) => {
         landProbeOnBody(bodyId, siteId);
@@ -2235,16 +2248,16 @@ async function boot() {
       ];
       const tgtSurf = [pPos[0], pPos[1] + 0.3, pPos[2]];
 
-      // Build grounded probe shadow, glowing mineral crystal outcrops, beacons & drill dust
+      // Build glowing mineral crystal outcrops, local & remote beacons, drill dust & soft shadow
       const surfBoxes = [];
       const surfaceMarkers = [];
+      const radarBeacons = [];
       const shadowScale = clamp(1.0 - (sState.altitudeAglM || 0) * 0.025, 0.35, 1.0);
-      surfBoxes.push({
-        pos: [pPos[0], sState.groundHeightM + 0.05, pPos[2]],
-        scale: [1.55 * shadowScale, 0.03, 1.05 * shadowScale],
-        color: [0.02, 0.02, 0.03],
-        emissive: -0.22
-      });
+      const groundShadow = {
+        posChart: [pPos[0], sState.groundHeightM + 0.03, pPos[2]],
+        altitudeM: sState.altitudeAglM || 0,
+        radiusPx: clamp((320 / Math.max(4, distSurf)) * shadowScale, 14, 72)
+      };
       for (const oc of (sState.outcrops || [])) {
         surfBoxes.push(
           { pos: [oc.x, oc.y + 0.9, oc.z], scale: [0.55, 1.15, 0.55], color: oc.color, emissive: 0.55 },
@@ -2258,7 +2271,9 @@ async function boot() {
           posChart: [oc.x, oc.y + 2.4, oc.z]
         });
       }
+      const localBeaconIds = new Set();
       for (const bc of (sState.deployedBeacons || [])) {
+        localBeaconIds.add(bc.id);
         const [bx, by, bz] = bc.worldPos;
         surfBoxes.push(
           { pos: [bx, by + 0.5, bz], scale: [0.55, 0.55, 0.55], color: [0.95, 0.76, 0.24], emissive: 0.45 },
@@ -2272,6 +2287,30 @@ async function boot() {
           color: '#fbbf24',
           posChart: [bx, by + 3.6, bz]
         });
+        radarBeacons.push({ posXZ: [bx, bz], remote: false });
+      }
+      // Remote PeerCompute surface beacons on the same body
+      const surfSysId = systemSim?.getSystemSummary()?.systemId || null;
+      const surfBodyId = sm.getState().selectedBodyId;
+      for (const st of Object.values(net.getSnapshot().structures || {})) {
+        if (!st || localBeaconIds.has(st.id)) continue;
+        if (st.systemId !== surfSysId || st.bodyId !== surfBodyId || !Array.isArray(st.surfacePosXZ)) continue;
+        const bx = Number(st.surfacePosXZ[0]) || 0;
+        const bz = Number(st.surfacePosXZ[1]) || 0;
+        const by = surfaceSim.evalHeightAt(bx, bz);
+        surfBoxes.push(
+          { pos: [bx, by + 0.5, bz], scale: [0.55, 0.55, 0.55], color: [0.25, 0.96, 0.58], emissive: 0.5 },
+          { pos: [bx, by + 1.8, bz], scale: [0.16, 1.15, 0.16], color: [0.42, 1.0, 0.72], emissive: 0.7 },
+          { pos: [bx, by + 3.05, bz], scale: [0.28, 0.28, 0.28], color: [0.85, 1.0, 0.92], emissive: 0.95 }
+        );
+        const bDist = Math.round(Math.hypot(bx - pPos[0], bz - pPos[2]));
+        surfaceMarkers.push({
+          kind: 'beacon',
+          label: `${st.name || 'Peer Outpost'} · ${bDist} m`,
+          color: '#4ade80',
+          posChart: [bx, by + 3.6, bz]
+        });
+        radarBeacons.push({ posXZ: [bx, bz], remote: true });
       }
       if (sState.drillActive || (sState.autoLanding && sState.altitudeAglM < 10.0)) {
         for (let k = 0; k < 6; k += 1) {
@@ -2297,6 +2336,8 @@ async function boot() {
         indexCount: sState.indexCount,
         boulderVertBuf: sState.boulderVertBuf,
         boulderVertCount: sState.boulderVertCount,
+        plumeBuf: sState.plumeBuf,
+        plumeCount: sState.plumeCount,
         partBoxes: surfBoxes,
         lineVerts: drillLines,
         workshopOverlay: {
@@ -2327,6 +2368,13 @@ async function boot() {
         log10SpanM: cam.log10SpanM,
         rightPanelWide: workshopMode,
         surfaceMarkers,
+        groundShadow,
+        surfaceRadar: {
+          probeXZ: [pPos[0], pPos[2]],
+          yawRad: cam.yaw,
+          outcrops: sState.outcrops || [],
+          beacons: radarBeacons
+        },
         miningBeamOverlay: surfMiningOverlay
       });
 

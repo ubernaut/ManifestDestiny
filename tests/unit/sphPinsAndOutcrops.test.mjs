@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applySiteMineralEnrichment, latLonDegToUnitNormal } from '../../src/sim/planetaryGeologyEngine.js';
-import { generateSurfaceOutcrops } from '../../src/sim/planetSurfaceSim.js';
+import {
+  analyzeSphGeologySnapshot,
+  applySiteMineralEnrichment,
+  isCryoWorldEffective,
+  latLonDegToUnitNormal
+} from '../../src/sim/planetaryGeologyEngine.js';
+import {
+  computeOutcropAutopilotStep,
+  generateSurfaceOutcrops
+} from '../../src/sim/planetSurfaceSim.js';
+import { buildSphereMesh } from '../../src/render/unified40OomRenderer.js';
 
 test('latLonDegToUnitNormal matches SPHERE_WGSL equirectangular axes and unit length', () => {
   const eq = latLonDegToUnitNormal(0, 0);
@@ -39,4 +48,61 @@ test('generateSurfaceOutcrops creates 3 deterministic terrain-anchored mineral v
   assert.ok(outcropBoost.elements.Ti > siteBoost.elements.Ti);
   const sum = Object.values(outcropBoost.elements).reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(sum - 1.0) < 1e-6);
+});
+
+test('isCryoWorldEffective prevents cold volcanic/rocky moons from receiving cryo labels', () => {
+  assert.equal(isCryoWorldEffective({ tempK: 178 }, { planetClass: 'volcanic-moon', tempK: 178 }), false);
+  assert.equal(isCryoWorldEffective({ isCryoWorld: true, tempK: 178 }, { planetClass: 'rocky-moon', tempK: 178 }), false);
+  assert.equal(isCryoWorldEffective({ tempK: 110 }, { planetClass: 'icy-moon', tempK: 110 }), true);
+  assert.equal(isCryoWorldEffective({ isCryoWorld: true, tempK: 140 }, { planetClass: 'cryo-world', tempK: 140 }), true);
+
+  const volc = analyzeSphGeologySnapshot({
+    genesisParams: { tempK: 178, radiogenicHeat: 0.8, tectonicMobility: 0.72 },
+    bodySpec: { planetClass: 'volcanic-moon', tempK: 178 }
+  });
+  assert.ok(volc.volcanoes.every((v) => !v.name.startsWith('Geyser') && v.name.startsWith('Mons')));
+  assert.ok(volc.landingSites.every((s) => !s.biome.toLowerCase().includes('cryo') && !s.biome.toLowerCase().includes('water-ice')));
+  assert.ok(volc.landingSites.some((s) => s.biome === 'Volcanic Rift Caldera'));
+});
+
+test('computeOutcropAutopilotStep steers with unit horizontal cruise and lands within 5.5m', () => {
+  const far = computeOutcropAutopilotStep([0, 0], [30, 40], 0);
+  assert.equal(far.arrived, false);
+  assert.ok(Math.abs(far.strafe - 0.6) < 1e-6);
+  assert.ok(Math.abs(far.throttle - 0.8) < 1e-6);
+  assert.equal(far.targetAltM, 4.5);
+
+  const near = computeOutcropAutopilotStep([10, 10], [13, 14], 4.5);
+  assert.equal(near.arrived, true);
+  assert.equal(near.strafe, 0);
+  assert.equal(near.throttle, 0);
+  assert.equal(near.targetAltM, 0);
+});
+
+test('buildSphereMesh uses strictly outward-facing CCW triangle winding', () => {
+  const { vertices, indices } = buildSphereMesh(12, 18);
+  assert.ok(indices.length > 0 && indices.length % 3 === 0);
+  let checked = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const i0 = indices[i] * 3;
+    const i1 = indices[i + 1] * 3;
+    const i2 = indices[i + 2] * 3;
+    const v0 = [vertices[i0], vertices[i0 + 1], vertices[i0 + 2]];
+    const v1 = [vertices[i1], vertices[i1 + 1], vertices[i1 + 2]];
+    const v2 = [vertices[i2], vertices[i2 + 1], vertices[i2 + 2]];
+    const e1 = [v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]];
+    const e2 = [v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2]];
+    const nx = e1[1] * e2[2] - e1[2] * e2[1];
+    const ny = e1[2] * e2[0] - e1[0] * e2[2];
+    const nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const nLen = Math.hypot(nx, ny, nz);
+    if (nLen < 1e-8) continue; // skip degenerate pole triangles
+    const cx = (v0[0] + v1[0] + v2[0]) / 3;
+    const cy = (v0[1] + v1[1] + v2[1]) / 3;
+    const cz = (v0[2] + v1[2] + v2[2]) / 3;
+    const dot = nx * cx + ny * cy + nz * cz;
+    assert.ok(dot > 0, `Triangle ${i / 3} has inward normal (dot=${dot})`);
+    checked += 1;
+  }
+  assert.ok(checked > 100);
 });

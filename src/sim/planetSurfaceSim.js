@@ -57,6 +57,24 @@ export function generateSurfaceOutcrops(landingSite = null, geology = null, eval
   });
 }
 
+export function computeOutcropAutopilotStep(probeXZ = [0, 0], targetXZ = [0, 0], altitudeAglM = 0) {
+  const dx = (Number(targetXZ?.[0]) || 0) - (Number(probeXZ?.[0]) || 0);
+  const dz = (Number(targetXZ?.[1]) || 0) - (Number(probeXZ?.[1]) || 0);
+  const distM = Math.hypot(dx, dz);
+  if (distM <= 5.5) {
+    return { arrived: true, strafe: 0, throttle: 0, targetAltM: 0, distM };
+  }
+  const inv = 1 / distM;
+  return {
+    arrived: false,
+    strafe: dx * inv,
+    throttle: dz * inv,
+    targetAltM: 4.5,
+    distM,
+    altErrorM: 4.5 - (Number(altitudeAglM) || 0)
+  };
+}
+
 export function createPlanetSurfaceSim(device, {
   bodySpec = {},
   sphSurfacePatch = null,
@@ -87,6 +105,7 @@ export function createPlanetSurfaceSim(device, {
   let autoLanding = true;
   let landed = false;
   let drillRequested = false;
+  let autopilotOutcropId = null;
   let stepInFlight = false;
   let disposed = false;
   let lastGroundH = env.hasSolidCrust ? evaluatePlanetaryTerrainHeight(0, 0, env) : 0;
@@ -99,18 +118,42 @@ export function createPlanetSurfaceSim(device, {
   function step(dtS, controls = {}) {
     if (disposed) return;
     const dt = clamp(Number(dtS) || 0.016, 0.001, 0.05);
-    const moveX = Number(controls.strafe) || 0;
-    const moveZ = Number(controls.throttle) || 0;
-    const thrustUp = Number(controls.ascend) || 0;
+    let moveX = Number(controls.strafe) || 0;
+    let moveZ = Number(controls.throttle) || 0;
+    let thrustUp = Number(controls.ascend) || 0;
     const boost = Boolean(controls.boost);
     const speedMax = boost ? 42.0 : 18.0;
     const g = Math.max(0.05, Number(env.gravityMS2) || 9.81);
 
     if (moveX !== 0 || moveZ !== 0 || thrustUp > 0.1) {
       autoLanding = false;
+      autopilotOutcropId = null;
+    } else if (autopilotOutcropId) {
+      const targetOc = outcrops.find((oc) => oc.id === autopilotOutcropId);
+      if (!targetOc) {
+        autopilotOutcropId = null;
+      } else {
+        const ap = computeOutcropAutopilotStep([posX, posZ], [targetOc.x, targetOc.z], altitudeAglM);
+        if (ap.arrived) {
+          autopilotOutcropId = null;
+          autoLanding = true;
+        } else {
+          autoLanding = false;
+          landed = false;
+          moveX = ap.strafe;
+          moveZ = ap.throttle;
+          const altErr = ap.targetAltM - altitudeAglM;
+          const targetVy = clamp(altErr * 2.2, -10, 12);
+          velY += (targetVy - velY) * Math.min(1, dt * 6.0);
+          altitudeAglM = Math.max(0.4, altitudeAglM + velY * dt);
+          thrustUp = 0;
+        }
+      }
     }
 
-    if (autoLanding) {
+    if (autopilotOutcropId) {
+      // Hover cruise altitude already regulated above
+    } else if (autoLanding) {
       // Soft powered retro-burn from 48 m -> 0 m touchdown
       const targetVy = altitudeAglM > 8.0 ? -Math.min(24.0, altitudeAglM * 0.85) : -Math.max(1.8, altitudeAglM * 1.1);
       velY += (targetVy - velY) * Math.min(1, dt * 6.0);
@@ -176,7 +219,22 @@ export function createPlanetSurfaceSim(device, {
     }
   }
 
+  function setTargetOutcrop(outcropId) {
+    if (!outcropId) {
+      autopilotOutcropId = null;
+      return null;
+    }
+    const found = outcrops.find((oc) => oc.id === outcropId) || null;
+    if (!found) return null;
+    autopilotOutcropId = found.id;
+    autoLanding = false;
+    landed = false;
+    if (altitudeAglM < 2.0) altitudeAglM = 2.0;
+    return found;
+  }
+
   function toggleTouchdown() {
+    autopilotOutcropId = null;
     if (landed) {
       landed = false;
       autoLanding = false;
@@ -242,12 +300,15 @@ export function createPlanetSurfaceSim(device, {
       indexCount: session.indexCount,
       boulderVertBuf: session.getResidentBoulderVertBuffer(),
       boulderVertCount: session.boulderVertCount || 0,
+      plumeBuf: session.getResidentPlumesBuffer?.() || null,
+      plumeCount: 512,
       probeWorldPos,
       groundHeightM: lastGroundH,
       groundPt,
       altitudeAglM,
       landed,
       autoLanding,
+      autopilotOutcropId,
       drillRequested,
       drillActive: drillFiring,
       drillBeamWorld: drillFiring ? { start: probeWorldPos, end: groundPt } : null,
@@ -278,8 +339,10 @@ export function createPlanetSurfaceSim(device, {
   return Object.freeze({
     step,
     toggleTouchdown,
+    setTargetOutcrop,
     setDrillActive,
     deploySurfaceBeacon,
+    evalHeightAt: evalH,
     getSurfaceRenderState,
     getEnrichedProfile: () => enrichedProfile,
     getProbePos: () => [posX, lastGroundH + altitudeAglM, posZ],

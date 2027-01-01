@@ -207,6 +207,10 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   if (canLand) {
     await page.getByTestId('land-on-planet').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
+    const firstOutcrop = page.locator('[data-testid^="outcrop-"]').first();
+    await expect(firstOutcrop).toBeVisible({ timeout: 5_000 });
+    await firstOutcrop.click();
+    await page.waitForTimeout(600);
     await page.getByTestId('surface-drill').click();
     await page.getByTestId('deploy-surface-beacon').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().inventory.totalMassKg > 200, { timeout: 25_000 });

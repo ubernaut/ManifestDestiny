@@ -68,6 +68,20 @@ fn blackbodyTint(tempNorm : f32) -> vec3<f32> {
   return mix(c2, c3, (tempNorm - 0.66) / 0.34);
 }
 
+fn cubeFaceCell(dir : vec3<f32>) -> vec3<f32> {
+  let a = abs(dir);
+  if (a.x >= a.y && a.x >= a.z) {
+    let f = select(0.0, 1.0, dir.x >= 0.0);
+    return vec3<f32>(dir.z / max(1e-5, a.x), dir.y / max(1e-5, a.x), f);
+  }
+  if (a.y >= a.x && a.y >= a.z) {
+    let f = select(2.0, 3.0, dir.y >= 0.0);
+    return vec3<f32>(dir.x / max(1e-5, a.y), dir.z / max(1e-5, a.y), f);
+  }
+  let f = select(4.0, 5.0, dir.z >= 0.0);
+  return vec3<f32>(dir.x / max(1e-5, a.z), dir.y / max(1e-5, a.z), f);
+}
+
 @fragment
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let d = in.uv - vec2<f32>(0.5, 0.5);
@@ -75,27 +89,38 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let radial = exp(-r2 * 3.8);
   let cmb = clamp(uFrame.cosmo.x, 0.0, 1.0);
   let t = uFrame.cosmo.y;
+  let tanHalf = tan(max(0.1, uFrame.cosmo.z) * 0.5);
+  let aspect = max(0.1, uFrame.cosmo.w);
+  let ndc = in.uv * 2.0 - 1.0;
+  let fwd = normalize(cross(uFrame.up.xyz, uFrame.right.xyz));
+  let rd = normalize(fwd + uFrame.right.xyz * (ndc.x * aspect * tanHalf) + uFrame.up.xyz * (ndc.y * tanHalf));
 
-  let band = exp(-pow((in.uv.y - 0.5 + (in.uv.x - 0.5) * 0.35) * 4.8, 2.0));
-  var col = vec3<f32>(0.008, 0.012, 0.026) + vec3<f32>(0.018, 0.028, 0.056) * band * 0.72 + vec3<f32>(0.010, 0.018, 0.040) * radial;
+  // World-space Milky Way band anchored to celestial infinity (rotates 1:1 with orbiting observer!)
+  let galLat = dot(rd, normalize(vec3<f32>(0.28, 0.88, -0.38)));
+  let band = exp(-pow(galLat * 4.4, 2.0));
+  var col = vec3<f32>(0.008, 0.012, 0.026) + vec3<f32>(0.018, 0.028, 0.056) * band * 0.78 + vec3<f32>(0.010, 0.018, 0.040) * radial;
 
-  // Faint circular deep-sky background stars
-  let starGrid = vec2<f32>(240.0, 136.0);
-  let g = floor(in.uv * starGrid);
-  let gf = fract(in.uv * starGrid) - vec2<f32>(0.5, 0.5);
-  let h = hash21(g);
-  if (h > 0.9935) {
-    let dist = length(gf) * 2.2;
-    let pt = exp(-dist * dist * 4.8);
-    let twinkle = 0.80 + 0.20 * sin(t * 1.2 + h * 190.0);
+  // Pole-free 6-face cube-projected circular deep-sky stars anchored in 3D world space
+  let face = cubeFaceCell(rd);
+  let fSeed = vec2<f32>(face.z * 31.7, face.z * 13.1);
+  let starGrid = vec2<f32>(96.0, 96.0);
+  let sc = face.xy * starGrid;
+  let g = floor(sc);
+  let gf = fract(sc) - vec2<f32>(0.5, 0.5);
+  let h = hash21(g + fSeed);
+  if (h > 0.9905) {
+    let jitter = vec2<f32>(hash21(g + fSeed + 3.1), hash21(g + fSeed + 7.9)) * 0.42 - 0.21;
+    let dist = length(gf - jitter) * 2.5;
+    let pt = exp(-dist * dist * 5.0);
+    let twinkle = 0.82 + 0.18 * sin(t * 1.2 + h * 190.0);
     let tempMix = fract(h * 113.7);
     let scol = mix(vec3<f32>(0.68, 0.80, 1.0), vec3<f32>(1.0, 0.86, 0.64), tempMix);
-    col += scol * ((h - 0.9935) / 0.0065) * pt * twinkle * (1.0 - cmb * 0.82);
+    col += scol * ((h - 0.9905) / 0.0095) * pt * twinkle * (1.0 - cmb * 0.82);
   }
 
   if (cmb > 0.01) {
     let bb = blackbodyTint(cmb);
-    let wave = 0.90 + 0.10 * sin(in.uv.x * 16.0 + t * 0.7) * cos(in.uv.y * 12.0 - t * 0.5);
+    let wave = 0.90 + 0.10 * sin(rd.x * 14.0 + t * 0.7) * cos(rd.y * 12.0 - t * 0.5);
     let fireball = bb * (0.28 + 0.82 * radial) * wave;
     col = mix(col, fireball, clamp(cmb * 1.15, 0.0, 0.95));
   }
@@ -277,6 +302,18 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     }
     size = ptSizeBase * select(1.0, 1.65, species == 3u);
     alpha = alphaGain * 0.78;
+  } else if (mode == 6u) {
+    // Mode 6: Live ULG2 planetary surface PlumeParticle structs (exhaust, regolith dust, cryoplumes)
+    let o = iid * 16u;
+    let live = data[o + 15u];
+    let life = max(0.001, data[o + 11u]);
+    let age = data[o + 7u];
+    if (live < 0.5 || age >= life) { return hideVert(q); }
+    let lifeFrac = clamp(1.0 - age / life, 0.0, 1.0);
+    p = vec3<f32>(data[o], data[o + 1u], data[o + 2u]);
+    col = vec3<f32>(data[o + 8u], data[o + 9u], data[o + 10u]);
+    size = max(0.08, data[o + 12u] * ptSizeBase) * (0.45 + 0.85 * (1.0 - lifeFrac));
+    alpha = alphaGain * lifeFrac;
   } else {
     let offset = u32(round(uCloud.p2.w));
     let o = (iid + offset) * 16u;
@@ -759,7 +796,18 @@ struct SkyU {
   horizonSun : vec4<f32>, // rgb = skyHorizonRgb, w = timeS
   sunDir : vec4<f32>,     // xyz = sun dir, w = pad
 };
+struct SurfFrameInfo {
+  vp : mat4x4<f32>,
+  eye : vec4<f32>,
+  right : vec4<f32>,
+  up : vec4<f32>,
+  cosmo : vec4<f32>,
+  starLight : vec4<f32>,
+  tint : vec4<f32>,
+  sphMeta : vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> uSky : SkyU;
+@group(0) @binding(1) var<uniform> uFrame : SurfFrameInfo;
 
 struct VOut {
   @builtin(position) pos : vec4<f32>,
@@ -781,18 +829,39 @@ fn sh21(p : vec2<f32>) -> f32 {
   return fract(q.x * q.y);
 }
 
+fn surfCubeCell(dir : vec3<f32>) -> vec3<f32> {
+  let a = abs(dir);
+  if (a.x >= a.y && a.x >= a.z) {
+    let f = select(0.0, 1.0, dir.x >= 0.0);
+    return vec3<f32>(dir.z / max(1e-5, a.x), dir.y / max(1e-5, a.x), f);
+  }
+  if (a.y >= a.x && a.y >= a.z) {
+    let f = select(2.0, 3.0, dir.y >= 0.0);
+    return vec3<f32>(dir.x / max(1e-5, a.y), dir.z / max(1e-5, a.y), f);
+  }
+  let f = select(4.0, 5.0, dir.z >= 0.0);
+  return vec3<f32>(dir.x / max(1e-5, a.z), dir.y / max(1e-5, a.z), f);
+}
+
 @fragment
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let y = clamp((in.uv.y - 0.15) * 1.25, 0.0, 1.0);
   let opt = clamp(uSky.zenithOpt.w, 0.0, 1.0);
   var col = mix(uSky.horizonSun.rgb, uSky.zenithOpt.rgb, pow(y, 0.65));
   if (opt < 0.15) {
-    let sc = in.uv * vec2<f32>(110.0, 68.0);
+    let ndc = in.uv * 2.0 - 1.0;
+    let tanHalf = tan(max(0.1, uFrame.cosmo.z) * 0.5);
+    let aspect = max(0.1, uFrame.cosmo.w);
+    let fwd = normalize(cross(uFrame.up.xyz, uFrame.right.xyz));
+    let rd = normalize(fwd + uFrame.right.xyz * (ndc.x * aspect * tanHalf) + uFrame.up.xyz * (ndc.y * tanHalf));
+    let face = surfCubeCell(rd);
+    let fSeed = vec2<f32>(face.z * 29.3, face.z * 11.7);
+    let sc = face.xy * vec2<f32>(78.0, 78.0);
     let sp = floor(sc);
     let sf = fract(sc) - 0.5;
-    let r = sh21(sp);
+    let r = sh21(sp + fSeed);
     if (r > 0.988) {
-      let j = vec2<f32>(sh21(sp + 1.3), sh21(sp + 7.1)) * 0.45 - 0.225;
+      let j = vec2<f32>(sh21(sp + fSeed + 1.3), sh21(sp + fSeed + 7.1)) * 0.45 - 0.225;
       let d = length(sf - j);
       let s = smoothstep(0.18, 0.02, d) * ((r - 0.988) / 0.012);
       col += vec3<f32>(0.85, 0.92, 1.0) * s * (1.0 - opt * 6.0) * 1.15;
@@ -887,7 +956,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
 }
 `;
 
-function buildSphereMesh(latSeg = 28, lonSeg = 42) {
+export function buildSphereMesh(latSeg = 28, lonSeg = 42) {
   const verts = [];
   const indices = [];
   for (let y = 0; y <= latSeg; y += 1) {
@@ -907,7 +976,8 @@ function buildSphereMesh(latSeg = 28, lonSeg = 42) {
     for (let x = 0; x < lonSeg; x += 1) {
       const a = y * (lonSeg + 1) + x;
       const b = a + lonSeg + 1;
-      indices.push(a, b, a + 1, b, b + 1, a + 1);
+      // Outward-facing CCW winding so back-face culling keeps the convex front hemisphere!
+      indices.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
   return {
@@ -1185,7 +1255,10 @@ export function createUnified40OomRenderer(device, canvas) {
   });
   const surfSkyBg = device.createBindGroup({
     layout: surfSkyPipe.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer: surfSkyUniformBuf } }]
+    entries: [
+      { binding: 0, resource: { buffer: surfSkyUniformBuf } },
+      { binding: 1, resource: { buffer: frameBuf } }
+    ]
   });
   const surfTerrMod = device.createShaderModule({ code: SURFACE_TERRAIN_WGSL });
   const surfTerrPipe = device.createRenderPipeline({
@@ -1549,6 +1622,8 @@ export function createUnified40OomRenderer(device, canvas) {
     indexCount = 0,
     boulderVertBuf = null,
     boulderVertCount = 0,
+    plumeBuf = null,
+    plumeCount = 0,
     partBoxes = [],
     lineVerts = null,
     workshopOverlay = null
@@ -1578,12 +1653,42 @@ export function createUnified40OomRenderer(device, canvas) {
     sf.set([sunDir[0], sunDir[1], sunDir[2], 0], 28);
     device.queue.writeBuffer(surfFrameUniformBuf, 0, sf);
 
-    // Frame uniform for surface drill lineVerts & outcrop/beacon boxes
+    // Frame uniform for surface drill lineVerts, outcrop/beacon boxes & GPU plumes (mode == 6u)
+    const fx = target[0] - eye[0];
+    const fy = target[1] - eye[1];
+    const fz = target[2] - eye[2];
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    const fwd = [fx / fl, fy / fl, fz / fl];
+    let rx = fwd[1] * up[2] - fwd[2] * up[1];
+    let ry = fwd[2] * up[0] - fwd[0] * up[2];
+    let rz = fwd[0] * up[1] - fwd[1] * up[0];
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; ry /= rl; rz /= rl;
+    const ux = ry * fwd[2] - rz * fwd[1];
+    const uy = rz * fwd[0] - rx * fwd[2];
+    const uz = rx * fwd[1] - ry * fwd[0];
+
     const lf = new Float32Array(48);
     lf.set(vp, 0);
     lf.set([eye[0], eye[1], eye[2], 1], 16);
+    lf.set([rx, ry, rz, 0], 20);
+    lf.set([ux, uy, uz, 0], 24);
+    lf.set([0, timeS, fovYRad, aspect], 28);
     lf.set([target[0] + sunDir[0] * 500, target[1] + sunDir[1] * 500, target[2] + sunDir[2] * 500, 0], 32);
     device.queue.writeBuffer(frameBuf, 0, lf);
+
+    const hasPlumes = Boolean(plumeBuf && plumeCount > 0);
+    if (hasPlumes) {
+      const cu = new Float32Array(CLOUD_UNIFORM_STRIDE / 4);
+      cu[0] = 6;
+      cu[1] = 1.0;
+      cu[2] = 1.15;
+      cu[3] = 0.85;
+      cu[12] = 0.0;
+      cu[14] = timeS;
+      cu[15] = 1.0;
+      device.queue.writeBuffer(cloudUniformBuf, 0, cu);
+    }
 
     const bxCount = Math.min(MAX_BOXES, Array.isArray(partBoxes) ? partBoxes.length : 0);
     if (bxCount > 0) {
@@ -1671,6 +1776,12 @@ export function createUnified40OomRenderer(device, canvas) {
       pass.setBindGroup(0, lineBindGroup);
       pass.setVertexBuffer(0, lineVertBuf);
       pass.draw(lineCount);
+    }
+
+    if (hasPlumes) {
+      pass.setPipeline(ptPipe);
+      pass.setBindGroup(0, getParticleBindGroup(plumeBuf), [0]);
+      pass.draw(6, plumeCount);
     }
     pass.end();
 

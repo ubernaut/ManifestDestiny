@@ -202,4 +202,19 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Remote peer surface/outpost visualization** (render other players' deployed surface beacons on shared worlds!).
 - **Periodic live production performance & mobile landing-ops check.**
 
+### Milestone 15 — Outward Sphere Winding, World-Space Observer Skybox, Surface Radar, Outcrop Autopilot & GPU Plumes (Deploy #14)
+
+- **User-reported bug fixed (inverted planetary rotation in orbit mode):**
+  - `src/render/unified40OomRenderer.js`: Fixed inside-out CCW triangle winding in `buildSphereMesh` (`(a, b, a+1, b, b+1, a+1)` → `(a, a+1, b, b, a+1, b+1)`). Previously WebGPU culled the convex front hemisphere and rendered the concave far back wall, reversing apparent rotation during camera orbit and flipping day/night terminators. Exported `buildSphereMesh` and added an outward-normal winding unit test.
+  - Converted both `BACKDROP_WGSL` and `SURFACE_SKY_WGSL` (binding `frameBuf` at `@group(0) @binding(1)`) from frozen screen-space `in.uv` hashing to 3D world-space camera rays (`cubeFaceCell(rd)` + world-space Milky Way band) so stars rotate 1:1 with the orbiting observer.
+  - `src/main.js`: Updated `focusBodySmooth` to compute `sunYaw` from the system's primary star so focusing a body frames its sunlit gibbous front hemisphere instead of the night side.
+- **Planetary Geology & Surface Polish:**
+  - `src/sim/planetaryGeologyEngine.js`: Exported `isCryoWorldEffective` and used it consistently across `classifyTectonicRegime`, `deriveMineralsAndWorkshopMaterials`, and `analyzeSphGeologySnapshot` so cold volcanic/rocky moons never receive `Geyser` / `Cryo-Vent Field` / `Water-Ice Ridge` labels.
+  - `src/render/unified40OomRenderer.js`: Added `mode == 6u` in `PARTICLE_WGSL` to render ULG2's 64-byte `PlumeParticle` structs live in `renderSurfaceScene` (`plumeBuf`, `plumeCount`, camera `right`/`up` basis).
+  - `src/ui/reticleOverlay.js`: Added soft translucent radial `groundShadow` ellipse (replacing hard dark rectangle box) and sleek circular `120m` `surfaceRadar` compass in the bottom-right open viewport margin showing true north, outcrops, local amber beacons, and remote emerald peer beacons.
+  - `src/sim/planetSurfaceSim.js`, `src/main.js`, `src/ui/hudController.js`: Exported `computeOutcropAutopilotStep`, added clickable **Nearby Mineral Outcrops** autopilot list (`data-testid="outcrop-<id>"`), published `bodyId` on local surface beacons, rendered remote PeerCompute surface beacons grounded via `evalHeightAt` in emerald, and updated `?` Help manual & `README.md`.
+- **Verification:** `npm test` **54/54 passing**; `npm run build:pages` OK (`docs/` verified, `7531.8 KiB`); `npm run test:e2e` **3/3 passing** (`cycleStability` 8.8s, `fullGameFlow` 47.9s, `multiplayerTwoTabs` 6.8s); visually audited `05-planet-closeup-true-scale.png`, `11-rocky-sph-true-scale.png`, `14-asteroid-jagged-closeup.png`, and `15-planet-surface-landed.png`.
+- **Next (Milestone 16 candidates):** Prevent `Ilmenite Vein` tag from overlapping `surfaceRadar` circle in `reticleOverlay.js`; gate high-latitude white frost/snow shading in `SPHERE_WGSL` so airless volcanic moons render dark basaltic maria with fiery sulfur fissures instead of white frosting; mobile `390×844` `PLANET_SURFACE` check.
+
+
 

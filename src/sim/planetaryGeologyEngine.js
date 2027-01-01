@@ -27,11 +27,19 @@ function compassName(latDeg, lonDeg, idx, prefix) {
   return `${prefix} ${COMPASS_LABELS[norm]}-${idx + 1} ${hemi}`;
 }
 
+export function isCryoWorldEffective(genesisParams = {}, bodySpec = {}) {
+  const clsStr = String(bodySpec?.planetClass || '').toLowerCase();
+  const isRockyOrVolcanic = clsStr.includes('volcanic') || clsStr.includes('lava') || clsStr.includes('rocky') || clsStr.includes('iron') || clsStr.includes('silicate') || clsStr.includes('terrestrial');
+  if (isRockyOrVolcanic) return false;
+  const tempK = Number(genesisParams?.tempK ?? bodySpec?.tempK) || 288;
+  return Boolean(genesisParams?.isCryoWorld) || tempK < 205;
+}
+
 function classifyTectonicRegime({ genesisParams, orogenicFrac, riftFrac, differentiationIndex, bodySpec }) {
   const isMinor = Boolean(genesisParams?.isMinorBody || bodySpec?.isMinorBody || bodySpec?.isCluster);
   const mobility = Number(genesisParams?.tectonicMobility) || 0.25;
   const tempK = Number(genesisParams?.tempK ?? bodySpec?.tempK) || 288;
-  const isCryo = Boolean(genesisParams?.isCryoWorld) || tempK < 210;
+  const isCryo = isCryoWorldEffective(genesisParams, bodySpec);
   const isMagma = Boolean(genesisParams?.isMagmaOcean) || tempK > 1100;
   const surfZ = Number(genesisParams?.surfZ ?? bodySpec?.surfZ) || 14;
 
@@ -56,10 +64,7 @@ function deriveMineralsAndWorkshopMaterials({
   const cToO = clamp(Number(nebulaEnv?.cToO ?? genesisParams?.cToO ?? bodySpec?.cToO) || 0.55, 0.2, 1.2);
   const metSolar = Math.max(0.05, Number(nebulaEnv?.metallicitySolar ?? genesisParams?.metallicitySolar) || 1.0);
   const feCoreFrac = clamp(Number(genesisParams?.feCoreFrac) || 0.28, 0.04, 0.78);
-  const tempK = Number(genesisParams?.tempK ?? bodySpec?.tempK) || 288;
-  const clsStr = String(bodySpec?.planetClass || '').toLowerCase();
-  const isRockyOrVolcanic = clsStr.includes('volcanic') || clsStr.includes('lava') || clsStr.includes('rocky') || clsStr.includes('iron') || clsStr.includes('silicate');
-  const isCryo = Boolean(genesisParams?.isCryoWorld) || (!isRockyOrVolcanic && tempK < 205);
+  const isCryo = isCryoWorldEffective(genesisParams, bodySpec);
   const isCarbon = Boolean(genesisParams?.isCarbonRich) || cToO >= 0.78;
   const isMetallic = feCoreFrac > 0.44 || String(bodySpec?.planetClass || '').includes('iron');
 
@@ -139,8 +144,8 @@ export function analyzeSphGeologySnapshot({
     ? Number(genesisParams.seaLevelNorm)
     : -1.5;
   const hasOcean = Boolean(genesisParams?.hasOcean);
-  const isCryo = Boolean(genesisParams?.isCryoWorld) || (Number(bodySpec?.tempK) || 288) < 205;
-  const isMagma = Boolean(genesisParams?.isMagmaOcean) || (Number(bodySpec?.tempK) || 288) > 1100;
+  const isCryo = isCryoWorldEffective(genesisParams, bodySpec);
+  const isMagma = Boolean(genesisParams?.isMagmaOcean) || (Number(genesisParams?.tempK ?? bodySpec?.tempK) || 288) > 1100;
 
   let oceanCount = 0;
   let orogenicCount = 0;
