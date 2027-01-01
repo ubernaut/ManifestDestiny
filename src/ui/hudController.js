@@ -18,9 +18,12 @@ import {
   formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
+  formatGalaxySettleLabel,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
   formatIsotopeLine,
+  formatNebularStageLine,
+  formatNebularStatsTooltip,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
   formatPreLandingEntryTooltip,
@@ -57,9 +60,12 @@ export {
   formatColonyMetricsLines,
   formatFleetReadout,
   formatFleetTooltip,
+  formatGalaxySettleLabel,
   formatHabitableZoneRange,
   formatHohmannTimeShort,
   formatIsotopeLine,
+  formatNebularStageLine,
+  formatNebularStatsTooltip,
   formatOrbitalDisplay,
   formatPeerSyncTooltip,
   formatPreLandingEntryTooltip,
@@ -353,15 +359,16 @@ export function createHudController({
   const scaleLadder = el('div', 'scale-ladder hud-interactive');
   scaleLadder.dataset.testid = 'scale-ladder';
   const LADDER_STOPS = [
-    { id: 'probe', label: '4 m Probe' },
-    { id: 'planet', label: 'Planet' },
-    { id: 'system', label: 'System AU' },
-    { id: 'galaxy', label: 'Galaxy kpc' },
-    { id: 'web', label: 'Cosmic Web' }
+    { id: 'probe', label: '4 m Probe', title: '4 m VNProbe & Workshop Bench (~10¹ m)' },
+    { id: 'planet', label: 'Planet', title: 'Planetary Horizon (~10⁷ m)' },
+    { id: 'system', label: 'System AU', title: 'Solar System Span (~10¹² m / AU)' },
+    { id: 'galaxy', label: 'Galaxy kpc', title: 'Spiral Galaxy Disk (~10²¹ m / kpc)' },
+    { id: 'web', label: 'Cosmic Web', title: 'Observable Cosmic Web (~10²⁵ m / 240 Mpc)' }
   ];
   const ladderBtns = {};
   for (const st of LADDER_STOPS) {
     const b = el('button', 'scale-pill', st.label);
+    b.title = st.title;
     b.dataset.testid = `scale-stop-${st.id}`;
     b.addEventListener('click', () => callbacks.onScaleJump?.(st.id));
     ladderBtns[st.id] = b;
@@ -371,7 +378,7 @@ export function createHudController({
   const missionBtn = el('button', 'mission-pill');
   missionBtn.type = 'button';
   missionBtn.dataset.testid = 'mission-pill';
-  const missionBadge = el('span', 'mission-badge', '0/8');
+  const missionBadge = el('span', 'mission-badge', '0/9');
   const missionText = el('span', '', 'Reach 16.0 Gyr Universe');
   missionBtn.append(missionBadge, missionText);
   const missionPopover = el('div', 'mission-popover hidden');
@@ -527,14 +534,14 @@ export function createHudController({
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
     const settleRow = el('div', 'btn-row');
     settleRow.style.alignItems = 'center';
-    const settleBadge = el('div', 'item-sub', galaxySettle?.frozen
-      ? 'Galaxy frozen — click any star mote'
-      : (galaxySettle?.settled
-        ? 'Galaxy drifting slowly (0.06×)'
-        : `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)...`));
+    const settleBadge = el('div', 'item-sub', formatGalaxySettleLabel(galaxySettle));
     settleBadge.dataset.testid = 'galaxy-settle-status';
+    settleBadge.title = 'Spiral galaxy rotation auto-freezes so individual star motes are easy to click (use Freeze/Resume to toggle)';
     settleBadge.style.color = galaxySettle?.settled ? 'var(--good)' : 'var(--accent-2)';
     settleBadge.style.flex = '1';
+    settleBadge.style.whiteSpace = 'nowrap';
+    settleBadge.style.overflow = 'hidden';
+    settleBadge.style.textOverflow = 'ellipsis';
     const freezeBtn = el('button', `btn${galaxySettle?.frozen ? ' primary' : ''}`, galaxySettle?.frozen ? 'Resume' : 'Freeze');
     freezeBtn.dataset.testid = 'toggle-galaxy-freeze';
     freezeBtn.style.flex = '0 0 auto';
@@ -1617,10 +1624,10 @@ export function createHudController({
       hint.textContent = 'Simulating Big Bang expansion & cooling to 16.0 Gyr...';
     } else if (phase === GAME_PHASES.NEBULAR_GENESIS && nebularState) {
       nebTitle.textContent = `Nebular Genesis: ${ctx.selectedStarName || 'Star System'}`;
-      nebStage.textContent = nebularState.stageLabel;
+      nebStage.textContent = formatNebularStageLine(nebularState);
       nebFill.style.width = `${(nebularState.progress * 100).toFixed(1)}%`;
       nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} cores · ${nebularState.timeScale === 0 ? 'PAUSED' : `${nebularState.timeScale}×`}`;
-      nebStats.title = `Condensation Fronts — Tar (425 K): ${(nebularState.snowLineAu * 0.16).toFixed(2)} AU · H₂O Snow (170 K): ${nebularState.snowLineAu.toFixed(2)} AU · CO₂ Ice (75 K): ${(nebularState.snowLineAu * 5.14).toFixed(2)} AU`;
+      nebStats.title = formatNebularStatsTooltip(nebularState);
       for (const [m, node] of Object.entries(nebSpeedBtns)) {
         node.classList.toggle('primary', Math.abs(Number(m) - nebularState.timeScale) < 0.05);
       }

@@ -17,6 +17,18 @@ const GENESIS_STAGES = Object.freeze([
 
 const DEFAULT_DURATION_S = 8.5;
 
+/**
+ * First-principles protoplanetary disk age & XUV photoevaporation lifetime
+ * following ALMA/Spitzer observational scaling: `t_disk ∝ M_*^-0.65`.
+ */
+export function computeNebularDiskAgeMyr(progress, starMassSolar = 1.0) {
+  const m = Math.max(0.08, Number(starMassSolar) || 1.0);
+  const diskLifetimeMyr = clamp(5.0 * Math.pow(m, -0.65), 1.5, 14.0);
+  const p = clamp(Number(progress) || 0, 0, 1);
+  const diskAgeMyr = 0.05 + (diskLifetimeMyr - 0.05) * Math.pow(p, 1.35);
+  return Object.freeze({ diskAgeMyr, diskLifetimeMyr });
+}
+
 export function createNebularGenesisSim(device, starSystem, {
   parcelCount = 4096,
   durationS = DEFAULT_DURATION_S,
@@ -203,8 +215,11 @@ export function createNebularGenesisSim(device, starSystem, {
   function getState() {
     const progress = getProgress();
     const stage = resolveStage(progress);
+    const { diskAgeMyr, diskLifetimeMyr } = computeNebularDiskAgeMyr(progress, starMassSolar);
     return Object.freeze({
       progress,
+      diskAgeMyr,
+      diskLifetimeMyr,
       linearAuBlend: getLinearAuBlend(),
       dustAlpha: getDustAlpha(),
       timeScale,

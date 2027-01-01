@@ -658,3 +658,30 @@ export function formatColonyMetricsLines(colony) {
     worldsLine: `Surveyed ${explored} · Landed ${landed} · Assays ${assays}`
   };
 }
+
+export function formatNebularStageLine(nebularState) {
+  const stageLabel = String(nebularState?.stageLabel || '');
+  const age = Number(nebularState?.diskAgeMyr);
+  if (nebularState?.diskAgeMyr !== null && nebularState?.diskAgeMyr !== undefined && Number.isFinite(age)) {
+    return `t = ${age.toFixed(2)} Myr · ${stageLabel}`;
+  }
+  return stageLabel;
+}
+
+export function formatNebularStatsTooltip(nebularState) {
+  const snow = Number(nebularState?.snowLineAu) || 0;
+  let tip = `Condensation Fronts — Tar (425 K): ${(snow * 0.16).toFixed(2)} AU · H₂O Snow (170 K): ${snow.toFixed(2)} AU · CO₂ Ice (75 K): ${(snow * 5.14).toFixed(2)} AU`;
+  if (Number.isFinite(Number(nebularState?.rMinStableAu)) && Number.isFinite(Number(nebularState?.rMaxStableAu))) {
+    tip += ` · Stable Disk ${Number(nebularState.rMinStableAu).toFixed(2)}–${Number(nebularState.rMaxStableAu).toFixed(1)} AU`;
+  }
+  if (Number.isFinite(Number(nebularState?.diskLifetimeMyr))) {
+    tip += ` · XUV Disk Lifetime ~${Number(nebularState.diskLifetimeMyr).toFixed(1)} Myr`;
+  }
+  return tip;
+}
+
+export function formatGalaxySettleLabel(galaxySettle) {
+  if (galaxySettle?.frozen) return 'Galaxy frozen · pick any mote';
+  if (galaxySettle?.settled) return 'Galaxy slow drift (0.06×)';
+  return `Spiral arms settling (${Math.round((galaxySettle?.progress || 0) * 100)}%)…`;
+}

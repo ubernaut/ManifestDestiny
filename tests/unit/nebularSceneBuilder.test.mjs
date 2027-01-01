@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNebularSceneOverlays } from '../../src/render/nebularSceneBuilder.js';
-import { formatProbeThermalDisplay } from '../../src/ui/hudController.js';
+import { computeNebularDiskAgeMyr } from '../../src/sim/nebularGenesisSim.js';
+import {
+  formatGalaxySettleLabel,
+  formatNebularStageLine,
+  formatNebularStatsTooltip,
+  formatProbeThermalDisplay
+} from '../../src/ui/hudController.js';
 
 test('buildNebularSceneOverlays builds disk cloud, MHD jets, corona glow, proto-planets, and snow line', () => {
   const nebularSim = {
@@ -85,4 +91,45 @@ test('formatProbeThermalDisplay renders cool-blue Umbra and Penumbra eclipse sta
   assert.equal(pen.color, '#93c5fd');
   assert.ok(pen.text.length <= 40);
   assert.match(pen.title, /Partial eclipse by Jove \(62%\)/);
+});
+
+test('computeNebularDiskAgeMyr scales XUV photoevaporation lifetime with stellar mass', () => {
+  const sol0 = computeNebularDiskAgeMyr(0, 1.0);
+  const solMid = computeNebularDiskAgeMyr(0.5, 1.0);
+  const solEnd = computeNebularDiskAgeMyr(1.0, 1.0);
+  assert.ok(Math.abs(sol0.diskLifetimeMyr - 5.0) < 1e-6);
+  assert.ok(Math.abs(sol0.diskAgeMyr - 0.05) < 1e-6);
+  assert.ok(solMid.diskAgeMyr > sol0.diskAgeMyr && solMid.diskAgeMyr < solEnd.diskAgeMyr);
+  assert.ok(Math.abs(solEnd.diskAgeMyr - solEnd.diskLifetimeMyr) < 1e-6);
+
+  const mDwarf = computeNebularDiskAgeMyr(1.0, 0.25);
+  const aStar = computeNebularDiskAgeMyr(1.0, 2.5);
+  assert.ok(mDwarf.diskLifetimeMyr > solEnd.diskLifetimeMyr);
+  assert.ok(aStar.diskLifetimeMyr < solEnd.diskLifetimeMyr);
+});
+
+test('formatNebularStageLine, formatNebularStatsTooltip, and formatGalaxySettleLabel stay compact and accurate', () => {
+  const stLine = formatNebularStageLine({ diskAgeMyr: 1.42, stageLabel: 'Condensation & 170 K Frost Line' });
+  assert.equal(stLine, 't = 1.42 Myr · Condensation & 170 K Frost Line');
+  assert.equal(formatNebularStageLine({ stageLabel: 'Fallback Stage' }), 'Fallback Stage');
+
+  const tip = formatNebularStatsTooltip({ snowLineAu: 2.5, rMinStableAu: 0.14, rMaxStableAu: 24.0, diskLifetimeMyr: 5.0 });
+  assert.match(tip, /Tar \(425 K\): 0\.40 AU/);
+  assert.match(tip, /H₂O Snow \(170 K\): 2\.50 AU/);
+  assert.match(tip, /CO₂ Ice \(75 K\): 12\.85 AU/);
+  assert.match(tip, /Stable Disk 0\.14–24\.0 AU/);
+  assert.match(tip, /XUV Disk Lifetime ~5\.0 Myr/);
+
+  const frozen = formatGalaxySettleLabel({ frozen: true, settled: true, progress: 1 });
+  assert.equal(frozen, 'Galaxy frozen · pick any mote');
+  assert.match(frozen, /frozen/);
+  assert.ok(frozen.length <= 30);
+
+  const settled = formatGalaxySettleLabel({ frozen: false, settled: true, progress: 1 });
+  assert.equal(settled, 'Galaxy slow drift (0.06×)');
+  assert.ok(settled.length <= 30);
+
+  const settling = formatGalaxySettleLabel({ frozen: false, settled: false, progress: 0.42 });
+  assert.equal(settling, 'Spiral arms settling (42%)…');
+  assert.ok(settling.length <= 30);
 });
