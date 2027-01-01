@@ -349,6 +349,18 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForTimeout(250);
     await expect(page.getByTestId('touch-drill')).toBeVisible();
     await expect(page.getByTestId('touch-touchdown')).toBeVisible();
+    await expect(page.getByTestId('mobile-tab-left')).toBeVisible();
+    await expect(page.getByTestId('mobile-tab-right')).toBeVisible();
+    await expect(page.getByTestId('mobile-tab-clear')).toBeVisible();
+    await page.getByTestId('mobile-tab-right').click();
+    await expect(page.locator('#panel-right')).toBeVisible();
+    await expect(page.locator('#panel-left')).toBeHidden();
+    await page.getByTestId('mobile-tab-clear').click();
+    await expect(page.locator('#panel-left')).toBeHidden();
+    await expect(page.locator('#panel-right')).toBeHidden();
+    await page.getByTestId('mobile-tab-left').click();
+    await expect(page.locator('#panel-left')).toBeVisible();
+    await expect(page.locator('#panel-right')).toBeHidden();
     const surfScrollW = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(surfScrollW).toBeLessThanOrEqual(395);
     await page.screenshot({ path: `${shotDir}/15b-mobile-surface-layout.png` });
@@ -633,9 +645,13 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId('skip-bigbang').click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
   await page.waitForTimeout(1200);
+  await expect(page.getByTestId('simulate-star')).toBeVisible();
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(395);
   await page.screenshot({ path: `${shotDir}/12-mobile-layout.png` });
+  await page.getByTestId('mobile-tab-left').click();
+  await expect(page.locator('#panel-left')).toBeVisible();
+  await expect(page.locator('#panel-right')).toBeHidden();
 
   expect(errors, `Unexpected runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

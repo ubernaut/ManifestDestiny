@@ -140,6 +140,25 @@ export function formatBodyOrbitLabel(body) {
   return `${(Number(body.aAu) || 0).toFixed(2)} AU`;
 }
 
+export function getMobilePanelTabSpec(phase) {
+  if (phase === GAME_PHASES.GALAXY_SELECT) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Galaxies', rightLabel: 'Star Info', defaultTab: 'right' });
+  }
+  if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Bodies', rightLabel: 'Inspector', defaultTab: 'right' });
+  }
+  if (phase === GAME_PHASES.PROBE_PLAY) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Flight', rightLabel: 'Cargo', defaultTab: 'left' });
+  }
+  if (phase === GAME_PHASES.PLANET_SURFACE) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Surface', rightLabel: 'Cargo', defaultTab: 'left' });
+  }
+  if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+    return Object.freeze({ showTabs: true, leftLabel: null, rightLabel: 'Workshop', defaultTab: 'right' });
+  }
+  return Object.freeze({ showTabs: false, leftLabel: null, rightLabel: null, defaultTab: 'clear' });
+}
+
 export function formatStarSpectralCode(starSystem) {
   const p = starSystem?.stars?.[0] || {};
   return p.spectralCode || p.spectralType || 'G2V';
@@ -465,7 +484,7 @@ export function createHudController({
     const sections = [
       { title: '40-OOM Continuous Navigation', text: 'Scroll wheel zooms smoothly from 4 m VNProbe up to the 240 Mpc Cosmic Web with zero hard cuts. Click golden/emerald galaxy halos at Cosmic Web scale to switch spiral galaxies; galaxies burst briefly then basically freeze in place (or click Freeze/Resume) so you can effortlessly click ANY live star mote (double-click to dive).' },
       { title: '3D SPH Geology & Planetary Landing', text: 'Inspect any rocky planet, moon, or asteroid for real 3D 5-species SPH tectonics, volcanoes, minerals, and landing sites. Toggle SPH 3D X-Ray or Replay SPH in orbit, then click Deploy & Land (or Land on Planet Surface) to descend onto the curved GPU terrain clipmap. Click nearby mineral outcrops for autopilot, deploy beacons synced to PeerCompute, L to touchdown/hover, H to core drill at 2.5× rate, and B for the Field Workshop.' },
-      { title: 'VNProbe Flight & Resource-Gated Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle mining laser, F follow/overview, G back to galaxy, B toggle Workshop. 49 real ULG2 materials (SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), Wings3D Smooth/Hollow ops, 3D click-to-select part nudging, 3 Ship Class Refits, and PeerCompute blueprint sharing.' }
+      { title: 'VNProbe Flight & Resource-Gated Workshop', text: 'WASD/Arrows thrust, Space/C ascend/descend, Shift boost, Ctrl brake, H toggle harvesting/drill, F follow/overview, G back to galaxy, B toggle Workshop. Features curved Hohmann transfers with flip-and-burn alignment, geometric planetary umbra eclipses (with 3D shadow cones & orbit arcs), object-dependent harvesting across 10 body classes, 49 real ULG2 materials (SiC, AlON, Nb3Sn, UO2, Li6D, FLiBe), 9 blueprints (including SiC/C Thermal Radiators), Wings3D Smooth/Hollow ops, 3D click-to-select part nudging, 4 Ship Class Refits, and PeerCompute blueprint sharing.' }
     ];
   helpCard.append(helpHead);
   for (const sec of sections) {
@@ -485,7 +504,42 @@ export function createHudController({
     helpBackdrop.classList.toggle('hidden');
   }
 
-  rootEl.append(topbar, middle, touchPad, bottom, helpBackdrop);
+  let mobileTab = 'right';
+  let lastMobilePhase = null;
+  const mobileTabsBar = el('nav', 'mobile-panel-tabs hud-interactive hidden');
+  mobileTabsBar.setAttribute('aria-label', 'HUD panel switcher');
+  const mobileTabLeft = el('button', 'mobile-tab-btn', '');
+  mobileTabLeft.type = 'button';
+  mobileTabLeft.dataset.testid = 'mobile-tab-left';
+  const mobileTabRight = el('button', 'mobile-tab-btn', '');
+  mobileTabRight.type = 'button';
+  mobileTabRight.dataset.testid = 'mobile-tab-right';
+  const mobileTabClear = el('button', 'mobile-tab-btn', '3D View');
+  mobileTabClear.type = 'button';
+  mobileTabClear.dataset.testid = 'mobile-tab-clear';
+
+  function applyMobileTabUi() {
+    rootEl.dataset.mobileTab = mobileTab;
+    mobileTabLeft.classList.toggle('active', mobileTab === 'left');
+    mobileTabRight.classList.toggle('active', mobileTab === 'right');
+    mobileTabClear.classList.toggle('active', mobileTab === 'clear');
+  }
+
+  mobileTabLeft.addEventListener('click', () => {
+    mobileTab = 'left';
+    applyMobileTabUi();
+  });
+  mobileTabRight.addEventListener('click', () => {
+    mobileTab = 'right';
+    applyMobileTabUi();
+  });
+  mobileTabClear.addEventListener('click', () => {
+    mobileTab = 'clear';
+    applyMobileTabUi();
+  });
+  mobileTabsBar.append(mobileTabLeft, mobileTabRight, mobileTabClear);
+
+  rootEl.append(topbar, middle, mobileTabsBar, touchPad, bottom, helpBackdrop);
 
   let toastTimer = null;
   function clearToast() {
@@ -1256,6 +1310,19 @@ export function createHudController({
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
     rightPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS);
     rightPanel.classList.toggle('wide', phase === GAME_PHASES.WORKSHOP_BUILD);
+
+    rootEl.dataset.phase = phase;
+    const tabSpec = getMobilePanelTabSpec(phase);
+    if (phase !== lastMobilePhase) {
+      mobileTab = tabSpec.defaultTab;
+      lastMobilePhase = phase;
+    }
+    mobileTabsBar.classList.toggle('hidden', !tabSpec.showTabs);
+    mobileTabLeft.classList.toggle('hidden', !tabSpec.leftLabel);
+    mobileTabLeft.textContent = tabSpec.leftLabel || '';
+    mobileTabRight.classList.toggle('hidden', !tabSpec.rightLabel);
+    mobileTabRight.textContent = tabSpec.rightLabel || '';
+    applyMobileTabUi();
 
     if (phase === GAME_PHASES.BIG_BANG && cosmologyState) {
       bbClock.textContent = `${cosmologyState.ageGyr.toFixed(3)} Gyr`;

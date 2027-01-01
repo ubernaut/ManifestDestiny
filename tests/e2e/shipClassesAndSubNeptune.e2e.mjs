@@ -142,5 +142,16 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
   await expect(page.getByTestId('ws-cargo-summary')).not.toContainText('OVER');
   await expect(page.getByTestId('jettison-excess-cargo')).toHaveCount(0);
 
+  // Mobile 390x844 Workshop drawer check
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(250);
+  await expect(page.getByTestId('mobile-tab-left')).toBeHidden();
+  await expect(page.getByTestId('mobile-tab-right')).toBeVisible();
+  await expect(page.getByTestId('mobile-tab-clear')).toBeVisible();
+  const wsScrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(wsScrollW).toBeLessThanOrEqual(395);
+  await page.screenshot({ path: 'test-results/screenshots/12b-mobile-workshop-layout.png' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   expect(errors, `Ship classes & Sub-Neptune E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

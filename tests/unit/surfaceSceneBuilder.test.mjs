@@ -5,13 +5,15 @@ import {
   buildSurfaceSceneOverlays,
   computeSurfaceWorkshopCamera
 } from '../../src/render/surfaceSceneBuilder.js';
+import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
 import {
   formatCargoBayRatioLine,
   formatOrbitalDisplay,
   formatProbePowerLine,
   formatProbeTargetLine,
   formatProbeThermalDisplay,
-  formatSurfaceSiteLine
+  formatSurfaceSiteLine,
+  getMobilePanelTabSpec
 } from '../../src/ui/hudController.js';
 import { computeTerrainSlopeDeg } from '../../src/sim/planetSurfaceSim.js';
 
@@ -213,4 +215,14 @@ test('formatSurfaceSiteLine, formatProbeTargetLine, formatOrbitalDisplay, and fo
   assert.equal(overCargo.color, '#fbbf24');
   assert.equal(overCargo.pctClamped, 100);
   assert.match(overCargo.text, /Over Cap/);
+});
+
+test('getMobilePanelTabSpec configures mobile drawer tabs and defaults per phase', () => {
+  assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.GALAXY_SELECT), { showTabs: true, leftLabel: 'Galaxies', rightLabel: 'Star Info', defaultTab: 'right' });
+  assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.SYSTEM_PREVIEW), { showTabs: true, leftLabel: 'Bodies', rightLabel: 'Inspector', defaultTab: 'right' });
+  assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.PROBE_PLAY), { showTabs: true, leftLabel: 'Flight', rightLabel: 'Cargo', defaultTab: 'left' });
+  assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.PLANET_SURFACE), { showTabs: true, leftLabel: 'Surface', rightLabel: 'Cargo', defaultTab: 'left' });
+  assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.WORKSHOP_BUILD), { showTabs: true, leftLabel: null, rightLabel: 'Workshop', defaultTab: 'right' });
+  assert.equal(getMobilePanelTabSpec(GAME_PHASES.BIG_BANG).showTabs, false);
+  assert.equal(getMobilePanelTabSpec(GAME_PHASES.NEBULAR_GENESIS).showTabs, false);
 });
