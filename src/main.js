@@ -1803,6 +1803,7 @@ async function boot() {
     const childMarkers = [];
     const peerMarkers = [];
     const surfacePins = [];
+    const orbitApsides = [];
 
     // 1. L0 Cosmic Web (true Mpc scale!)
     lastProjectedHalos = [];
@@ -2292,6 +2293,17 @@ async function boot() {
                   a1[0], a1[1], a1[2], 0.22, 0.96, 0.72, alpha
                 );
               }
+              if (cam.log10SpanM >= 3.8 || kep.eccentricity > 0.04) {
+                const radM = Number(targetBody.radiusM) || 0;
+                const peAltM = Math.max(0, (kep.semiLatusRectumM / (1 + kep.eccentricity)) - radM);
+                const apAltM = Math.max(0, (kep.semiLatusRectumM / Math.max(1e-4, 1 - kep.eccentricity)) - radM);
+                const peProj = projectTrueScaleBodyToChart(kep.periapsisPosM, 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+                const apProj = projectTrueScaleBodyToChart(kep.apoapsisPosM, 1, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM, shellStart: 120.0 }).posChart;
+                orbitApsides.push(
+                  { kind: 'pe', label: `Pe ${formatTargetRangeM(peAltM)}`, posChart: peProj },
+                  { kind: 'ap', label: `Ap ${formatTargetRangeM(apAltM)}`, posChart: apProj }
+                );
+              }
             }
           }
         }
@@ -2509,16 +2521,16 @@ async function boot() {
             miningActive: true
           };
           const pseudoBody = { id: body.id, posM: [0, 0, 0], radiusM: 0, massKg: body.massKg };
-          const boostCaps = { ...caps, miningRateKgS: (caps.miningRateKgS || 500) * 2.5 };
-          const res = stepResourceHarvesting(pseudoProbe, pseudoBody, sState.enrichedProfile, inventory, boostCaps, dtS, {
+          const res = stepResourceHarvesting(pseudoProbe, pseudoBody, sState.enrichedProfile, inventory, caps, dtS, {
             harvestRangeM: 1e6,
-            depletionsKg: depletions
+            depletionsKg: depletions,
+            rateMultiplier: sState.activeOutcrop ? 3.5 : 2.5
           });
-          if (res.harvestedKg > 0 && performance.now() - lastDepletionPushMs > 1800) {
+          if (res.extractedKg > 0 && performance.now() - lastDepletionPushMs > 1800) {
             lastDepletionPushMs = performance.now();
             net.publishDepletion(body.id, depletions[body.id] || 0);
           }
-          audio.setMiningHum(res.harvestedKg > 0);
+          audio.setMiningHum(res.extractedKg > 0);
         }
         const beamStart = sState.drillBeamWorld.start;
         const beamEnd = sState.drillBeamWorld.end;
@@ -2835,6 +2847,7 @@ async function boot() {
       peerMarkers,
       pingFlares,
       surfacePins,
+      orbitApsides,
       nebulaCoreGlow,
       miningBeamOverlay,
       nebulaAlpha: currentWeights.nebula

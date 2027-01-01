@@ -352,13 +352,14 @@ export function latLonDegToUnitNormal(latDeg, lonDeg) {
  * elemental profile while strictly renormalizing fractions to sum to 1.0!
  */
 export function applySiteMineralEnrichment(baseElementalProfile, landingSite) {
-  if (!baseElementalProfile?.elements || !landingSite?.enrichmentMultipliers) {
+  const srcMap = baseElementalProfile?.fractions || baseElementalProfile?.elements;
+  if (!srcMap || !landingSite?.enrichmentMultipliers) {
     return baseElementalProfile;
   }
   const mults = landingSite.enrichmentMultipliers;
   const weighted = {};
   let sum = 0;
-  for (const [sym, frac] of Object.entries(baseElementalProfile.elements)) {
+  for (const [sym, frac] of Object.entries(srcMap)) {
     const f = Math.max(0, Number(frac) || 0);
     if (f <= 0) continue;
     const m = Math.max(0.1, Number(mults[sym]) || 1.0);
@@ -376,6 +377,7 @@ export function applySiteMineralEnrichment(baseElementalProfile, landingSite) {
     .map(([symbol, fraction]) => ({ symbol, fraction }));
   return Object.freeze({
     ...baseElementalProfile,
+    fractions: Object.freeze(normalized),
     elements: Object.freeze(normalized),
     topElements: Object.freeze(topElements)
   });

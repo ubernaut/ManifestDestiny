@@ -508,7 +508,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
   // Accessible surface/envelope chemistry & extraction method strictly by physical body layer
   // (never bleeding deep planetary iron cores into stars, gas giants, sub-Neptunes, or oceans!)
   let extractionMethod = 'silicate-regolith';
-  let extractionLabel = isMinor ? 'Zero-G Regolith Mining' : 'Orbital Crust Ablation';
+  let extractionLabel = isMinor ? 'Regolith Mining' : 'Crust Ablation';
   let harvestActionLabel = 'Harvest Regolith';
   let orbitalRateMultiplier = isMinor ? 1.9 : clamp(1.12 / Math.sqrt(Math.max(0.5, (gSurface || 6) / 3.2)), 0.42, 1.30);
   let beamColorRgb = [0.30, 0.94, 1.0];
@@ -517,7 +517,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
 
   if (bodySpec.isStar) {
     extractionMethod = 'solar-plasma';
-    extractionLabel = 'Solar Corona Scoop';
+    extractionLabel = 'Corona Scoop';
     harvestActionLabel = 'Scoop Solar Plasma';
     orbitalRateMultiplier = 0.85;
     beamColorRgb = [1.0, 0.86, 0.34];
@@ -525,7 +525,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     raw = { H: 0.72, He: 0.258, O: 0.010, C: 0.007, N: 0.005 };
   } else if (/gas-giant|hot-jupiter|jupiter/.test(kind) || radiusKm >= 28_000) {
     extractionMethod = 'gas-scoop';
-    extractionLabel = 'Atmospheric Ram-Scoop';
+    extractionLabel = 'Atmo Ram-Scoop';
     harvestActionLabel = 'Scoop Atmosphere';
     orbitalRateMultiplier = 1.45;
     beamColorRgb = [1.0, 0.62, 0.26];
@@ -533,7 +533,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     raw = { H: 0.73, He: 0.23, C: 0.018, N: 0.012, O: 0.010 };
   } else if (/ice-giant|neptune|hycean/.test(kind) || radiusKm >= 16_000) {
     extractionMethod = 'envelope-skim';
-    extractionLabel = 'Supercritical Envelope Skim';
+    extractionLabel = 'Envelope Skim';
     harvestActionLabel = 'Skim Envelope';
     orbitalRateMultiplier = 1.25;
     beamColorRgb = [0.36, 0.86, 1.0];
@@ -541,7 +541,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     raw = { H: 0.34, O: 0.34, He: 0.14, C: 0.11, N: 0.07 };
   } else if (/metallic|iron/.test(kind)) {
     extractionMethod = 'metallic-mining';
-    extractionLabel = isMinor ? 'Zero-G Metallic Core Mining' : 'Iron-Core Surface Ablation';
+    extractionLabel = isMinor ? 'Metallic Mining' : 'Iron Ablation';
     harvestActionLabel = 'Mine Metallic Ore';
     orbitalRateMultiplier = isMinor ? 2.4 : clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 4.0)), 0.55, 1.25);
     beamColorRgb = [1.0, 0.78, 0.24];
@@ -559,7 +559,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     };
   } else if (/carbon/.test(kind) || cToO > 0.82) {
     extractionMethod = 'carbide-mining';
-    extractionLabel = isMinor ? 'Zero-G Carbide Mining' : 'Carbide Crust Ablation';
+    extractionLabel = isMinor ? 'Carbide Mining' : 'Carbide Ablation';
     harvestActionLabel = 'Mine Carbides';
     orbitalRateMultiplier = isMinor ? 2.1 : clamp(1.10 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 3.8)), 0.50, 1.20);
     beamColorRgb = [0.28, 0.96, 0.78];
@@ -576,7 +576,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     };
   } else if (/comet|icy|cryo|ice|dwarf/.test(kind) || (tempK < 170 && !/volcanic|rocky|silicate|desert|terrestrial|super-earth/.test(kind))) {
     extractionMethod = 'cryo-sublimation';
-    extractionLabel = isMinor ? 'Comet Volatile Sublimation' : 'Cryo-Ice Sublimation';
+    extractionLabel = isMinor ? 'Comet Sublimation' : 'Cryo Sublimation';
     harvestActionLabel = 'Sublimate Ice';
     orbitalRateMultiplier = isMinor ? 1.85 : 1.55;
     beamColorRgb = [0.50, 0.92, 1.0];
@@ -584,7 +584,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     raw = { O: 0.54, C: 0.16, H: 0.12, N: 0.10, Si: 0.04, Mg: 0.02, Fe: 0.015, S: 0.005 };
   } else if (/ocean/.test(kind)) {
     extractionMethod = 'ocean-skim';
-    extractionLabel = 'Hydrosphere & Brine Skim';
+    extractionLabel = 'Hydrosphere Skim';
     harvestActionLabel = 'Skim Hydrosphere';
     orbitalRateMultiplier = clamp(1.05 / Math.sqrt(Math.max(0.5, (gSurface || 10) / 5.0)), 0.55, 1.15);
     beamColorRgb = [0.22, 0.78, 1.0];
@@ -592,7 +592,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     raw = { O: 0.58, H: 0.10, Si: 0.12, C: 0.06, Mg: 0.05, Al: 0.04, Ca: 0.025, Fe: 0.02, Li: 0.005 * mS };
   } else if (/volcanic|lava|magma/.test(kind) || tempK > 900) {
     extractionMethod = 'magma-plume';
-    extractionLabel = 'Volcanic Magma Ablation';
+    extractionLabel = 'Magma Ablation';
     harvestActionLabel = 'Harvest Magma Plume';
     orbitalRateMultiplier = clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 4) / 3.5)), 0.50, 1.25);
     beamColorRgb = [1.0, 0.44, 0.18];
@@ -611,7 +611,7 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     };
   } else if (/greenhouse|venus/.test(kind)) {
     extractionMethod = 'atmo-crust-ablation';
-    extractionLabel = 'CO₂ Cloud & Basalt Skim';
+    extractionLabel = 'Greenhouse Skim';
     harvestActionLabel = 'Skim Greenhouse';
     orbitalRateMultiplier = 0.55;
     beamColorRgb = [0.98, 0.76, 0.34];

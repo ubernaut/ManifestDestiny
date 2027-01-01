@@ -106,6 +106,7 @@ export function createReticleOverlay(canvasEl) {
     peerMarkers = [],
     pingFlares = [],
     surfacePins = [],
+    orbitApsides = [],
     surfaceMarkers = [],
     groundShadow = null,
     surfaceRadar = null,
@@ -476,6 +477,27 @@ export function createReticleOverlay(canvasEl) {
         }
       }
       ctx.restore();
+    }
+
+    // 3b-ii. Keplerian orbital apsides (Pe / Ap) diamonds along bound orbit ring
+    if (orbitApsides.length > 0) {
+      for (const ap of orbitApsides) {
+        const pt = toScreen(vp, ap.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const isPe = ap.kind === 'pe';
+        ctx.fillStyle = isPe ? '#34d399' : '#38bdf8';
+        ctx.strokeStyle = 'rgba(6, 12, 24, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y - 4.5);
+        ctx.lineTo(pt.x + 4.5, pt.y);
+        ctx.lineTo(pt.x, pt.y + 4.5);
+        ctx.lineTo(pt.x - 4.5, pt.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        drawTag(ap.label, pt.x + 8, pt.y, isPe ? '#d1fae5' : '#e0f2fe', isPe ? 'rgba(52,211,153,0.45)' : 'rgba(56,189,248,0.45)', false);
+      }
     }
 
     // 3c. Orbital globe front-hemisphere Volcano & Landing-Site Pins

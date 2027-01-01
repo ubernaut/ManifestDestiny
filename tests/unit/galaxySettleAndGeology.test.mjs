@@ -6,6 +6,8 @@ import {
   applySiteMineralEnrichment
 } from '../../src/sim/planetaryGeologyEngine.js';
 import { GAME_PHASES, createGameStateMachine } from '../../src/core/gameStateMachine.js';
+import { createElementalInventory, derivePlanetaryElementalProfile } from '../../src/sim/resourceEconomy.js';
+import { createProbeState, stepResourceHarvesting } from '../../src/sim/probePhysics.js';
 
 function makeSyntheticSphGrid(w, h, { ocean = true, volcano = true } = {}) {
   const data = new Float32Array(w * h * 4);
@@ -99,6 +101,21 @@ test('applySiteMineralEnrichment boosts target elements while conserving unit su
   assert.ok(enriched.elements.Ti > base.elements.Ti);
   const sum = Object.values(enriched.elements).reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(sum - 1.0) < 1e-6);
+
+  // Verify real derivePlanetaryElementalProfile (.fractions) gets enriched and boosts live surface Ti yields!
+  const realProf = derivePlanetaryElementalProfile({ planetClass: 'volcanic-moon', tempK: 200 });
+  const enrichedReal = applySiteMineralEnrichment(realProf, { enrichmentMultipliers: { Ti: 2.4, Fe: 2.0 } });
+  assert.ok(enrichedReal.fractions.Ti > realProf.fractions.Ti * 1.4);
+  const realSum = Object.values(enrichedReal.fractions).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(realSum - 1.0) < 1e-6);
+
+  const body = { id: 'm1', posM: [0, 0, 0], radiusM: 0, massKg: 1e22 };
+  const invBase = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const invEnr = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const rBase = stepResourceHarvesting(createProbeState({ posM: [0, 0, 0] }), body, realProf, invBase, { miningRateKgS: 400 }, 1.0, { rateMultiplier: 1.0 });
+  const rEnr = stepResourceHarvesting(createProbeState({ posM: [0, 0, 0] }), body, enrichedReal, invEnr, { miningRateKgS: 400 }, 1.0, { rateMultiplier: 3.5 });
+  assert.ok(Math.abs(rEnr.extractedKg - rBase.extractedKg * 3.5) < 1e-5);
+  assert.ok((rEnr.yieldsKg.Ti || 0) > (rBase.yieldsKg.Ti || 0) * 4.0);
 });
 
 test('gameStateMachine supports PLANET_SURFACE landing and Field Workshop round-trip', () => {

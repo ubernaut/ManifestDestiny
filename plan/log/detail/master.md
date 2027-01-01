@@ -487,6 +487,19 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **89/89 passing**; `npm run build:pages` OK (`docs/` verified, `1.12s`, `7582.8 KiB`, `index-Caavs3sL.js` `309.26 kB` / `101.21 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`01-big-bang.png`** (centered 360° spherical Cosmic Web), **`13-cosmic-web-halos.png`** (`NGC-8251` centered, galaxy frozen), **`06-probe-4m-true-scale.png`** (emerald `Orbit Locked`, zero hull label overlap, `H 73% · He 23% · C 2% · 1.4×` vs `O 34% · Si 24% · Fe 14% · 1.3×`, `Harvest Magma Plume`), and **`08-probe-mining.png`** (live molten beam + sulfur/titanium/silica cargo!).
 - **Next (Milestone 38 candidates):** Shorten `Volcanic Magma Ablation: 1840 kg/s (1.3×)` to single line; **Carbon (`SiC`/graphite) world** SPH visual audit; **`surface-geology-lander`** refit terrain clearance check; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification; subtle orbital apsides (`Pe`/`Ap`) diamonds along the 3D Keplerian orbit ring.
 
+### Milestone 38 — Surface Outcrop Enrichment Fix, Core Drill Sync/Rate Fix, Isotope Cargo Readout & 3D Orbital Apsides (Deploy #35)
+
+- **Real gameplay bug fixes (`src/sim/planetaryGeologyEngine.js`, `src/main.js`, `tests/unit/galaxySettleAndGeology.test.mjs`):**
+  - Fixed `applySiteMineralEnrichment` to read `.fractions || .elements` and emit both `.fractions` and `.elements` — previously it only read `.elements`, silently skipping all landing-site and mineral-outcrop enrichment multipliers (`Ti 2.4×`, `Cu 2.4×`, `W 2.3×`, `U 2.2×`) during live `PLANET_SURFACE` drilling! Verified live on **`15-planet-surface-landed.png`**: **`Ilmenite Vein`** boosted **`Ti` to `84.7 kg` (6.2%)** & **`Fe` to `282.5 kg` (20.6%)** vs `3.9% Ti` unenriched in orbit!
+  - Fixed `PLANET_SURFACE` drilling checks from `res.harvestedKg` (always `undefined`) to `res.extractedKg`, restoring WebAudio mining hum and PeerCompute `publishDepletion` sync while drilling.
+  - Passed raw `caps` and explicit `rateMultiplier: sState.activeOutcrop ? 3.5 : 2.5` so landed core drilling gets full unpenalized surface extraction rate (`3.5×` on active outcrops!) instead of double-applying orbital gravity-well penalties.
+- **3D orbital apsides (`Pe`/`Ap`), isotope cargo readout & single-line harvest labels (`src/sim/resourceEconomy.js`, `src/main.js`, `src/ui/reticleOverlay.js`, `src/ui/hudController.js`, `tests/unit/resourceEconomy.test.mjs`):**
+  - Shortened all 10 `extractionLabel` names (`<= 18` chars, unit-tested) and changed `probe-harvest-mode` separator to `·` (`Magma Ablation · 1840 kg/s (1.3×)` cleanly on one line in `06-probe-4m-true-scale.png`).
+  - Added `appendIsotopeLine` (`data-testid="cargo-isotopes"`) in both `PROBE_PLAY` and `PLANET_SURFACE` (`Isotopes: H-2 3 g` in `08-probe-mining.png`), and added extraction header to `SYSTEM_PREVIEW` (`HARVESTABLE · CRUST ABLATION (0.5×)` on `13.8 m/s²` super-earth in `04-system-preview-true-scale.png`).
+  - Projected and rendered `Pe` (emerald) and `Ap` (cyan) diamond markers along bound Keplerian orbit rings (`orbitApsides` in `reticleOverlay.js`).
+- **Verification:** `npm test` **89/89 passing**; `npm run build:pages` OK (`docs/` verified, `915ms`, `7584.1 KiB`, `index-BRZ3ohrM.js` `310.56 kB` / `101.50 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.5m`, `0` errors); visually audited **`06`**, **`08`**, **`15`**, and **`04`** screenshots.
+- **Next (Milestone 39 candidates):** Filter `appendIsotopeLine` / format sub-gram isotopes in `mg` so `15` never prints `H-2 0 g`; **Carbon (`SiC`/graphite) world** SPH visual audit; **`surface-geology-lander`** refit terrain preview; live **Child VNProbe Fleet** spawn & `Assign Fleet` E2E verification.
+
 
 
 

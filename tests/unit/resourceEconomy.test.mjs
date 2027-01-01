@@ -196,4 +196,8 @@ test('derivePlanetaryElementalProfile & harvesting strongly depend on physical b
   assert.ok(hAst.extractedKg > hSe.extractedKg * 2.0, `Expected metallic asteroid (${hAst.extractedKg}) to harvest >2x faster than Super-Earth (${hSe.extractedKg})`);
   assert.ok((invGas.snapshot().isotopesKg['He-3'] || 0) > 0, 'Gas giant ram-scoop must harvest He-3');
   assert.equal(hGas.extractionMethod, 'gas-scoop');
+
+  for (const prof of [star, giant, subNep, metalAst, superEarth, carbonAst, ocean, derivePlanetaryElementalProfile({ planetClass: 'volcanic-moon', tempK: 220 }), derivePlanetaryElementalProfile({ planetClass: 'greenhouse', tempK: 700 }), derivePlanetaryElementalProfile({ planetClass: 'icy-moon', tempK: 110 })]) {
+    assert.ok(prof.extractionLabel.length <= 18, `extractionLabel too long for single-line HUD: "${prof.extractionLabel}"`);
+  }
 });

@@ -38,6 +38,16 @@ function formatThermalTitle(probeThermal, solarRadiationAccel) {
   return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
 }
 
+function appendIsotopeLine(parentEl, inventorySnap) {
+  const isoEntries = Object.entries(inventorySnap?.isotopesKg || {})
+    .filter(([, kg]) => Number(kg) > 1e-6)
+    .sort((a, b) => b[1] - a[1]);
+  if (isoEntries.length === 0) return;
+  const line = el('div', 'item-sub', `Isotopes: ${isoEntries.slice(0, 4).map(([iso, kg]) => `${iso} ${formatMassKg(kg)}`).join(' · ')}`);
+  line.dataset.testid = 'cargo-isotopes';
+  parentEl.append(line);
+}
+
 function makeMetric(label, valueId, initialText = '—') {
   const wrap = el('div', 'metric-item');
   const lbl = el('span', 'metric-label', label);
@@ -535,7 +545,10 @@ export function createHudController({
       }
 
       if (sel.elementalProfile?.topElements?.length) {
-        rightPanel.append(el('h3', '', 'Harvestable Elements (Mass %)'));
+        const heading = sel.elementalProfile.extractionLabel
+          ? `Harvestable · ${sel.elementalProfile.extractionLabel} (${(sel.elementalProfile.orbitalRateMultiplier || 1).toFixed(1)}×)`
+          : 'Harvestable Elements (Mass %)';
+        rightPanel.append(el('h3', '', heading));
         const grid = el('div', 'elem-grid');
         for (const item of sel.elementalProfile.topElements) {
           const chip = el('div', 'elem-chip');
@@ -690,7 +703,7 @@ export function createHudController({
       'div',
       'item-sub',
       selProf
-        ? `${selProf.extractionLabel}: ${Math.round((capabilities?.miningRateKgS || 0) * effMult)} kg/s (${effMult.toFixed(1)}×)`
+        ? `${selProf.extractionLabel} · ${Math.round((capabilities?.miningRateKgS || 0) * effMult)} kg/s (${effMult.toFixed(1)}×)`
         : `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`
     );
     mineLine.id = 'md-probe-live-mine';
@@ -823,6 +836,7 @@ export function createHudController({
         grid.append(chip);
       }
       rightPanel.append(grid);
+      appendIsotopeLine(rightPanel, inventorySnap);
     }
 
     const wsBtn = el('button', 'btn primary', 'Open Workshop Fabricator');
@@ -947,6 +961,7 @@ export function createHudController({
           grid.append(chip);
         }
         rightPanel.append(grid);
+        appendIsotopeLine(rightPanel, inventorySnap);
       }
 
       const wsBtn = el('button', 'btn primary', 'Open Field Workshop');
