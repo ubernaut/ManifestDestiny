@@ -65,8 +65,16 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
   const tempK = Number(bodySpec?.tempK) || 280;
   const isBioStrong = spectroscopy?.biosignatureLevel === 'strong';
 
-  // Build continuum + Gaussian absorption dips at each spectral feature
+  // Subtle VIS | NIR boundary tick at 700 nm
+  const x700 = padL + ((700 - nmMin) / (nmMax - nmMin)) * plotW;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.beginPath();
+  ctx.moveTo(x700, plotY0);
+  ctx.lineTo(x700, barY);
+  ctx.stroke();
+
+  // Build continuum + Gaussian absorption dips at each spectral feature
+  const curvePts = [];
   for (let i = 0; i <= 120; i += 1) {
     const f = i / 120;
     const nm = nmMin + f * (nmMax - nmMin);
@@ -82,11 +90,22 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
       flux -= depth * Math.exp(-Math.pow((nm - center) / sigma, 2));
     }
     flux = Math.max(0.06, Math.min(0.96, flux));
-    const px = padL + f * plotW;
-    const py = plotY0 + (1 - flux) * plotH;
+    curvePts.push([padL + f * plotW, plotY0 + (1 - flux) * plotH]);
+  }
+  const baseLineY = plotY0 + plotH;
+  ctx.beginPath();
+  ctx.moveTo(curvePts[0][0], baseLineY);
+  for (const [px, py] of curvePts) ctx.lineTo(px, py);
+  ctx.lineTo(curvePts[curvePts.length - 1][0], baseLineY);
+  ctx.closePath();
+  ctx.fillStyle = isBioStrong ? 'rgba(74, 222, 128, 0.14)' : 'rgba(78, 200, 255, 0.13)';
+  ctx.fill();
+
+  ctx.beginPath();
+  curvePts.forEach(([px, py], i) => {
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
-  }
+  });
   ctx.strokeStyle = isBioStrong ? '#4ade80' : '#4ec8ff';
   ctx.lineWidth = 1.6;
   ctx.stroke();
@@ -124,6 +143,21 @@ export function drawOrbitalSpectrograph(canvas, spectroscopy, bodySpec = null) {
       rowLastX[chosenRow] = labelX;
       rowPref = (chosenRow + 1) % 2;
     }
+  }
+
+  // Crisp wavelength axis markers over the spectrum ribbon
+  ctx.font = '600 7px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const nm of [400, 700, 1000]) {
+    const ax = padL + ((nm - nmMin) / (nmMax - nmMin)) * plotW;
+    const lbl = `${nm}`;
+    const pillW = 22;
+    const pillH = barH;
+    ctx.fillStyle = 'rgba(6, 11, 22, 0.72)';
+    ctx.fillRect(ax - pillW * 0.5, barY, pillW, pillH);
+    ctx.fillStyle = 'rgba(226, 238, 255, 0.92)';
+    ctx.fillText(lbl, ax, barY + pillH * 0.5 + 0.5);
   }
   return true;
 }

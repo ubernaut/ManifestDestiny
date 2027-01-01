@@ -386,3 +386,30 @@ export function formatProbeTargetTooltip(hohmannTransfer) {
   const dv2 = ((Number(hohmannTransfer.dv2MS) || 0) / 1000).toFixed(1);
   return `Hohmann (${hohmannTransfer.frame || 'heliocentric'}) · Δv ${dv1}+${dv2} km/s · TOF ${tofStr} · T_syn ${synStr} · Phase ${nowStr} (Opt ${optStr}${hohmannTransfer.launchWindowOpen ? ' · WINDOW OPEN' : ''})`;
 }
+
+export function formatCompactAu(au) {
+  const v = Math.max(0, Number(au) || 0);
+  if (v < 0.1) return v.toFixed(3);
+  if (v < 10) return v.toFixed(2);
+  return v.toFixed(1);
+}
+
+export function formatStarArchAndSnowLine(starSystem, metrics) {
+  return `Arch: ${formatStarArchLabel(starSystem?.architecture)} · Snow ${formatCompactAu(metrics?.snowLineAu)} AU`;
+}
+
+export function formatStarGalacticAndHzLine(starSystem, metrics) {
+  const rKpc = ((Number(starSystem?.radiusGal) || 0) * 1.65).toFixed(1);
+  return `r_gal ${rKpc} kpc · HZ ~${formatCompactAu(metrics?.hzCenterAu)} AU`;
+}
+
+export function formatStarEvolutionTooltip(metrics) {
+  const snow = formatCompactAu(metrics?.snowLineAu);
+  const hz = formatCompactAu(metrics?.hzCenterAu);
+  if (metrics?.isRemnant || !Number.isFinite(metrics?.mainSeqLifetimeGyr)) {
+    return `Stellar Remnant (cooling) · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
+  }
+  const t = Number(metrics.mainSeqLifetimeGyr);
+  const tStr = t < 1 ? `${Math.round(t * 1000)} Myr` : (t > 999 ? '>1000 Gyr' : `${t.toFixed(1)} Gyr`);
+  return `Main-Sequence Lifetime ~${tStr} · Frost Line ~${snow} AU · HZ Center ~${hz} AU`;
+}

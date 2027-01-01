@@ -1090,3 +1090,36 @@ export function computeJeansAtmosphericRetention(body) {
     summary
   });
 }
+
+/**
+ * First-principles stellar preview metrics for GALAXY_SELECT star cards:
+ *   - totalLumSolar: summed bolometric luminosity across single/binary/trinary stars
+ *   - hzCenterAu: sqrt(L_tot / L_sun)
+ *   - snowLineAu: 2.7 * sqrt(L_tot / L_sun) (Hayashi 1981 H2O frost line)
+ *   - mainSeqLifetimeGyr: 10 * (M/M_sun) / (L/L_sun) (null for WD/NS/BH remnants)
+ */
+export function computeStellarPreviewMetrics(starSystem) {
+  const stars = Array.isArray(starSystem?.stars) && starSystem.stars.length > 0
+    ? starSystem.stars
+    : [starSystem || {}];
+  const p = stars[0] || {};
+  const massSolar = Math.max(0.05, Number(p.massSolar) || 1.0);
+  const primaryLum = Math.max(1e-6, Number(p.luminositySolar) || Math.pow(massSolar, 3.5));
+  let totalLumSolar = 0;
+  for (const s of stars) {
+    const lum = Number(s?.luminositySolar);
+    totalLumSolar += (Number.isFinite(lum) && lum > 0) ? lum : primaryLum;
+  }
+  totalLumSolar = Math.max(1e-6, totalLumSolar);
+  const isRemnant = /WD|NS|BH/i.test(String(p.spectralCode || p.spectralType || ''));
+  const hzCenterAu = Math.sqrt(totalLumSolar);
+  const snowLineAu = 2.7 * hzCenterAu;
+  const mainSeqLifetimeGyr = isRemnant ? null : (10.0 * massSolar) / primaryLum;
+  return Object.freeze({
+    totalLumSolar,
+    hzCenterAu,
+    snowLineAu,
+    mainSeqLifetimeGyr,
+    isRemnant
+  });
+}

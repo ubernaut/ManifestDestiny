@@ -2,6 +2,7 @@
 import { AU_M } from './universeConstants.js';
 import { clamp } from './deterministicRng.js';
 import { bodyPositionM } from '../sim/probePhysics.js';
+import { computeColonyProgression } from './colonyProgression.js';
 
 export function buildTrueScaleOrbitRingVerts(radiusChart, color = [0.35, 0.58, 0.92, 0.34], segs = 128, center = [0, 0, 0]) {
   const out = [];
@@ -47,4 +48,32 @@ export function buildProbeStandOffPosM(body) {
 export function computeHabitableZoneFramingLog10Span(hz) {
   const outerAu = Math.max(0.05, Number(hz?.outerAu) || 1.0);
   return clamp(Math.log10(outerAu * AU_M * 3.2), 9.8, 14.2);
+}
+
+/**
+ * Pure aggregator building the Von Neumann Sagan-Kardashev colony snapshot
+ * from live probe, child fleet, PeerCompute CRDT, and exploration survey state.
+ */
+export function buildColonySnapshot({
+  probePowerW = 0,
+  childProbes = [],
+  netSnap = {},
+  peakHarvestedKg = 0,
+  inventoryMassKg = 0,
+  discoveredAssays = [],
+  exploredBodyKeys = [],
+  landedBodyKeys = []
+} = {}) {
+  const sizeOf = (v) => (v instanceof Set ? v.size : (Array.isArray(v) ? v.length : 0));
+  return computeColonyProgression({
+    probePowerW,
+    childProbeCount: Array.isArray(childProbes) ? childProbes.length : 0,
+    structureCount: Object.keys(netSnap?.structures || {}).length,
+    claimedSystemCount: Object.keys(netSnap?.claims || {}).length,
+    activePeerCount: netSnap?.activePeerCount || 0,
+    harvestedKg: Math.max(Number(peakHarvestedKg) || 0, Number(inventoryMassKg) || 0),
+    assayCount: Math.max(sizeOf(discoveredAssays), Object.keys(netSnap?.assays || {}).length),
+    exploredCount: sizeOf(exploredBodyKeys),
+    landedCount: sizeOf(landedBodyKeys)
+  });
 }

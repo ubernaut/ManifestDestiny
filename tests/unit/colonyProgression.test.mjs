@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeColonyProgression, formatPowerW } from '../../src/core/colonyProgression.js';
+import { buildColonySnapshot } from '../../src/core/sessionHelpers.js';
 
 test('formatPowerW renders SI prefixes cleanly from W to PW', () => {
   assert.equal(formatPowerW(420), '420 W');
@@ -37,4 +38,24 @@ test('computeColonyProgression advances through all 5 Von Neumann tiers', () => 
   const survey = computeColonyProgression({ exploredCount: 7, landedCount: 3 });
   assert.equal(survey.exploredCount, 7);
   assert.equal(survey.landedCount, 3);
+});
+
+test('buildColonySnapshot aggregates Set/Array survey counts and Math.max harvest/assay totals', () => {
+  const snap = buildColonySnapshot({
+    probePowerW: 80_000,
+    childProbes: [{ id: 'c1' }, { id: 'c2' }],
+    netSnap: { structures: { s1: {} }, claims: { sys1: {}, sys2: {} }, activePeerCount: 3, assays: { a1: {}, a2: {}, a3: {} } },
+    peakHarvestedKg: 5_000,
+    inventoryMassKg: 12_500,
+    discoveredAssays: [{ id: 'a1' }],
+    exploredBodyKeys: new Set(['s:1', 's:2', 's:3']),
+    landedBodyKeys: ['s:1']
+  });
+  assert.equal(snap.childProbeCount, 2);
+  assert.equal(snap.structureCount, 1);
+  assert.equal(snap.claimedSystemCount, 2);
+  assert.equal(snap.assayCount, 3);
+  assert.equal(snap.exploredCount, 3);
+  assert.equal(snap.landedCount, 1);
+  assert.equal(snap.tierLabel, 'Self-Replicating Swarm');
 });

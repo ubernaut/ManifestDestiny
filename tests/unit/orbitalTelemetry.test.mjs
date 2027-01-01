@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
-import { formatBodyDynamicsLine, sortStarCatalog } from '../../src/ui/hudController.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeJeansAtmosphericRetention, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, computeStellarPreviewMetrics, detectOrbitalResonances, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { formatBodyDynamicsLine, formatStarArchAndSnowLine, formatStarEvolutionTooltip, formatStarGalacticAndHzLine, sortStarCatalog } from '../../src/ui/hudController.js';
 import { buildProbeStandOffPosM, computeHabitableZoneFramingLog10Span, starVisualColor } from '../../src/core/sessionHelpers.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
@@ -657,4 +657,37 @@ test('computeHohmannTransferTelemetry computes Earth-Mars/Venus synodic periods 
     sun
   );
   assert.ok(Math.abs(venusH.optimalPhaseDeg - (-54.1)) < 1.5, `Expected Venus optimal phase -54.1°, got ${venusH.optimalPhaseDeg}`);
+});
+
+test('computeStellarPreviewMetrics and GALAXY_SELECT star formatters stay exact and single-line', () => {
+  const sun = { architecture: 'single', radiusGal: 5.0, stars: [{ massSolar: 1.0, luminositySolar: 1.0, spectralCode: 'G2V' }] };
+  const sm = computeStellarPreviewMetrics(sun);
+  assert.ok(Math.abs(sm.hzCenterAu - 1.0) < 1e-6);
+  assert.ok(Math.abs(sm.snowLineAu - 2.7) < 1e-6);
+  assert.ok(Math.abs(sm.mainSeqLifetimeGyr - 10.0) < 1e-6);
+  assert.equal(sm.isRemnant, false);
+
+  const mDwarf = { architecture: 'single', radiusGal: 2.0, stars: [{ massSolar: 0.25, luminositySolar: 0.01, spectralCode: 'M4V' }] };
+  const mm = computeStellarPreviewMetrics(mDwarf);
+  assert.ok(Math.abs(mm.snowLineAu - 0.27) < 1e-6);
+  assert.ok(Math.abs(mm.mainSeqLifetimeGyr - 250.0) < 1e-6);
+
+  const binary = { architecture: 'binary-p-type', radiusGal: 3.0, stars: [{ massSolar: 1.0, luminositySolar: 1.0, spectralCode: 'G2V' }, { massSolar: 0.8, luminositySolar: 0.44, spectralCode: 'K1V' }] };
+  const bm = computeStellarPreviewMetrics(binary);
+  assert.ok(Math.abs(bm.hzCenterAu - 1.2) < 1e-6);
+  assert.ok(Math.abs(bm.snowLineAu - 3.24) < 1e-6);
+
+  const wd = { architecture: 'binary-p-type', radiusGal: 4.0, stars: [{ massSolar: 0.76, luminositySolar: 3e-4, spectralCode: 'DA-WD' }] };
+  const wm = computeStellarPreviewMetrics(wd);
+  assert.equal(wm.isRemnant, true);
+  assert.equal(wm.mainSeqLifetimeGyr, null);
+
+  const archSnow = formatStarArchAndSnowLine(binary, bm);
+  const galHz = formatStarGalacticAndHzLine(binary, bm);
+  assert.ok(archSnow.length <= 34, `archSnow too long (${archSnow.length}): ${archSnow}`);
+  assert.ok(galHz.length <= 34, `galHz too long (${galHz.length}): ${galHz}`);
+  assert.equal(archSnow, 'Arch: binary-p · Snow 3.24 AU');
+  assert.equal(galHz, 'r_gal 4.9 kpc · HZ ~1.20 AU');
+  assert.match(formatStarEvolutionTooltip(sm), /Main-Sequence Lifetime ~10\.0 Gyr/);
+  assert.match(formatStarEvolutionTooltip(wm), /Stellar Remnant \(cooling\)/);
 });

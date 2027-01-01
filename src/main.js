@@ -83,6 +83,7 @@ import {
 import { computeSecondaryStarLight } from './core/multiStarLighting.js';
 import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode } from './ui/hudController.js';
 import {
+  buildColonySnapshot,
   buildProbeStandOffPosM,
   buildTrueScaleOrbitRingVerts,
   computeHabitableZoneFramingLog10Span,
@@ -92,7 +93,6 @@ import { createReticleOverlay } from './ui/reticleOverlay.js';
 import { createAudioSynth } from './ui/audioSynth.js';
 import { clearGameState, loadGameState, saveGameState, serializeSaveState } from './core/saveStore.js';
 import { evaluateMissionProgress } from './core/missionTracker.js';
-import { computeColonyProgression } from './core/colonyProgression.js';
 import { formatTargetRangeM } from './core/orbitalTrajectories.js';
 import {
   buildProbeTelemetryBundle,
@@ -1256,16 +1256,15 @@ async function boot() {
         })()
       : '';
     const netSnapNow = net.getSnapshot();
-    const colony = computeColonyProgression({
+    const colony = buildColonySnapshot({
       probePowerW: tel.capabilities.powerW,
-      childProbeCount: childFleet.listProbes().length,
-      structureCount: Object.keys(netSnapNow.structures || {}).length,
-      claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
-      activePeerCount: netSnapNow.activePeerCount,
-      harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-      assayCount: Math.max(discoveredAssays.length, Object.keys(netSnapNow.assays || {}).length),
-      exploredCount: exploredBodyKeys.size,
-      landedCount: landedBodyKeys.size
+      childProbes: childFleet.listProbes(),
+      netSnap: netSnapNow,
+      peakHarvestedKg: missionFlags.peakHarvestedKg,
+      inventoryMassKg: inventory.totalMassKg(),
+      discoveredAssays,
+      exploredBodyKeys,
+      landedBodyKeys
     });
     const sysPrefix = `${sysId || 'sys'}:`;
     const systemWorldCount = bodies.filter((b) => !b.isStar).length;
@@ -1696,16 +1695,15 @@ async function boot() {
           tempK: Math.round(Number(b.tempK) || 0)
         })),
         net: net.getSnapshot(),
-        colony: computeColonyProgression({
+        colony: buildColonySnapshot({
           probePowerW: tel.capabilities.powerW,
-          childProbeCount: childFleet.listProbes().length,
-          structureCount: Object.keys(net.getSnapshot().structures || {}).length,
-          claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
-          activePeerCount: net.getSnapshot().activePeerCount,
-          harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-          assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length),
-          exploredCount: exploredBodyKeys.size,
-          landedCount: landedBodyKeys.size
+          childProbes: childFleet.listProbes(),
+          netSnap: net.getSnapshot(),
+          peakHarvestedKg: missionFlags.peakHarvestedKg,
+          inventoryMassKg: inventory.totalMassKg(),
+          discoveredAssays,
+          exploredBodyKeys,
+          landedBodyKeys
         }),
         discoveredAssays: [...discoveredAssays],
         mission: computeMissionState()

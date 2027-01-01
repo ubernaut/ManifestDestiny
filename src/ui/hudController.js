@@ -5,7 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
-import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, computeJeansAtmosphericRetention, detectOrbitalResonances } from '../core/orbitalTelemetry.js';
+import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeBodyEnergyBalance, computeHabitableZoneAu, computeJeansAtmosphericRetention, computeStellarPreviewMetrics, detectOrbitalResonances } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 import {
@@ -23,7 +23,10 @@ import {
   formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatStarArchAndSnowLine,
   formatStarArchLabel,
+  formatStarEvolutionTooltip,
+  formatStarGalacticAndHzLine,
   formatStarSpectralCode,
   formatSurfaceActivityLine,
   formatSurfacePressureLine,
@@ -48,7 +51,10 @@ export {
   formatProbeTargetTooltip,
   formatProbeThermalDisplay,
   formatRemotePeerSubLabel,
+  formatStarArchAndSnowLine,
   formatStarArchLabel,
+  formatStarEvolutionTooltip,
+  formatStarGalacticAndHzLine,
   formatStarSpectralCode,
   formatSurfaceActivityLine,
   formatSurfacePressureLine,
@@ -287,7 +293,7 @@ export function createHudController({
     nebSpeedRow.append(sb);
   }
   const nebBtns = el('div', 'btn-row');
-  const nebFast = el('button', 'btn primary', 'Complete Coalescence');
+  const nebFast = el('button', 'btn primary', 'Finish Genesis');
   nebFast.id = 'btn-neb-complete';
   nebFast.dataset.testid = 'neb-complete';
   nebFast.addEventListener('click', () => callbacks.onCompleteNebula?.());
@@ -555,16 +561,27 @@ export function createHudController({
       const pStar = selStar.stars?.[0] || {};
       const feH = Number(pStar.feH ?? selStar.metallicityFeH ?? 0);
       const lum = Number(pStar.luminositySolar) || 0;
+      const starMetrics = computeStellarPreviewMetrics(selStar);
+      const evoTitle = formatStarEvolutionTooltip(starMetrics);
       const stats = el('div', 'ws-card');
       const moteLine = Number.isInteger(selStar.bodyIndex) ? `GPU Mote: #${selStar.bodyIndex} (live orbit)` : null;
       if (moteLine) stats.append(el('div', 'item-sub', moteLine));
+      const massLine = el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${lum < 0.01 ? lum.toExponential(2) : lum.toFixed(2)} L☉`);
+      massLine.dataset.testid = 'star-mass-lum';
+      massLine.title = evoTitle;
+      const archSnowLine = el('div', 'item-sub', formatStarArchAndSnowLine(selStar, starMetrics));
+      archSnowLine.dataset.testid = 'star-arch-snow';
+      archSnowLine.title = evoTitle;
+      const galHzLine = el('div', 'item-sub', formatStarGalacticAndHzLine(selStar, starMetrics));
+      galHzLine.dataset.testid = 'star-gal-hz';
+      galHzLine.title = evoTitle;
       stats.append(
         el('div', 'item-sub', `Spectral: ${formatStarSpectralCode(selStar)} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
         el('div', 'item-sub', `Class: ${pStar.generationLabel || 'Main Sequence'}`),
-        el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${lum < 0.01 ? lum.toExponential(2) : lum.toFixed(2)} L☉`),
+        massLine,
         el('div', 'item-sub', `[Fe/H]: ${feH >= 0 ? '+' : ''}${feH.toFixed(2)} · C/O: ${(selStar.cToO ?? 0.55).toFixed(2)}`),
-        el('div', 'item-sub', `Arch: ${selStar.architecture || 'single'}`),
-        el('div', 'item-sub', `Galactic r: ${(selStar.radiusGal * 1.65).toFixed(1)} kpc`)
+        archSnowLine,
+        galHzLine
       );
       rightPanel.append(stats);
       const simBtn = el('button', 'btn primary', 'Simulate Star System (Nebular Theory)');
