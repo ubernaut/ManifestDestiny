@@ -901,6 +901,14 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **163/163 passing** (`1.83s`); `npm run build:pages` OK (`docs/` verified, `1.12s`, `7666.0 KiB`, `index-CbGHu2x4.js` `394.46 kB` / `129.27 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/08a-hohmann-transfer-burn.png`** (single `[Belt Ore Cluster 1] >` chevron, zero duplicate!), **`04b-habitable-world-sph.png`** (crisp single-line binary `Aurelia-958` world list!), and **`02b-galaxy-mote-clicked.png`** (`Aurelia-958 · M2V + M6V` auto-scrolled & reticle-matched!).
 - **Next (Milestone 82 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 25m remaining) — e.g. Workshop blueprint/refit quick search or filter, pure `src/main.js` extraction (`buildSurfaceHudState` / `handlePhaseTransition`), or subtle star-system orbital telemetry polish.
 
+## Milestone 82 — Workshop Blueprint Filters, Ship Refit Physics Specs & Context-Aware Escape (Deploy #79)
+- **Changes:**
+  - `src/workshop/workshopUiController.js`: Exported pure `filterWorkshopBlueprints(sortedBps, mode)` (`all | ready | eng | ops`) and `formatPresetCapabilityLine(caps)` (`mass · thrust kN · power MW/kW · cargo t bay`). Replaced the blueprints heading with a single-line flex row (`Blueprints (X/9 ready) [All] [Ready] [Eng] [Ops]`), cached preset assemblies in `presetAsmCache` (cloning with `structuredClone` before `tryAdoptBlueprintAssembly`), and added `preset-spec-${id}` physics summary lines to all 4 ship class refit cards.
+  - `src/ui/hudController.js`, `src/main.js`: Exported `isOverlayOpen()` and upgraded `Escape` to close open Help/Mesh overlays first, else deselect Workshop part, cancel active surface waypoint/outcrop autopilot, or cancel Hohmann transfer autopilot safely.
+  - `tests/unit/shipPresetsAndCosmicPick.test.mjs`: Added unit tests for `filterWorkshopBlueprints` and `formatPresetCapabilityLine` across all 4 presets (`MW` on Fusion Tug, `kW` on solar scouts, `<= 44` chars).
+- **Verification:** `npm test` **165/165 passing** (`2.20s`); `npm run build:pages` OK (`docs/` verified, `1.48s`, `7668.1 KiB`, `index-BXepiJdc.js` `396.67 kB` / `129.95 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually audited **`test-results/screenshots/08f-fusion-tug-radiator-cooled.png`**, **`08h-alon-recon-scout-workshop.png`**, and **`15c-field-workshop-on-surface.png`** (razor-sharp single-line blueprint filter headers!).
+- **Next (Milestone 83 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 18m remaining) — e.g. Workshop scrolled refit-card screenshot check, pure helper extraction from `src/main.js`, `README.md` / `?` Manual sync, or astrophysics telemetry polish.
+
 
 
 

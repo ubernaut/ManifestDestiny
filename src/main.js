@@ -1395,8 +1395,26 @@ async function boot() {
     } else if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
       hud.toggleHelpModal();
     } else if (e.code === 'Escape') {
-      hud.setHelpVisible(false);
-      hud.setMeshPopoverVisible?.(false);
+      if (hud.isOverlayOpen?.()) {
+        hud.setHelpVisible(false);
+        hud.setMeshPopoverVisible?.(false);
+      } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD && workshopUi.getSelectedPartIndex() >= 0) {
+        workshopUi.selectPart(-1);
+      } else if (curPhase === GAME_PHASES.PLANET_SURFACE && surfaceSim) {
+        const ss = surfaceSim.getSurfaceRenderState();
+        if (ss?.customWaypoint || ss?.autopilotOutcropId) {
+          surfaceSim.clearTargetWaypoint();
+          hud.showToast('Surface waypoint cancelled', 'info', 1800);
+          hud.update(buildHudContext(true));
+        }
+      } else if (curPhase === GAME_PHASES.PROBE_PLAY && probeState.autopilotApproach) {
+        const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        probeState.autopilotApproach = false;
+        probeState.transferPlan = null;
+        clampProbeSpeedRelativeToBody(probeState, target);
+        hud.showToast('Transfer autopilot cancelled', 'info', 2000);
+        hud.update(buildHudContext(true));
+      }
     } else if (curPhase === GAME_PHASES.WORKSHOP_BUILD) {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
         e.preventDefault();

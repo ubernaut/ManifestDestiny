@@ -14,7 +14,9 @@ import { compileWorkshopAssembly } from '@ulg/src/runtime/unified/workshopAssemb
 import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 import {
+  filterWorkshopBlueprints,
   formatLiveDagTelemetry,
+  formatPresetCapabilityLine,
   formatWorkshopCargoSummary,
   formatWorkshopPowerSummary,
   formatWorkshopThermalSummary,
@@ -164,4 +166,32 @@ test('thermal-radiator-fin boosts IR radiator area far above sunlit area and coo
   assert.match(overCargo.text, /\(OVER\)/);
   assert.ok(overCargo.title.includes('Aluminum Cargo Hopper'));
   assert.ok(overCargo.text.length <= 48);
+});
+
+test('filterWorkshopBlueprints filters all, ready, eng, and ops categories cleanly', () => {
+  const items = [
+    { bp: { id: 'p', category: 'Propulsion' }, preview: { affordable: true } },
+    { bp: { id: 'th', category: 'Thermal' }, preview: { affordable: false } },
+    { bp: { id: 'pw', category: 'Power' }, preview: { affordable: true } },
+    { bp: { id: 'hv', category: 'Harvesting' }, preview: { affordable: false } },
+    { bp: { id: 'st', category: 'Storage' }, preview: { affordable: true } },
+    { bp: { id: 'net', category: 'Network' }, preview: { affordable: false } },
+    { bp: { id: 'rep', category: 'Replication' }, preview: { affordable: false } }
+  ];
+  assert.equal(filterWorkshopBlueprints(items, 'all').length, 7);
+  assert.deepEqual(filterWorkshopBlueprints(items, 'ready').map((x) => x.bp.id), ['p', 'pw', 'st']);
+  assert.deepEqual(filterWorkshopBlueprints(items, 'eng').map((x) => x.bp.id), ['p', 'th', 'pw']);
+  assert.deepEqual(filterWorkshopBlueprints(items, 'ops').map((x) => x.bp.id), ['hv', 'st', 'net', 'rep']);
+});
+
+test('formatPresetCapabilityLine formats all 4 ship class refits concisely with MW/kW units', () => {
+  assert.equal(formatPresetCapabilityLine(null), '');
+  for (const pr of VNPROBE_SHIP_PRESETS) {
+    const caps = deriveProbeCapabilitiesFromAssembly(createPresetShipAssembly(pr.id), { localSolarFluxWM2: 1361 });
+    const line = formatPresetCapabilityLine(caps);
+    assert.ok(line.length <= 44, `${pr.id} spec line too long (${line.length}): ${line}`);
+    assert.match(line, /kN · .* · \d+ t bay$/);
+    if (pr.id === 'fusion-tug') assert.match(line, /MW/);
+    else assert.match(line, /kW/);
+  }
 });

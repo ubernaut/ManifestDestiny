@@ -5,7 +5,7 @@
 import { formatMassKg, recommendMiningTargetsForDeficits } from '../sim/resourceEconomy.js';
 import { computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSurfaceLaunchDeltaVMS } from '../core/orbitalTelemetry.js';
 import { formatSurfaceLaunchTooltip } from '../ui/hudFormatters.js';
-import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly } from './vnProbeBlueprints.js';
+import { VNPROBE_SHIP_PRESETS, createPresetShipAssembly, deriveProbeCapabilitiesFromAssembly } from './vnProbeBlueprints.js';
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);
@@ -42,6 +42,30 @@ export function sortBlueprintsByAffordability(blueprints, previewFn) {
     return a.idx - b.idx;
   });
   return enriched;
+}
+
+export function filterWorkshopBlueprints(sortedBps = [], filterMode = 'all') {
+  const list = Array.isArray(sortedBps) ? sortedBps : [];
+  if (filterMode === 'ready') {
+    return list.filter((item) => Boolean(item?.preview?.affordable));
+  }
+  if (filterMode === 'eng') {
+    return list.filter((item) => /^(power|thermal|propulsion)$/i.test(String(item?.bp?.category || '')));
+  }
+  if (filterMode === 'ops') {
+    return list.filter((item) => /^(harvesting|storage|network|replication)$/i.test(String(item?.bp?.category || '')));
+  }
+  return [...list];
+}
+
+export function formatPresetCapabilityLine(caps) {
+  if (!caps) return '';
+  const massStr = formatMassKg(caps.totalMassKg || 0);
+  const thrustStr = `${Math.round((Number(caps.thrustN) || 0) / 1000)} kN`;
+  const pW = Number(caps.powerW) || 0;
+  const pwrStr = pW >= 1e6 ? `${(pW / 1e6).toFixed(1)} MW` : `${(pW / 1000).toFixed(1)} kW`;
+  const bayStr = `${Math.round((Number(caps.cargoCapacityKg) || 0) / 1000)} t bay`;
+  return `${massStr} · ${thrustStr} · ${pwrStr} · ${bayStr}`;
 }
 
 export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1) {
@@ -201,6 +225,8 @@ export function createWorkshopUiController({
   let customSizeM = 0.22;
   let physTelEl = null;
   let sharedBlueprints = [];
+  let bpFilterMode = 'all';
+  const presetAsmCache = new Map();
 
   function setSharedBlueprints(list) {
     sharedBlueprints = Array.isArray(list) ? list : [];
@@ -452,60 +478,107 @@ export function createWorkshopUiController({
       root.append(grid);
     }
 
-    // Buildable VNProbe Blueprints (resource-gated, affordable-first!)
+    // Buildable VNProbe Blueprints (resource-gated, affordable-first, category-filtered!)
     const sortedBps = sortBlueprintsByAffordability(catalog.blueprints, (id) => bridge.previewBlueprintCost(id));
     const readyCount = sortedBps.filter((item) => item.preview?.affordable).length;
-    root.append(el('h3', '', `Fabricate Blueprint Modules (${readyCount}/${catalog.blueprints.length} ready)`));
+    const bpHeadRow = el('div', '');
+    bpHeadRow.style.display = 'flex';
+    bpHeadRow.style.alignItems = 'center';
+    bpHeadRow.style.justifyContent = 'space-between';
+    bpHeadRow.style.gap = '4px';
+    const bpHeading = el('h3', '', `Blueprints (${readyCount}/${catalog.blueprints.length} ready)`);
+    bpHeading.style.margin = '2px 0';
+    bpHeading.style.whiteSpace = 'nowrap';
+    const bpFilterWrap = el('div', '');
+    bpFilterWrap.style.display = 'inline-flex';
+    bpFilterWrap.style.gap = '3px';
     const bpList = el('div', 'list-scroll');
     bpList.style.maxHeight = '195px';
-    for (const { bp, preview } of sortedBps) {
-      const card = el('div', 'ws-card');
-      const top = el('div', 'item-top');
-      top.append(el('span', '', bp.name), el('span', 'item-sub', bp.category));
-      card.append(top, el('p', 'muted', bp.description));
-
-      const costGrid = el('div', 'elem-grid');
-      const reqEntries = Object.entries(preview?.bom?.elementsKg || {});
-      for (const [sym, reqKg] of reqEntries) {
-        const avail = invSnap.elementsKg[sym] || 0;
-        const ok = avail + 1e-6 >= reqKg;
-        const chip = el('div', `elem-chip ${ok ? 'ok' : 'deficit'}`);
-        chip.append(el('span', '', sym), el('span', '', `${formatMassKg(reqKg)}`));
-        costGrid.append(chip);
+    const renderFilteredBlueprints = () => {
+      bpList.replaceChildren();
+      const filteredBps = filterWorkshopBlueprints(sortedBps, bpFilterMode);
+      if (filteredBps.length === 0) {
+        bpList.append(el('div', 'muted', 'No blueprints match this filter.'));
+        return;
       }
-      card.append(costGrid);
+      for (const { bp, preview } of filteredBps) {
+        const card = el('div', 'ws-card');
+        const top = el('div', 'item-top');
+        top.append(el('span', '', bp.name), el('span', 'item-sub', bp.category));
+        card.append(top, el('p', 'muted', bp.description));
 
-      const fabBtn = el('button', `btn ${preview?.affordable ? 'primary' : ''}`, preview?.affordable ? 'Fabricate Module' : 'Fabricate (Insufficient Elements)');
-      fabBtn.dataset.testid = `fab-${bp.id}`;
-      fabBtn.addEventListener('click', () => {
-        const res = bridge.tryFabricateBlueprint(bp.id);
-        if (!res.ok) {
-          lastDeficits = res.deficits || [];
-          lastActionLabel = bp.name;
-          onBuildBlocked?.();
-          showToast(`Missing resources for ${bp.name}: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
-        } else {
-          lastDeficits = [];
-          lastActionLabel = '';
-          showToast(res.isReplica ? 'Built & deployed Child VNProbe Replica!' : `Fabricated ${bp.name}!`, 'success');
+        const costGrid = el('div', 'elem-grid');
+        const reqEntries = Object.entries(preview?.bom?.elementsKg || {});
+        for (const [sym, reqKg] of reqEntries) {
+          const avail = invSnap.elementsKg[sym] || 0;
+          const ok = avail + 1e-6 >= reqKg;
+          const chip = el('div', `elem-chip ${ok ? 'ok' : 'deficit'}`);
+          chip.append(el('span', '', sym), el('span', '', `${formatMassKg(reqKg)}`));
+          costGrid.append(chip);
         }
-        render();
+        card.append(costGrid);
+
+        const fabBtn = el('button', `btn ${preview?.affordable ? 'primary' : ''}`, preview?.affordable ? 'Fabricate Module' : 'Fabricate (Insufficient Elements)');
+        fabBtn.dataset.testid = `fab-${bp.id}`;
+        fabBtn.addEventListener('click', () => {
+          const res = bridge.tryFabricateBlueprint(bp.id);
+          if (!res.ok) {
+            lastDeficits = res.deficits || [];
+            lastActionLabel = bp.name;
+            onBuildBlocked?.();
+            showToast(`Missing resources for ${bp.name}: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
+          } else {
+            lastDeficits = [];
+            lastActionLabel = '';
+            showToast(res.isReplica ? 'Built & deployed Child VNProbe Replica!' : `Fabricated ${bp.name}!`, 'success');
+          }
+          render();
+        });
+        card.append(fabBtn);
+        bpList.append(card);
+      }
+    };
+    for (const bfOpt of [
+      { id: 'all', label: 'All' },
+      { id: 'ready', label: 'Ready' },
+      { id: 'eng', label: 'Eng' },
+      { id: 'ops', label: 'Ops' }
+    ]) {
+      const fb = el('button', `btn${bpFilterMode === bfOpt.id ? ' primary' : ''}`, bfOpt.label);
+      fb.dataset.testid = `ws-bp-filter-${bfOpt.id}`;
+      fb.style.padding = '1px 5px';
+      fb.style.fontSize = '9px';
+      fb.style.lineHeight = '1.2';
+      fb.addEventListener('click', () => {
+        bpFilterMode = bfOpt.id;
+        for (const sib of bpFilterWrap.children) sib.classList.remove('primary');
+        fb.classList.add('primary');
+        renderFilteredBlueprints();
       });
-      card.append(fabBtn);
-      bpList.append(card);
+      bpFilterWrap.append(fb);
     }
-    root.append(bpList);
+    bpHeadRow.append(bpHeading, bpFilterWrap);
+    renderFilteredBlueprints();
+    root.append(bpHeadRow, bpList);
 
     // Complete Ship Class Refits (strictly resource-gated via tryAdoptBlueprintAssembly!)
     root.append(el('h3', '', 'Ship Class Refits (Resource-Gated)'));
     const presetList = el('div', 'list-scroll');
     presetList.style.maxHeight = '165px';
     for (const pr of VNPROBE_SHIP_PRESETS) {
-      const asm = createPresetShipAssembly(pr.id);
+      let asm = presetAsmCache.get(pr.id);
+      if (!asm) {
+        asm = createPresetShipAssembly(pr.id);
+        presetAsmCache.set(pr.id, asm);
+      }
+      const pCaps = deriveProbeCapabilitiesFromAssembly(asm, { localSolarFluxWM2: flux });
       const pPrev = bridge.previewCandidateCost?.(asm) || null;
       const pCard = el('div', 'ws-card');
       const top = el('div', 'item-top');
       top.append(el('span', '', pr.name));
+      const specLine = el('div', 'item-sub', formatPresetCapabilityLine(pCaps));
+      specLine.dataset.testid = `preset-spec-${pr.id}`;
+      specLine.style.color = '#93c5fd';
       const pCostEntries = Object.entries(pPrev?.delta?.elementsKg || {}).slice(0, 6);
       const pCostGrid = el('div', 'elem-grid');
       for (const [sym, reqKg] of pCostEntries) {
@@ -518,7 +591,7 @@ export function createWorkshopUiController({
       const pBtn = el('button', `btn ${pPrev?.affordable ? 'primary' : ''}`, pPrev?.affordable ? 'Refit Craft (Ready)' : 'Refit Craft (Need Elements)');
       pBtn.dataset.testid = `preset-${pr.id}`;
       pBtn.addEventListener('click', () => {
-        const res = bridge.tryAdoptBlueprintAssembly(asm);
+        const res = bridge.tryAdoptBlueprintAssembly(structuredClone(asm));
         if (!res.ok) {
           lastDeficits = res.deficits || [];
           lastActionLabel = pr.name;
@@ -530,7 +603,7 @@ export function createWorkshopUiController({
         }
         render();
       });
-      pCard.append(top, el('p', 'muted', pr.description));
+      pCard.append(top, el('p', 'muted', pr.description), specLine);
       if (pCostEntries.length > 0) pCard.append(pCostGrid);
       pCard.append(pBtn);
       presetList.append(pCard);

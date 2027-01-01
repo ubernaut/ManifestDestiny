@@ -1762,6 +1762,7 @@ export function createHudController({
     clearToast,
     toggleHelpModal,
     setHelpVisible,
-    setMeshPopoverVisible
+    setMeshPopoverVisible,
+    isOverlayOpen: () => !helpBackdrop.classList.contains('hidden') || !meshPopover.classList.contains('hidden')
   });
 }
