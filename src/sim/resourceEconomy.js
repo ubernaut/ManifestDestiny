@@ -546,15 +546,22 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     orbitalRateMultiplier = isMinor ? 2.4 : clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 4.0)), 0.55, 1.25);
     beamColorRgb = [1.0, 0.78, 0.24];
     raw = {
-      Fe: 0.615,
-      Ni: 0.140,
-      Ti: 0.075 * mS,
-      Cu: 0.060 * mS,
-      Si: 0.042,
-      W: 0.030 * mS,
-      Au: 0.015 * mS,
-      U: 0.012 * mS,
-      S: 0.010,
+      Fe: 0.575,
+      Ni: 0.130,
+      Ti: 0.072 * mS,
+      Cu: 0.056 * mS,
+      Si: 0.040,
+      W: 0.028 * mS,
+      Nb: 0.018 * mS,
+      Sn: 0.014 * mS,
+      Au: 0.014 * mS,
+      U: 0.014 * mS,
+      Co: 0.012,
+      S: 0.009,
+      Ag: 0.006 * mS,
+      Zr: 0.006 * mS,
+      Pb: 0.003 * mS,
+      Pu: 0.0025 * mS,
       H: 0.0005
     };
   } else if (/carbon/.test(kind) || cToO > 0.82) {
@@ -564,14 +571,18 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     orbitalRateMultiplier = isMinor ? 2.1 : clamp(1.10 / Math.sqrt(Math.max(0.5, (gSurface || 8) / 3.8)), 0.50, 1.20);
     beamColorRgb = [0.28, 0.96, 0.78];
     raw = {
-      C: 0.515,
-      Si: 0.220,
-      Fe: 0.100,
-      Ti: 0.052 * mS,
-      N: 0.048,
-      Ni: 0.030,
+      C: 0.505,
+      Si: 0.215,
+      Fe: 0.098,
+      Ti: 0.050 * mS,
+      N: 0.046,
+      Ni: 0.028,
       Al: 0.022,
       W: 0.012 * mS,
+      Zr: 0.008 * mS,
+      Be: 0.006 * mS,
+      Nb: 0.005 * mS,
+      Sn: 0.004 * mS,
       H: 0.001
     };
   } else if (/comet|icy|cryo|ice|dwarf/.test(kind) || (tempK < 170 && !/volcanic|rocky|silicate|desert|terrestrial|super-earth/.test(kind))) {
@@ -589,7 +600,21 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     orbitalRateMultiplier = clamp(1.05 / Math.sqrt(Math.max(0.5, (gSurface || 10) / 5.0)), 0.55, 1.15);
     beamColorRgb = [0.22, 0.78, 1.0];
     isVolatileRich = true;
-    raw = { O: 0.58, H: 0.10, Si: 0.12, C: 0.06, Mg: 0.05, Al: 0.04, Ca: 0.025, Fe: 0.02, Li: 0.005 * mS };
+    raw = {
+      O: 0.555,
+      H: 0.098,
+      Si: 0.112,
+      C: 0.058,
+      Mg: 0.048,
+      Al: 0.038,
+      Ca: 0.024,
+      Na: 0.020,
+      Fe: 0.018,
+      Cl: 0.014,
+      K: 0.006,
+      Li: 0.005 * mS,
+      F: 0.004
+    };
   } else if (/volcanic|lava|magma/.test(kind) || tempK > 900) {
     extractionMethod = 'magma-plume';
     extractionLabel = 'Magma Ablation';
@@ -597,16 +622,25 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     orbitalRateMultiplier = clamp(1.15 / Math.sqrt(Math.max(0.5, (gSurface || 4) / 3.5)), 0.50, 1.25);
     beamColorRgb = [1.0, 0.44, 0.18];
     raw = {
-      O: 0.34,
-      Si: 0.24,
-      Fe: 0.14,
-      Mg: 0.10,
-      S: 0.06,
-      Al: 0.05,
-      Ti: 0.035 * mS,
-      Ca: 0.02,
-      Cu: 0.01 * mS,
+      O: 0.325,
+      Si: 0.230,
+      Fe: 0.135,
+      Mg: 0.095,
+      S: 0.058,
+      Al: 0.048,
+      Ti: 0.032 * mS,
+      Ca: 0.020,
+      Cu: 0.011 * mS,
+      Sn: 0.009 * mS,
+      Zn: 0.008 * mS,
+      F: 0.006,
+      Cl: 0.006,
+      Pb: 0.005 * mS,
       W: 0.005 * mS,
+      Th: 0.004 * mS,
+      Bi: 0.004 * mS,
+      Cd: 0.003 * mS,
+      U: 0.003 * mS,
       H: 0.0005
     };
   } else if (/greenhouse|venus/.test(kind)) {
@@ -615,24 +649,34 @@ export function derivePlanetaryElementalProfile(bodySpec = {}, starSystem = {}) 
     harvestActionLabel = 'Skim Greenhouse';
     orbitalRateMultiplier = 0.55;
     beamColorRgb = [0.98, 0.76, 0.34];
-    raw = { O: 0.44, C: 0.20, Si: 0.14, S: 0.06, Fe: 0.07, Al: 0.045, Mg: 0.025, Ca: 0.015, Ti: 0.005 * mS };
+    raw = { O: 0.435, C: 0.198, Si: 0.138, S: 0.060, Fe: 0.070, Al: 0.044, Mg: 0.024, Ca: 0.015, Ti: 0.007 * mS, Cl: 0.005, F: 0.004 };
   } else {
     // Default rocky / silicate terrestrial / super-earth / desert / rocky moon
     const feBias = hasCoalesced ? clamp(0.85 + feFrac * 0.5, 0.85, 1.15) : 1.0;
     const silBias = hasCoalesced ? clamp(0.85 + silFrac * 0.4, 0.85, 1.15) : 1.0;
     raw = {
-      O: 0.42 * silBias,
-      Si: 0.24 * silBias,
-      Al: 0.10 * silBias,
-      Mg: 0.08 * silBias,
-      Fe: 0.07 * feBias,
-      Ca: 0.05,
+      O: 0.395 * silBias,
+      Si: 0.230 * silBias,
+      Al: 0.096 * silBias,
+      Mg: 0.076 * silBias,
+      Fe: 0.068 * feBias,
+      Ca: 0.046,
       Ti: 0.016 * mS,
+      Na: 0.012,
+      K: 0.009,
       Li: 0.008 * mS,
       Cu: 0.007 * mS,
       Ni: 0.005 * feBias,
       C: 0.005,
       H: 0.005,
+      Zr: 0.005 * mS,
+      Nb: 0.005 * mS,
+      Sn: 0.005 * mS,
+      Be: 0.004 * mS,
+      Zn: 0.004 * mS,
+      Th: 0.004 * mS,
+      U: 0.004 * mS,
+      F: 0.003,
       Nd: 0.002 * mS,
       B: 0.002
     };

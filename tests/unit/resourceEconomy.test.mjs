@@ -10,6 +10,7 @@ import { COSMIC_STATE_AT_16_GYR, UNIVERSE_SEED } from '../../src/core/universeCo
 import {
   commitResourceGatedAssemblyMutation,
   computeAssemblyBomDelta,
+  computeAssemblyElementalBom,
   computePrimitiveElementalBom,
   createElementalInventory,
   derivePlanetaryElementalProfile,
@@ -17,6 +18,12 @@ import {
   recommendMiningTargetsForDeficits
 } from '../../src/sim/resourceEconomy.js';
 import { createProbeState, stepResourceHarvesting } from '../../src/sim/probePhysics.js';
+import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
+import {
+  VNPROBE_SHIP_PRESETS,
+  createPresetShipAssembly,
+  createStarterVnProbeAssembly
+} from '../../src/workshop/vnProbeBlueprints.js';
 
 test('computePrimitiveElementalBom matches rhoSolid * V and ignores densityKgM3 spoofing', () => {
   const feMat = resolveWorkshopMaterial('Fe');
@@ -250,4 +257,70 @@ test('recommendMiningTargetsForDeficits ranks non-star sources by fraction * rat
   assert.equal(starOnly.length, 1);
   assert.equal(starOnly[0].symbol, 'He');
   assert.equal(starOnly[0].bodyId, 'star-0');
+});
+
+test('all 49 ULG2 materials, 8 blueprints, and 4 ship presets are 100% stoichiometrically harvestable across body classes', () => {
+  const bodies = [
+    { isStar: true, radiusKm: 696_340, effectiveTempK: 5778 },
+    { planetClass: 'gas-giant', radiusKm: 69_911 },
+    { planetClass: 'sub-neptune', radiusKm: 18_500 },
+    { planetClass: 'metallic-asteroid', isMinorBody: true, radiusKm: 60 },
+    { planetClass: 'carbon-asteroid', isMinorBody: true, radiusKm: 55 },
+    { planetClass: 'rocky-arid', radiusKm: 6_371, tempK: 288 },
+    { planetClass: 'lava-world', radiusKm: 4_800, tempK: 1050 },
+    { planetClass: 'ocean-world', radiusKm: 7_800, tempK: 295 },
+    { planetClass: 'icy-dwarf', radiusKm: 1_800, tempK: 70 }
+  ];
+  const harvestable = new Set();
+  const metalProf = derivePlanetaryElementalProfile(bodies[3], { feH: 0.2, cToO: 0.55 });
+  const rockyProf = derivePlanetaryElementalProfile(bodies[5], { feH: 0.2, cToO: 0.55 });
+  for (const b of bodies) {
+    const prof = derivePlanetaryElementalProfile(b, { feH: 0.2, cToO: 0.55 });
+    for (const sym of Object.keys(prof.fractions)) harvestable.add(sym);
+  }
+
+  for (const sym of ['Nb', 'Sn', 'U', 'Pu', 'Be', 'F', 'Zr', 'Th', 'Bi', 'Cd', 'Ag', 'Co', 'Zn', 'Pb', 'Na', 'Cl', 'K']) {
+    assert.ok(harvestable.has(sym), `Missing Goldschmidt trace element in harvestable union: ${sym}`);
+  }
+
+  const bridge = createWorkshopCoreBridge({ inventory: createElementalInventory() });
+  const cat = bridge.getCatalogChoices();
+  for (const m of cat.materials) {
+    const bom = computePrimitiveElementalBom({ shape: 'Box', material: m.key, scale: [0.2, 0.2, 0.2] });
+    for (const sym of Object.keys(bom.elementsKg)) {
+      assert.ok(harvestable.has(sym), `Material ${m.key} requires unharvestable element ${sym}`);
+    }
+  }
+  for (const bp of cat.blueprints) {
+    for (const p of (bp.parts || [])) {
+      const bom = computePrimitiveElementalBom(p);
+      for (const sym of Object.keys(bom.elementsKg)) {
+        assert.ok(harvestable.has(sym), `Blueprint ${bp.id} requires unharvestable element ${sym}`);
+      }
+    }
+  }
+  for (const pr of VNPROBE_SHIP_PRESETS) {
+    const bom = computeAssemblyElementalBom(createPresetShipAssembly(pr.id));
+    for (const sym of Object.keys(bom.elementsKg)) {
+      assert.ok(harvestable.has(sym), `Ship preset ${pr.id} requires unharvestable element ${sym}`);
+    }
+  }
+
+  // Verify Superconducting Fusion Tug builds cleanly from real metallic asteroid + rocky harvesting
+  const inv = createElementalInventory({}, { maxCapacityKg: 350_000 });
+  const probe = createProbeState({ posM: [0, 0, 0] });
+  const caps = { miningRateKgS: 1000 };
+  for (let i = 0; i < 60; i += 1) {
+    stepResourceHarvesting(probe, { id: 'm1', posM: [0, 0, 0], radiusM: 60_000, massKg: 2e18 }, metalProf, inv, caps, 1.0);
+  }
+  for (let i = 0; i < 20; i += 1) {
+    stepResourceHarvesting(probe, { id: 'r1', posM: [0, 0, 0], radiusM: 6.371e6, massKg: 6e24 }, rockyProf, inv, caps, 1.0);
+  }
+  const res = commitResourceGatedAssemblyMutation(
+    inv,
+    createStarterVnProbeAssembly(),
+    createPresetShipAssembly('fusion-tug'),
+    { recycleEfficiency: 0.85 }
+  );
+  assert.equal(res.ok, true, `Expected Fusion Tug refit to succeed, deficits: ${JSON.stringify(res.deficits || [])}`);
 });

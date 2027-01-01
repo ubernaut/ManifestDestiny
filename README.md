@@ -44,13 +44,13 @@ Requires Node.js `>= 22` and a WebGPU-capable browser (Chromium with Vulkan/WebG
 # Start Vite dev server (http://127.0.0.1:5189)
 npm run dev
 
-# Run pure unit tests (115+ assertions across physics, eclipses, SPH, economy, HUD & scene builders)
+# Run pure unit tests (116+ assertions across physics, eclipses, SPH, economy, HUD & scene builders)
 npm test
 
 # Build GitHub Pages bundle into docs/ and verify no leaked local paths
 npm run build:pages
 
-# Run headless Vulkan WebGPU Playwright E2E suites (4 specs, incl. lander refit & umbra eclipse)
+# Run headless Vulkan WebGPU Playwright E2E suites (5 specs, incl. Fusion Tug, lander refit & umbra eclipse)
 npm run test:e2e
 
 # Verify live GitHub Pages assets + run live WebGPU smoke test
