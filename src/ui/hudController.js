@@ -66,8 +66,12 @@ export function createHudController({
   netDot.id = 'md-net-dot';
   const netText = el('span', 'metric-val', 'PeerCompute: init');
   netText.id = 'md-net-status';
+  netText.dataset.testid = 'net-sync-btn';
+  netText.title = 'Click to force PeerCompute mesh sync';
   netText.style.fontFamily = 'var(--mono)';
   netText.style.fontSize = '10.5px';
+  netText.style.cursor = 'pointer';
+  netText.addEventListener('click', () => callbacks.onForceMeshSync?.());
   const inviteBtn = el('button', 'btn', 'Invite');
   inviteBtn.dataset.testid = 'copy-invite';
   inviteBtn.style.padding = '3px 7px';
@@ -637,15 +641,20 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2 }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
     const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
     const selBody = (bodies || []).find((b) => b.id === (probeState?.targetBodyId || selectedBodyId));
+    const flux = Number(localSolarFluxWM2) || 0;
+    const powerW = Number(capabilities?.powerW) || 0;
+    const solarPowerW = Number(capabilities?.solarPowerW) || 0;
+    const nuclearPowerW = Number(capabilities?.nuclearPowerW) || 0;
     stats.append(
       el('div', 'item-sub', `Mass: ${formatMassKg(capabilities?.totalMassKg || 0)} · Thrust: ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN`),
-      el('div', 'item-sub', `Power: ${((capabilities?.powerW || 0) / 1000).toFixed(0)} kW · Speed: ${speedKms.toFixed(1)} km/s`),
+      el('div', 'item-sub', `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarPowerW / 1000).toFixed(2)} kW${nuclearPowerW > 0 ? ` · Nuc ${(nuclearPowerW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`),
+      ...(flux > 0 ? [el('div', 'item-sub', `Irradiance: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`}`)] : []),
       el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
       el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
@@ -976,7 +985,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -1038,7 +1047,8 @@ export function createHudController({
           followProbeCamera: ctx.followProbeCamera,
           comms: netSnap.comms || [],
           targetRangeLabel: ctx.targetRangeLabel || '',
-          orbitalTelemetry: ctx.orbitalTelemetry || null
+          orbitalTelemetry: ctx.orbitalTelemetry || null,
+          localSolarFluxWM2: ctx.localSolarFluxWM2 || 0
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);

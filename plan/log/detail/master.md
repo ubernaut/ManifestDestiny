@@ -333,6 +333,21 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **69/69 passing**; `npm run build:pages` OK (`docs/` verified, `1.03s`, `7556.5 KiB` across split chunks); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`**, **`15b-mobile-surface-layout.png`**, and **`15c-field-workshop-on-surface.png`**.
 - **Next (Milestone 25 candidates):** Surface-sky screenshot audit on an **atmospheric** habitable world (showing Mie/Rayleigh twilight glow!); carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` visual preview/terrain clearance audit; further PeerCompute offline/reconnect UX indicator & WebGPU memory/disposal stress check.
 
+### Milestone 25 — Inverse-Square Stellar Irradiance, Honest Power Breakdown, Giant Twilight Wrap & Click-to-Sync (Deploy #24)
+
+- **First-principles bolometric irradiance & transparent power UI (`src/core/orbitalTelemetry.js`, `src/workshop/vnProbeBlueprints.js`, `src/workshop/workshopUiController.js`, `src/ui/hudController.js`, `src/main.js`):**
+  - Exported `L_SUN_W`, `SIGMA_SB_SI`, and pure `computeLocalStellarFluxWM2(probePosM, bodies)` summing inverse-square stellar flux across single, binary, and trinary systems with Stefan-Boltzmann fallback.
+  - Replaced the artificial `25 kW` power floor in `deriveProbeCapabilitiesFromAssembly` with `busPowerW = 15_000` + `solarPowerW` + `nuclearPowerW` so fabricating a silicon solar wing (or approaching the star) honestly moves `powerW`, `solarPowerW`, `miningRateKgS`, and `thrustN`.
+  - Wired `getCurrentLocalSolarFluxWM2()` into the Workshop Fabricator, `VNProbe Flight` HUD, `buildHudContext`, `getState()`, and harvesting/flight loops (`06-probe-4m-true-scale.png` shows real dim-M3V `141 W/m² → Power: 15.09 kW (Solar 0.09 kW)`!).
+- **Gas-giant twilight wrap & clickable mesh sync (`src/render/unified40OomRenderer.js`, `src/ui/hudController.js`, `src/main.js`):**
+  - Added subtle atmospheric terminator wrap strictly for gas/ice giants (`kind == 2u`, `smoothstep(-0.38, 0.35, dot(n, lDir)) * 0.085`).
+  - Made `md-net-status` clickable (`data-testid="net-sync-btn"`) invoking `net.requestSync()` with a toast notification.
+- **Tests (`tests/unit/orbitalTelemetry.test.mjs`, `tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Added unit tests verifying Sun `1 AU` (`~1361 W/m²`), inverse-square scaling, binary star summation, and Stefan-Boltzmann fallback.
+  - Strengthened on-surface `fab-solar-collector-wing` E2E to assert BOTH `solarPowerW` AND `powerW` increase; added optional `15d-atmospheric-surface-landing.png` hook on habitable worlds (not triggered in this random first system seed).
+- **Verification:** `npm test` **72/72 passing**; `npm run build:pages` OK (`docs/` verified, `1.36s`, `7558.4 KiB`, `index` `284.28 kB`); `npm run test:e2e` **3/3 passing**; visually audited **`06-probe-4m-true-scale.png`**, **`15-planet-surface-landed.png`**, and **`15c-field-workshop-on-surface.png`**.
+- **Next (Milestone 26 candidates):** Tighten `PROBE_PLAY` left-panel `targetList` height (`145px → 108px`) so `Land on Planet Surface` fits completely above the bottom fold at `720p` (spotted in `06-probe-4m-true-scale.png`); capture & visually audit an atmospheric habitable world landing (`15d-atmospheric-surface-landing.png`) deterministically on a known habitable system/body; carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance audit on terrain.
+
 
 
 

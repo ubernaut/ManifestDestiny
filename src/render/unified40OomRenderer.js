@@ -624,7 +624,8 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let rayleigh = pow(1.0 - ndv, 3.6) * (0.28 + 0.72 * ndv) * 2.1;
   let rimCol = mix(inst.c0Kind.rgb, vec3<f32>(0.42, 0.74, 1.0), 0.65) * rayleigh * atm * dayMask * 0.92;
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
-  var lit = albedo * (0.09 + 1.18 * ndl) + vec3<f32>(spec + specTight) + rimCol + lavaCol;
+  let giantWrap = smoothstep(-0.38, 0.35, dot(n, lDir)) * 0.085 * select(0.0, 1.0, kind == 2u);
+  var lit = albedo * (0.09 + giantWrap + 1.18 * ndl) + vec3<f32>(spec + specTight) + rimCol + lavaCol;
   if (inst.aux2.w > 0.01 && length(inst.aux2.xyz) > 0.1) {
     let l2Dir = normalize(inst.aux2.xyz);
     let l2Int = inst.aux2.w;

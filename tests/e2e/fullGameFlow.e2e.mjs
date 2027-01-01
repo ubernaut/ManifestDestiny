@@ -137,6 +137,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     }
     return null;
   });
+  let returnedToGalaxy = false;
   if (habitableBodyId) {
     await page.getByTestId(`body-${habitableBodyId}`).click();
     await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
@@ -144,13 +145,29 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: `${shotDir}/04b-habitable-world-sph.png` });
-    await page.getByTestId('toggle-planet-focus').click();
-    await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    const canLandHab = await page.getByTestId('deploy-and-land').isVisible().catch(() => false)
+      && await page.getByTestId('deploy-and-land').isEnabled().catch(() => false);
+    if (canLandHab) {
+      await page.getByTestId('deploy-and-land').click();
+      await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${shotDir}/15d-atmospheric-surface-landing.png` });
+      await page.getByTestId('launch-to-orbit').click();
+      await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
+      await page.getByTestId('probe-back-galaxy').click();
+      await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
+      returnedToGalaxy = true;
+    } else {
+      await page.getByTestId('toggle-planet-focus').click();
+      await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+    }
   }
 
   // 6. Smoothly pull back to galaxy -> pick Star #3 -> simulate -> SPH geology -> true-scale planet close-up!
-  await page.getByTestId('back-to-galaxy').click();
-  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
+  if (!returnedToGalaxy) {
+    await page.getByTestId('back-to-galaxy').click();
+    await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 20_000 });
+  }
   await page.waitForTimeout(900);
   await page.getByTestId('star-3').click();
   await page.getByTestId('simulate-star').click();
@@ -292,6 +309,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     expect(surfAfter.workshopParts).toBeGreaterThan(surfBefore.workshopParts);
     expect(surfAfter.inventory.totalMassKg).toBeLessThan(surfBefore.inventory.totalMassKg);
     expect(surfAfter.capabilities.solarPowerW).toBeGreaterThan(surfBefore.capabilities.solarPowerW);
+    expect(surfAfter.capabilities.powerW).toBeGreaterThan(surfBefore.capabilities.powerW);
     await page.screenshot({ path: `${shotDir}/15c-field-workshop-on-surface.png` });
     await page.getByTestId('close-workshop').click();
     await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 15_000 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G_SI, computeProbeOrbitalTelemetry } from '../../src/core/orbitalTelemetry.js';
+import { G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry } from '../../src/core/orbitalTelemetry.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -56,4 +56,28 @@ test('computeProbeOrbitalTelemetry returns null safely for missing or zero-mass 
   const inside = computeProbeOrbitalTelemetry({ posM: [100, 0, 0], velMS: [0, 0, 0] }, body);
   assert.equal(inside.altitudeM, 0);
   assert.equal(inside.localG, (G_SI * 1e22) / (1e6 * 1e6));
+});
+
+test('computeLocalStellarFluxWM2 matches Sun at 1 AU and scales as inverse square', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, luminositySolar: 1.0, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const f1 = computeLocalStellarFluxWM2([auM, 0, 0], [sun]);
+  const f2 = computeLocalStellarFluxWM2([2 * auM, 0, 0], [sun]);
+  const fHalf = computeLocalStellarFluxWM2([0.5 * auM, 0, 0], [sun]);
+  assert.ok(Math.abs(f1 - 1361.2) < 2.0, `expected ~1361 W/m^2 at 1 AU, got ${f1}`);
+  assert.ok(Math.abs(f2 - f1 / 4) < 1.0, `expected inverse-square 1/4 flux at 2 AU, got ${f2}`);
+  assert.ok(Math.abs(fHalf - f1 * 4) < 4.0, `expected inverse-square 4x flux at 0.5 AU, got ${fHalf}`);
+  assert.equal(computeLocalStellarFluxWM2([0, 0, 0], []).toFixed(0), '1361');
+});
+
+test('computeLocalStellarFluxWM2 sums binary star irradiance and supports Stefan-Boltzmann fallback', () => {
+  const auM = 1.495978707e11;
+  const sA = { id: 'a', isStar: true, luminositySolar: 1.0, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const sB = { id: 'b', isStar: true, luminositySolar: 0.5, radiusM: 5e8, posM: [0, 0, 0] };
+  const fBin = computeLocalStellarFluxWM2([auM, 0, 0], [sA, sB]);
+  const fSingle = computeLocalStellarFluxWM2([auM, 0, 0], [sA]);
+  assert.ok(Math.abs(fBin - fSingle * 1.5) < 2.0);
+  const sSb = { id: 'sb', isStar: true, radiusM: 6.957e8, effectiveTempK: 5772, posM: [0, 0, 0] };
+  const fSb = computeLocalStellarFluxWM2([auM, 0, 0], [sSb]);
+  assert.ok(Math.abs(fSb - L_SUN_W / (4 * Math.PI * auM * auM)) < 15.0);
 });

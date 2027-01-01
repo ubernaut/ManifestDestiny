@@ -57,6 +57,7 @@ export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1)
 export function createWorkshopUiController({
   bridge,
   inventory,
+  getLocalFluxWM2 = () => 1361,
   onReturnToFlight,
   onSelectPart,
   onShareBlueprint,
@@ -104,7 +105,8 @@ export function createWorkshopUiController({
   function render() {
     root.replaceChildren();
     const assembly = bridge.getAssembly();
-    const caps = bridge.getCapabilities();
+    const flux = Number(getLocalFluxWM2?.()) || 1361;
+    const caps = bridge.getCapabilities(flux);
     const invSnap = inventory.snapshot();
     const catalog = bridge.getCatalogChoices();
 
@@ -137,6 +139,7 @@ export function createWorkshopUiController({
       nameRow,
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
+      el('div', 'item-sub', `Power: ${(caps.powerW / 1000).toFixed(2)} kW (Solar ${(caps.solarPowerW / 1000).toFixed(2)} kW${caps.nuclearPowerW > 0 ? ` · Nuc ${(caps.nuclearPowerW / 1000).toFixed(0)} kW` : ''})`),
       el('div', 'item-sub', `Cargo: ${formatMassKg(invSnap.totalMassKg)} / ${formatMassKg(invSnap.maxCapacityKg)}`)
     );
     const shareRow = el('div', 'btn-row');

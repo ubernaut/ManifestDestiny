@@ -1,6 +1,42 @@
-// First-principles two-body Keplerian orbital telemetry for VNProbe relative to a target body.
-// Pure DOM-free module suitable for HUD telemetry, autopilot diagnostics, and Node unit tests.
+// First-principles two-body Keplerian orbital telemetry & inverse-square stellar irradiance
+// for VNProbe relative to its system stars and target body.
+// Pure DOM-free module suitable for HUD telemetry, Workshop physics, and Node unit tests.
 export const G_SI = 6.67430e-11;
+export const L_SUN_W = 3.828e26;
+export const SIGMA_SB_SI = 5.670374419e-8;
+
+/**
+ * Computes total bolometric stellar irradiance [W/m^2] at `probePosM` by summing
+ * inverse-square flux across all stars (`b.isStar`) in `bodies`.
+ */
+export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
+  const stars = Array.isArray(bodies) ? bodies.filter((b) => b && b.isStar) : [];
+  if (stars.length === 0) return 1361.0;
+
+  const px = Number(probePosM?.[0]) || 0;
+  const py = Number(probePosM?.[1]) || 0;
+  const pz = Number(probePosM?.[2]) || 0;
+  let total = 0;
+
+  for (const s of stars) {
+    const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
+    let lumW = 0;
+    if (Number(s.luminositySolar) > 0 && Number.isFinite(Number(s.luminositySolar))) {
+      lumW = Number(s.luminositySolar) * L_SUN_W;
+    } else if (Number(s.effectiveTempK) > 0 && Number.isFinite(Number(s.effectiveTempK))) {
+      const t = Number(s.effectiveTempK);
+      lumW = 4 * Math.PI * rStar * rStar * SIGMA_SB_SI * Math.pow(t, 4);
+    } else {
+      lumW = L_SUN_W;
+    }
+    const sp = Array.isArray(s.posM) ? s.posM : [0, 0, 0];
+    const distM = Math.hypot(px - (Number(sp[0]) || 0), py - (Number(sp[1]) || 0), pz - (Number(sp[2]) || 0));
+    const rEff = Math.max(rStar, distM);
+    total += lumW / (4 * Math.PI * rEff * rEff);
+  }
+
+  return Math.max(0, Math.min(1e8, total));
+}
 
 /**
  * Computes instantaneous circular/escape velocities, local gravitational acceleration,

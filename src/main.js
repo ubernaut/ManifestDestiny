@@ -69,7 +69,7 @@ import {
   buildTransferArcPoints,
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
-import { computeProbeOrbitalTelemetry } from './core/orbitalTelemetry.js';
+import { computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry } from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -326,9 +326,20 @@ async function boot() {
   }
   hydrated = true;
 
+  function getCurrentLocalSolarFluxWM2() {
+    if (!systemSim) return 1361.0;
+    const phaseNow = sm.getState().phase;
+    const useBody = (phaseNow === GAME_PHASES.PLANET_SURFACE)
+      || (workshopReturnPhase === GAME_PHASES.PLANET_SURFACE && Boolean(surfaceSim));
+    const landed = useBody ? systemSim.getBodyById(sm.getState().selectedBodyId) : null;
+    const refPos = landed ? bodyPositionM(landed) : probeState.posM;
+    return computeLocalStellarFluxWM2(refPos, systemSim.getBodies());
+  }
+
   const workshopUi = createWorkshopUiController({
     bridge: workshopBridge,
     inventory,
+    getLocalFluxWM2: () => getCurrentLocalSolarFluxWM2(),
     onReturnToFlight: () => {
       workshopBridge.stopLivePhysicsTest();
       selectedWorkshopGizmoPos = null;
@@ -967,6 +978,10 @@ async function boot() {
         audio.setMuted(next);
         return next;
       },
+      onForceMeshSync: () => {
+        net.requestSync();
+        hudRef?.showToast('PeerCompute mesh sync requested', 'info', 2200);
+      },
       onResetSave: () => {
         clearGameState();
         const u = new URL(window.location.href);
@@ -1060,7 +1075,8 @@ async function boot() {
         })()
       : '';
     const netSnapNow = net.getSnapshot();
-    const capsNow = workshopBridge.getCapabilities();
+    const localSolarFluxWM2 = getCurrentLocalSolarFluxWM2();
+    const capsNow = workshopBridge.getCapabilities(localSolarFluxWM2);
     const colony = computeColonyProgression({
       probePowerW: capsNow.powerW,
       childProbeCount: childFleet.listProbes().length,
@@ -1099,7 +1115,8 @@ async function boot() {
       followProbeCamera,
       inspectionState: planetInspector.getState(),
       probeState,
-      capabilities: workshopBridge.getCapabilities(),
+      capabilities: capsNow,
+      localSolarFluxWM2,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
       orbitalTelemetry,
@@ -1431,10 +1448,11 @@ async function boot() {
       workshopParts: workshopBridge.getAssembly().parts.length,
       workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
       workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
-      capabilities: workshopBridge.getCapabilities(),
+      capabilities: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()),
+      localSolarFluxWM2: getCurrentLocalSolarFluxWM2(),
       net: net.getSnapshot(),
       colony: computeColonyProgression({
-        probePowerW: workshopBridge.getCapabilities().powerW,
+        probePowerW: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()).powerW,
         childProbeCount: childFleet.listProbes().length,
         structureCount: Object.keys(net.getSnapshot().structures || {}).length,
         claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
@@ -2090,7 +2108,7 @@ async function boot() {
       }
 
       if (phase === GAME_PHASES.PROBE_PLAY || phase === GAME_PHASES.WORKSHOP_BUILD) {
-        const caps = workshopBridge.getCapabilities();
+        const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
         const sysIdNow = systemSim.getSystemSummary().systemId;
         const depletions = net.getDepletionsMap();
 
@@ -2344,7 +2362,7 @@ async function boot() {
         });
       }
       const sState = surfaceSim.getSurfaceRenderState();
-      const caps = workshopBridge.getCapabilities();
+      const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
       let drillLines = null;
       let surfMiningOverlay = null;
       if (phase === GAME_PHASES.PLANET_SURFACE && sState.drillActive) {

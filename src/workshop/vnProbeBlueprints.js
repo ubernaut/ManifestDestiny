@@ -498,7 +498,8 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   }
 
   const totalMassKg = Math.max(50, bom.totalMassKg);
-  const powerW = Math.max(25_000, solarPowerW + nuclearPowerW + 15_000);
+  const busPowerW = 15_000;
+  const powerW = busPowerW + solarPowerW + nuclearPowerW;
   // Generous game-playable electric/reaction drive envelope scaled by physical thrust/mass
   const thrustN = Math.max(120_000, coilThrustN * 18.0 + Math.min(powerW, 5e6) * 0.35);
   const maxAccelMS2 = Math.max(1.5, Math.min(450, thrustN / totalMassKg));
@@ -510,6 +511,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     partCount: totalParts,
     bodyCount: compiled?.bodyCount ?? 1,
     totalMassKg,
+    busPowerW,
     powerW,
     solarPowerW,
     nuclearPowerW,
