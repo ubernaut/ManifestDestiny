@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_PHASES } from '../../src/core/gameStateMachine.js';
 import {
+  computePinchZoomDelta,
   computeSpaceFlightInput,
   computeSurfaceDriveInput,
   computeWorkshopCameraMatrices,
+  computeWorkshopCameraTarget,
   getWheelZoomBoundsForPhase
 } from '../../src/input/flightInput.js';
 
@@ -64,4 +66,23 @@ test('computeWorkshopCameraMatrices clamps eye distance and emits finite 16-floa
   const far = computeWorkshopCameraMatrices({ workshopCamDistM: 9000, yaw: Math.PI / 2, pitch: 0, fovYRad: 0.84 }, 1.5);
   assert.ok(Math.abs(Math.hypot(...far.eye) - 450.0) < 1e-6);
   assert.deepEqual(far.target, [0, 0, 0]);
+
+  const shifted = computeWorkshopCameraMatrices({ workshopCamDistM: 10, yaw: 0, pitch: 0, fovYRad: 0.84 }, 0.5, [0, -0.85, 0]);
+  assert.deepEqual(shifted.target, [0, -0.85, 0]);
+  assert.ok(Math.abs(shifted.eye[1] - -0.85) < 1e-6);
+  assert.ok(Math.abs(Math.hypot(shifted.eye[0] - shifted.target[0], shifted.eye[1] - shifted.target[1], shifted.eye[2] - shifted.target[2]) - 10) < 1e-6);
+});
+
+test('computePinchZoomDelta and computeWorkshopCameraTarget behave accurately for mobile touch', () => {
+  assert.equal(computePinchZoomDelta(0, 100), 0);
+  assert.equal(computePinchZoomDelta(2, 100), 0);
+  assert.equal(computePinchZoomDelta(100, NaN), 0);
+  assert.ok(computePinchZoomDelta(100, 150) < 0, 'Spreading fingers must zoom IN (negative deltaY)');
+  assert.ok(computePinchZoomDelta(150, 100) > 0, 'Pinching fingers must zoom OUT (positive deltaY)');
+  assert.equal(computePinchZoomDelta(100, 500), -220);
+  assert.equal(computePinchZoomDelta(500, 100), 220);
+
+  assert.deepEqual(computeWorkshopCameraTarget(390, true), [0, -0.85, 0]);
+  assert.deepEqual(computeWorkshopCameraTarget(1280, true), [0, 0, 0]);
+  assert.deepEqual(computeWorkshopCameraTarget(390, false), [0, 0, 0]);
 });

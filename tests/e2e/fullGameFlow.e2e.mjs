@@ -646,6 +646,15 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'GALAXY_SELECT', { timeout: 30_000 });
   await page.waitForTimeout(1200);
   await expect(page.getByTestId('simulate-star')).toBeVisible();
+  const ctaFit = await page.evaluate(() => {
+    const panel = document.getElementById('panel-right');
+    const btn = document.querySelector('[data-testid="simulate-star"]');
+    if (!panel || !btn) return { ok: false, reason: 'missing' };
+    const pr = panel.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    return { ok: br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1, prBottom: pr.bottom, brBottom: br.bottom };
+  });
+  expect(ctaFit.ok, `Expected Simulate Star System CTA fully inside mobile drawer (${JSON.stringify(ctaFit)})`).toBe(true);
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(395);
   await page.screenshot({ path: `${shotDir}/12-mobile-layout.png` });

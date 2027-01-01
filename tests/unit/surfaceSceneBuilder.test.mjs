@@ -15,7 +15,7 @@ import {
   formatSurfaceSiteLine,
   getMobilePanelTabSpec
 } from '../../src/ui/hudController.js';
-import { computeTerrainSlopeDeg } from '../../src/sim/planetSurfaceSim.js';
+import { buildDefaultSurfaceBeaconName, computeTerrainSlopeDeg } from '../../src/sim/planetSurfaceSim.js';
 
 test('formatProbePowerLine switches to compact Warp without superluminal speed', () => {
   const caps = { powerW: 15_070, solarPowerW: 70, nuclearPowerW: 0 };
@@ -225,4 +225,11 @@ test('getMobilePanelTabSpec configures mobile drawer tabs and defaults per phase
   assert.deepEqual(getMobilePanelTabSpec(GAME_PHASES.WORKSHOP_BUILD), { showTabs: true, leftLabel: null, rightLabel: 'Workshop', defaultTab: 'right' });
   assert.equal(getMobilePanelTabSpec(GAME_PHASES.BIG_BANG).showTabs, false);
   assert.equal(getMobilePanelTabSpec(GAME_PHASES.NEBULAR_GENESIS).showTabs, false);
+});
+
+test('buildDefaultSurfaceBeaconName strips parentheticals, numbers sequentially, and caps length', () => {
+  assert.equal(buildDefaultSurfaceBeaconName({ name: 'Draco-701 b (Super-Earth)' }, null, 1), 'Draco-701 b Outpost #1');
+  assert.equal(buildDefaultSurfaceBeaconName({ name: 'Draco-701 b (Super-Earth)' }, null, 2), 'Draco-701 b Outpost #2');
+  const longName = buildDefaultSurfaceBeaconName({ name: 'Very Long Astronomical System Designation Alpha-999' }, null, 12);
+  assert.ok(longName.length <= 40);
 });

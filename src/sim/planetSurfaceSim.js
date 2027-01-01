@@ -12,6 +12,16 @@ import { applySiteMineralEnrichment } from './planetaryGeologyEngine.js';
 import { stepProbeHeadingYaw } from './probePhysics.js';
 
 /**
+ * Formats a clean, numbered, parenthetical-free astronomical name for a
+ * newly deployed surface outpost beacon.
+ */
+export function buildDefaultSurfaceBeaconName(bodySpec, landingSite = null, seq = 1) {
+  const raw = String(bodySpec?.name || 'World').replace(/\s*\([^)]*\)\s*/g, '').trim() || 'World';
+  const n = Math.max(1, Math.floor(Number(seq) || 1));
+  return `${raw} Outpost #${n}`.slice(0, 40);
+}
+
+/**
  * Estimates local terrain slope angle [deg] via symmetric central differences
  * across `evalHeightFn(x, z)`.
  */
@@ -651,13 +661,17 @@ export function createPlanetSurfaceSim(device, {
     return drillRequested;
   }
 
-  function deploySurfaceBeacon(name = 'Survey Outpost Beacon') {
+  function deploySurfaceBeacon(name = null) {
+    const seq = beaconSeq++;
+    const label = (name && String(name).trim())
+      ? String(name).trim().slice(0, 40)
+      : buildDefaultSurfaceBeaconName(bodySpec, landingSite, seq);
     const bx = posX + 4.5;
     const bz = posZ + 2.5;
     const by = evalH(bx, bz);
     const rec = Object.freeze({
-      id: `surf-beacon-${beaconSeq++}-${Date.now().toString(36)}`,
-      name: String(name || 'Survey Outpost Beacon').slice(0, 40),
+      id: `surf-beacon-${seq}-${Date.now().toString(36)}`,
+      name: label,
       posXZ: [bx, bz],
       worldPos: [bx, by, bz]
     });

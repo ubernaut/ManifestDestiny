@@ -73,9 +73,11 @@ import {
   rayFromCameraScreen
 } from './render/picking.js';
 import {
+  computePinchZoomDelta,
   computeSpaceFlightInput,
   computeSurfaceDriveInput,
   computeWorkshopCameraMatrices,
+  computeWorkshopCameraTarget,
   getWheelZoomBoundsForPhase
 } from './input/flightInput.js';
 import { computeSecondaryStarLight } from './core/multiStarLighting.js';
@@ -1003,8 +1005,7 @@ async function boot() {
       onDeploySurfaceBeacon: () => {
         if (!surfaceSim) return;
         const body = systemSim?.getBodyById(sm.getState().selectedBodyId);
-        const label = `${body?.name || 'World'} Outpost`;
-        const b = surfaceSim.deploySurfaceBeacon(label);
+        const b = surfaceSim.deploySurfaceBeacon();
         net.publishStructure(b.id, {
           systemId: systemSim?.getSystemSummary()?.systemId || 'unknown',
           galaxyId: activeGalaxy?.id || 'gal-spiral-0',
@@ -1384,13 +1385,41 @@ async function boot() {
   let dragMoved = false;
   let lastX = 0;
   let lastY = 0;
+  const activePointers = new Map();
+  let lastPinchDistPx = 0;
+  function getPinchDist() {
+    if (activePointers.size < 2) return 0;
+    const it = activePointers.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
   canvas.addEventListener('pointerdown', (e) => {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size >= 2) {
+      lastPinchDistPx = getPinchDist();
+      dragMoved = true;
+      return;
+    }
     dragging = true;
     dragMoved = false;
     lastX = e.clientX;
     lastY = e.clientY;
   });
   window.addEventListener('pointermove', (e) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size >= 2) {
+      const curDist = getPinchDist();
+      const deltaY = computePinchZoomDelta(lastPinchDistPx, curDist);
+      if (deltaY !== 0) {
+        continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
+      }
+      lastPinchDistPx = curDist;
+      dragMoved = true;
+      return;
+    }
     if (dragging) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
@@ -1418,12 +1447,25 @@ async function boot() {
         .catch(() => {});
     }
   });
-  window.addEventListener('pointerup', (e) => {
-    if (dragging && !dragMoved && lastRenderFrame) {
-      handleCanvasClick(e.clientX, e.clientY);
+  function handlePointerEnd(e, allowClick) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 1) {
+      lastPinchDistPx = 0;
+      const rem = activePointers.values().next().value;
+      lastX = rem.x;
+      lastY = rem.y;
+      return;
     }
-    dragging = false;
-  });
+    if (activePointers.size === 0) {
+      if (allowClick && dragging && !dragMoved && lastRenderFrame) {
+        handleCanvasClick(e.clientX, e.clientY);
+      }
+      dragging = false;
+      lastPinchDistPx = 0;
+    }
+  }
+  window.addEventListener('pointerup', (e) => handlePointerEnd(e, true));
+  window.addEventListener('pointercancel', (e) => handlePointerEnd(e, false));
   canvas.addEventListener('dblclick', async (e) => {
     if (sm.getState().phase !== GAME_PHASES.GALAXY_SELECT || !galaxySim) return;
     const res = await pickGalaxyMoteAtClientPos(e.clientX, e.clientY, { isHover: false });
@@ -1448,7 +1490,11 @@ async function boot() {
       const ndcY = 1 - (sy / canvas.height) * 2;
       const camNow = continuousCam.getSnapshot();
       const aspect = canvas.width / Math.max(1, canvas.height);
-      const { eye, target, vp } = computeWorkshopCameraMatrices(camNow, aspect);
+      const { eye, target, vp } = computeWorkshopCameraMatrices(
+        camNow,
+        aspect,
+        computeWorkshopCameraTarget(window.innerWidth, true)
+      );
       const ray = rayFromCameraScreen(eye, target, [0, 1, 0], camNow.fovYRad, aspect, ndcX, ndcY);
       const hit = pickWorkshopPartRay(workshopBridge.getAssembly().parts, ray, vp, canvas.width, canvas.height, sx, sy, {
         screenPickRadiusPx: 28 * dpr
@@ -1681,7 +1727,11 @@ async function boot() {
       if (!part) return null;
       const camNow = continuousCam.getSnapshot();
       const aspect = canvas.width / Math.max(1, canvas.height);
-      const { vp } = computeWorkshopCameraMatrices(camNow, aspect);
+      const { vp } = computeWorkshopCameraMatrices(
+        camNow,
+        aspect,
+        computeWorkshopCameraTarget(window.innerWidth, true)
+      );
       const ndc = projectWorldToNdc(vp, part.pos || [0, 0, 0]);
       if (!ndc || ndc[2] < 0 || ndc[2] > 1) return null;
       return {
@@ -2434,7 +2484,7 @@ async function boot() {
             : cam.yaw,
           pitch: cam.pitch,
           distance: clamp(cam.workshopCamDistM, 2.5, 450.0),
-          target: [0, 0, 0],
+          target: computeWorkshopCameraTarget(window.innerWidth, workshopMode),
           fovYRad: cam.fovYRad
         },
         compiled: workshopBridge.getCompiled(),
