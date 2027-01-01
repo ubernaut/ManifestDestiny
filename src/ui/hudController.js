@@ -298,7 +298,7 @@ export function createHudController({
   let lastMissionSig = '';
   let lastSysSpeed = 1;
 
-  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle, colony }) {
+  function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle, colony, assays }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', '16 Gyr Spiral Galaxies'));
     const settleRow = el('div', 'btn-row');
@@ -388,6 +388,12 @@ export function createHudController({
         el('div', 'item-sub', `Kardashev K=${colony.kardashevIndex.toFixed(3)} · ${colony.powerLabel}`),
         el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount} · Surveys: ${colony.assayCount || 0}`)
       );
+      const sharedAssays = Object.values(assays || {})
+        .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+        .slice(0, 2);
+      for (const a of sharedAssays) {
+        cCard.append(el('div', 'item-sub', `[${a.ownerCallsign || 'peer'}] ${a.mineralName} · ${a.coordsLabel || a.biome}`));
+      }
       rightPanel.append(cCard);
     }
   }
@@ -957,7 +963,7 @@ export function createHudController({
     } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
       hint.textContent = 'Drag: Orbit · Wheel: Continuous Zoom (1:1 SI) · Click planet to zoom in · Zoom out for Galaxy';
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
-      hint.textContent = 'WASD: Thrust · Shift: Boost · Wheel: Zoom 4m↔AU · B: Workshop · H: Harvest';
+      hint.textContent = 'WASD: Thrust · Shift: Boost · Wheel: Zoom 4m - AU · B: Workshop · H: Harvest';
     } else if (phase === GAME_PHASES.PLANET_SURFACE) {
       hint.textContent = 'WASD: Traverse · Space/C: Hover/Descend · L: Touchdown · H: Core Drill · B: Field Workshop';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
@@ -965,7 +971,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -985,7 +991,8 @@ export function createHudController({
           countsByGalaxy: netSnap.countsByGalaxy,
           countsBySystem: netSnap.countsBySystem,
           galaxySettle: ctx.galaxySettle,
-          colony: ctx.colony
+          colony: ctx.colony,
+          assays: netSnap.assays
         });
       } else if (phase === GAME_PHASES.SYSTEM_PREVIEW && leftChanged) {
         renderSystemPreviewPanels({

@@ -69,3 +69,29 @@ test('CRDT claims, monotone depletions, and shared Workshop structures sync acro
 
   await Promise.all([peer1.stop(), peer2.stop()]);
 });
+
+test('publishAssay syncs shared mineral discoveries across peers and replays to late joiners', async () => {
+  const bus = createInMemoryUniverseBus();
+  const peerA = createPeerComputeUniverse({ peerId: 'a1', callsign: 'SurveyorA', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  const peerB = createPeerComputeUniverse({ peerId: 'b1', callsign: 'SurveyorB', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  await Promise.all([peerA.start(), peerB.start()]);
+
+  peerA.publishAssay('assay-1', {
+    galaxyId: 'gal-spiral-1',
+    systemId: 'sys-9',
+    bodyId: 'moon-1',
+    mineralName: 'Moissanite SiC Vein',
+    formula: 'SiC',
+    workshopMaterials: ['SiC', 'Si', 'C'],
+    biome: 'Carbon Ridge',
+    coordsLabel: 'Draco b-I (12m, -4m)',
+    tempK: 420
+  });
+  assert.equal(peerB.getSnapshot().assays['assay-1'].mineralName, 'Moissanite SiC Vein');
+  assert.equal(peerB.getSnapshot().assays['assay-1'].ownerCallsign, 'SurveyorA');
+
+  const peerLate = createPeerComputeUniverse({ peerId: 'c1', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  await peerLate.start();
+  assert.equal(peerLate.getSnapshot().assays['assay-1'].formula, 'SiC');
+  await Promise.all([peerA.stop(), peerB.stop(), peerLate.stop()]);
+});

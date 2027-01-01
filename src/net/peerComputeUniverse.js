@@ -118,7 +118,8 @@ export function createInMemoryUniverseBus() {
     claims: new Map(),
     structures: new Map(),
     depletions: new Map(),
-    blueprints: new Map()
+    blueprints: new Map(),
+    assays: new Map()
   };
 
   return Object.freeze({
@@ -151,7 +152,8 @@ export function createInMemoryUniverseBus() {
         claims: Object.fromEntries(crdt.claims.entries()),
         structures: Object.fromEntries(crdt.structures.entries()),
         depletions: Object.fromEntries(crdt.depletions.entries()),
-        blueprints: Object.fromEntries(crdt.blueprints.entries())
+        blueprints: Object.fromEntries(crdt.blueprints.entries()),
+        assays: Object.fromEntries(crdt.assays.entries())
       };
     }
   });
@@ -203,7 +205,8 @@ export function createPeerComputeUniverse({
     claims: {},
     structures: {},
     depletions: {},
-    blueprints: {}
+    blueprints: {},
+    assays: {}
   };
   const comms = [];
   const seenCommsIds = new Set();
@@ -278,7 +281,7 @@ export function createPeerComputeUniverse({
     } else if (msg.type === 'sync-request') {
       // Reply with current presence & CRDT state so late-joining tabs/peers catch up immediately
       fanoutMessage({ type: 'presence-beacon', entry: localPresence });
-      for (const ns of ['claims', 'structures', 'depletions', 'blueprints']) {
+      for (const ns of ['claims', 'structures', 'depletions', 'blueprints', 'assays']) {
         for (const [key, val] of Object.entries(state[ns])) {
           fanoutMessage({ type: 'crdt-write', ns, key, val });
         }
@@ -388,6 +391,26 @@ export function createPeerComputeUniverse({
     return writeCrdt('blueprints', String(blueprintId), record);
   }
 
+  function publishAssay(assayId, payload = {}) {
+    if (!assayId) return null;
+    const record = {
+      assayId: String(assayId),
+      ownerPeerId: peerId,
+      ownerCallsign: displayCallsign,
+      galaxyId: payload.galaxyId || localPresence.galaxyId || null,
+      systemId: payload.systemId || localPresence.systemId || null,
+      bodyId: payload.bodyId || localPresence.bodyId || null,
+      mineralName: String(payload.mineralName || 'Silicate Regolith').slice(0, 48),
+      formula: String(payload.formula || 'SiO2').slice(0, 32),
+      workshopMaterials: Array.isArray(payload.workshopMaterials) ? payload.workshopMaterials.slice(0, 6).map(String) : [],
+      biome: String(payload.biome || 'Regolith').slice(0, 32),
+      coordsLabel: String(payload.coordsLabel || '').slice(0, 48),
+      tempK: Math.round(Number(payload.tempK) || 288),
+      updatedAtMs: nowFn()
+    };
+    return writeCrdt('assays', String(assayId), record);
+  }
+
   function publishComms({
     text = '',
     kind = 'chat',
@@ -461,6 +484,7 @@ export function createPeerComputeUniverse({
       structures: Object.freeze({ ...state.structures }),
       depletions: Object.freeze(getDepletionsMap()),
       blueprints: Object.freeze({ ...state.blueprints }),
+      assays: Object.freeze({ ...state.assays }),
       comms: Object.freeze([...comms])
     });
   }
@@ -503,7 +527,7 @@ export function createPeerComputeUniverse({
         networkManager = kernel.getNetworkManager?.() || null;
 
         if (stateManager) {
-          for (const ns of ['presence', 'claims', 'structures', 'depletions', 'blueprints']) {
+          for (const ns of ['presence', 'claims', 'structures', 'depletions', 'blueprints', 'assays']) {
             try {
               stateManager.observeNamespace?.(ns, (val, key) => {
                 if (ns === 'presence') applyIncomingPresence(val);
@@ -595,6 +619,7 @@ export function createPeerComputeUniverse({
     publishStructure,
     publishDepletion,
     publishBlueprint,
+    publishAssay,
     publishComms,
     getDepletionsMap,
     getLivePresenceMap,

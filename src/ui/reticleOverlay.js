@@ -147,9 +147,9 @@ export function createReticleOverlay(canvasEl) {
     // Reserve circular Surface Radar footprint before placing any floating tags so zero labels overlap it!
     const hasRadar = Boolean(surfaceRadar && Array.isArray(surfaceRadar.probeXZ));
     const radarIsWide = widthCss > 920;
-    const radarCx = radarIsWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 62;
-    const radarCy = radarIsWide ? heightCss - 112 : heightCss - 160;
-    const radarR = radarIsWide ? 46 : 38;
+    const radarCx = radarIsWide ? widthCss - (rightPanelWide ? 408 : 346) : widthCss - 46;
+    const radarCy = radarIsWide ? heightCss - 112 : 128;
+    const radarR = radarIsWide ? 46 : 34;
     if (hasRadar) {
       placedBoxes.push({
         x: radarCx - radarR - 8,

@@ -48,6 +48,17 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
       posM: [...window.__manifestDestiny.getState().probe.posM],
       surfacePosXZ: [12.5, -8.0]
     });
+    window.__manifestDestiny.net.publishAssay('assay-peer-a-1', {
+      systemId: window.__manifestDestiny.getState().system?.systemId || 'unknown',
+      galaxyId: 'gal-spiral-1',
+      bodyId: window.__manifestDestiny.getState().sm.selectedBodyId || 'body-1',
+      mineralName: 'Ilmenite Oxide Vein',
+      formula: 'FeTiO3',
+      workshopMaterials: ['Ti', 'Fe'],
+      biome: 'Volcanic Ridge',
+      coordsLabel: 'PeerA Site (8m, -3m)',
+      tempK: 178
+    });
     window.__manifestDestiny.approachAndHarvestFast(10_000);
   });
 
@@ -67,6 +78,7 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   expect(stateB.net.activePeerCount).toBeGreaterThanOrEqual(2);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Orbital Relay')).toBe(true);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Surface Outpost' && Array.isArray(s.surfacePosXZ) && s.bodyId)).toBe(true);
+  expect(Object.values(stateB.net.assays || {}).some((a) => a.mineralName === 'Ilmenite Oxide Vein')).toBe(true);
   expect(Object.values(stateB.net.depletions).some((kg) => kg > 0)).toBe(true);
   expect((stateB.net.comms || []).some((m) => m.text === 'Hello from Peer A')).toBe(true);
   await pageB.screenshot({ path: `${shotDir}/10-multiplayer-two-tabs.png` });

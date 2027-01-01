@@ -264,6 +264,22 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **61/61 passing**; `npm run build:pages` OK (`docs/` verified, `7546.1 KiB`); `npm run test:e2e` **3/3 passing**; visually audited `15-planet-surface-landed.png` (clean full assay card in right panel!) and `15b-mobile-surface-layout.png` (`390×844`, single-row `▲ ◀ ▼ ▶ Boost Drill Touchdown`, zero overflow!).
 - **Next (Milestone 20 candidates):** Mobile `<= 900px` polish (`surfaceRadar` moved top-right or hidden behind stacked panels, tighter `16vh` panel cap so more of the VNProbe shows); Earth-like ocean world shader audit; PeerCompute colony shared discovery feed across players.
 
+### Milestone 20 — PeerCompute Shared Discovery Atlas, Mobile Upper-Right Radar, Mining Framing & README Update (Deploy #19)
+
+- **PeerCompute Shared Discovery Atlas (`src/net/peerComputeUniverse.js`, `src/main.js`, `src/ui/hudController.js`):**
+  - Added `assays` CRDT namespace to `createInMemoryUniverseBus`, `sync-request` late-join replay, `stateManager.observeNamespace`, and `getSnapshot()`, plus `publishAssay(assayId, payload)`.
+  - Wired `onTakeCoreSample` to publish discoveries to the mesh, counted mesh-wide assays in `computeColonyProgression`, and displayed up to 2 recent discoveries (`[callsign] mineralName · coordsLabel`) inside `colony-kardashev-card`.
+- **Mobile `<= 900px` polish (`src/ui/reticleOverlay.js`, `src/styles/app.css`):**
+  - Positioned `surfaceRadar` in the open upper-right sky (`cx = w - 46, cy = 128, r = 34`) on narrow viewports so it never hides behind stacked panels.
+  - Tightened mobile `.side-panel` `max-height` from `20vh` to `17vh`.
+- **Mining framing, hint typography & docs (`src/main.js`, `src/ui/hudController.js`, `README.md`):**
+  - Framed `approachAndHarvestFast` toward the sunlit moon behind the 4 m probe (`yaw = awayYaw, pitch = 0.14`).
+  - Changed `4m↔AU` glyph squeeze to `4m - AU` and updated `README.md` with Milestones 16–20.
+  - Caught & removed two duplicate `net.publishAssay` blocks accidentally matched in `onSendComms`/`onSendPing` before final test run.
+- **Verification:** `npm test` **62/62 passing**; `npm run build:pages` OK (`docs/` verified, `7547.3 KiB`); `npm run test:e2e` **3/3 passing** (including two-tab `assays` CRDT replication); visually audited **`08-probe-mining.png`** (4 m probe firing helical laser onto sunlit `Norma-367 b-I` with banded `Norma-367 b` behind!), **`15b-mobile-surface-layout.png`** (upper-right radar clear in sky + full probe above `17vh` panels!), and **`02-galaxy-select.png`**.
+- **Next (Milestone 21 candidates):** Live workshop preview/build test of the new `planetary-core-drill` and `surface-geology-lander`; Earth-like ocean world & carbon `SiC` world visual checks; continuous code quality & bundle performance audit.
+
+
 
 
 

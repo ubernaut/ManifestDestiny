@@ -895,6 +895,12 @@ async function boot() {
         discoveredAssays = [assay, ...discoveredAssays].slice(0, 24);
         persistProgressNow();
         const sysId = systemSim?.getSystemSummary()?.systemId || null;
+        net.publishAssay(assay.id, {
+          ...assay,
+          galaxyId: activeGalaxy?.id || null,
+          systemId: sysId,
+          bodyId: sm.getState().selectedBodyId || null
+        });
         net.publishComms({
           text: `Core Assay: ${assay.mineralName} (${assay.formula}) at ${assay.coordsLabel}`,
           kind: 'chat',
@@ -1059,7 +1065,7 @@ async function boot() {
       claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
       activePeerCount: netSnapNow.activePeerCount,
       harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-      assayCount: discoveredAssays.length
+      assayCount: Math.max(discoveredAssays.length, Object.keys(netSnapNow.assays || {}).length)
     });
     return {
       phase: state.phase,
@@ -1426,7 +1432,7 @@ async function boot() {
         claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
         activePeerCount: net.getSnapshot().activePeerCount,
         harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-        assayCount: discoveredAssays.length
+        assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length)
       }),
       discoveredAssays: [...discoveredAssays],
       mission: computeMissionState()
@@ -1535,6 +1541,8 @@ async function boot() {
       probeState.miningActive = true;
       probeState.targetBodyId = body.id;
       continuousCam.setTrackedFocusWorldM(probeState.posM, { immediate: true });
+      const awayYaw = Math.atan2(probeState.posM[0] - bp[0], probeState.posM[2] - bp[2]) + 0.32;
+      continuousCam.flyTo({ yaw: awayYaw, pitch: 0.14, durationS: 0.45 });
       const caps = workshopBridge.getCapabilities();
       const depletions = net.getDepletionsMap();
       for (let i = 0; i < 60 && inventory.totalMassKg() < kgTarget; i += 1) {
