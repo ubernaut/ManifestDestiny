@@ -5,6 +5,7 @@ import {
   createPeerComputeUniverse
 } from '../../src/net/peerComputeUniverse.js';
 import { selectMostPopulatedSpiralGalaxy } from '../../src/net/universePresence.js';
+import { formatPeerSyncTooltip } from '../../src/ui/hudController.js';
 
 test('new player automatically selects the most populated spiral galaxy', async () => {
   const galaxies = [
@@ -125,5 +126,23 @@ test('requestSync replays presence and CRDT namespaces while preserving monotone
   assert.equal(snapB.blueprints['bp-r'].name, 'Scout R');
   assert.equal(snapB.assays['assay-r'].formula, 'FeTiO3');
 
+  // Verify syncCount & lastSyncAtMs advance on start() and requestSync()
+  assert.ok(snapB.syncCount >= 1);
+  assert.ok(snapB.lastSyncAtMs > 0);
+  const prevSyncCount = snapB.syncCount;
+  clockMs += 4_000;
+  peerB.requestSync();
+  const snapB2 = peerB.getSnapshot();
+  assert.ok(snapB2.syncCount > prevSyncCount);
+  assert.equal(snapB2.lastSyncAtMs, clockMs);
+
   await Promise.all([peerA.stop(), peerB.stop()]);
+});
+
+test('formatPeerSyncTooltip renders pending, just now, seconds, and minutes cleanly', () => {
+  const base = { transportMode: 'relay-online', roomId: 'md-univ', callsign: 'Alpha', activePeerCount: 3, syncCount: 7 };
+  assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 0 }, 100_000), /PeerCompute relay-online .* Room md-univ .* Peer Alpha .* 3 online .* Sync #7 \(pending\)/);
+  assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 99_500 }, 100_000), /Sync #7 \(just now\)/);
+  assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 86_000 }, 100_000), /Sync #7 \(14s ago\)/);
+  assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 120_000 }, 300_000), /Sync #7 \(3m ago\)/);
 });

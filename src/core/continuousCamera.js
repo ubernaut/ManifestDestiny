@@ -274,7 +274,9 @@ export function createContinuousCameraController({
     onArrive = null
   } = {}) {
     const startSpan = log10SpanM;
-    const endSpan = toSpan !== undefined ? clamp(Number(toSpan), LOG10_SPAN_MIN, LOG10_SPAN_MAX) : startSpan;
+    const endSpan = toSpan !== undefined
+      ? clamp(Number(toSpan), LOG10_SPAN_MIN, LOG10_SPAN_MAX)
+      : (flight ? flight.endSpan : startSpan);
     const startYaw = yaw;
     let endYaw = toYaw !== undefined ? Number(toYaw) : startYaw;
     // Take shortest angular arc when yaw target is specified

@@ -658,9 +658,34 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(395);
   await page.screenshot({ path: `${shotDir}/12-mobile-layout.png` });
+  const netTitle = await page.locator('#md-net-status').getAttribute('title');
+  expect(netTitle || '').toContain('PeerCompute');
+  expect(netTitle || '').toContain('Sync #');
   await page.getByTestId('mobile-tab-left').click();
   await expect(page.locator('#panel-left')).toBeVisible();
   await expect(page.locator('#panel-right')).toBeHidden();
+
+  // 13b. Mobile SYSTEM_PREVIEW & PROBE_PLAY layout verification
+  await page.getByTestId('mobile-tab-right').click();
+  await page.getByTestId('simulate-star').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'NEBULAR_GENESIS', { timeout: 30_000 });
+  await page.getByTestId('neb-complete').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'SYSTEM_PREVIEW', { timeout: 30_000 });
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395);
+  await page.getByTestId('mobile-tab-left').click();
+  await expect(page.getByTestId('system-hz-range')).toBeVisible();
+  await page.getByTestId('mobile-tab-right').click();
+  await expect(page.getByTestId('deploy-probe')).toBeAttached();
+  await page.screenshot({ path: `${shotDir}/12c-mobile-system-preview.png` });
+
+  await page.getByTestId('deploy-probe').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 30_000 });
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395);
+  await expect(page.getByTestId('touch-pad')).toBeVisible();
+  await expect(page.locator('.mobile-panel-tabs')).toBeVisible();
+  await page.screenshot({ path: `${shotDir}/12d-mobile-probe-play.png` });
 
   expect(errors, `Unexpected runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

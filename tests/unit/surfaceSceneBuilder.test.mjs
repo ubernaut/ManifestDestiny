@@ -95,9 +95,9 @@ test('buildSurfaceSceneOverlays assembles outcrops, deduped beacons, waypoint, f
     bodyId: 'ast-2',
     evalHeightAt: () => 2,
     netStructures: {
-      'b-local': { id: 'b-local', systemId: 'sys-1', bodyId: 'ast-2', name: 'Dup', surfacePosXZ: [4, 3] },
-      'b-remote': { id: 'b-remote', systemId: 'sys-1', bodyId: 'ast-2', name: 'Peer Alpha', surfacePosXZ: [20, 0] },
-      'b-other': { id: 'b-other', systemId: 'sys-1', bodyId: 'other-body', name: 'Wrong Body', surfacePosXZ: [1, 1] }
+      'b-local': { structureId: 'b-local', systemId: 'sys-1', bodyId: 'ast-2', name: 'Dup', surfacePosXZ: [4, 3] },
+      'b-remote': { structureId: 'b-remote', systemId: 'sys-1', bodyId: 'ast-2', name: 'Peer Alpha', surfacePosXZ: [20, 0] },
+      'b-other': { structureId: 'b-other', systemId: 'sys-1', bodyId: 'other-body', name: 'Wrong Body', surfacePosXZ: [1, 1] }
     },
     skyEphemeris: {
       sunSkyBody: { id: 'sun', name: 'Sol', kind: 0, posOffset: [100, 50, -100], radius: 40, distM: 1.5e11, color0: [1, 0.9, 0.7] },

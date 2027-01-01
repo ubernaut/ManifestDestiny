@@ -255,6 +255,7 @@ async function boot() {
   let followProbeCamera = true;
   let selectedWorkshopGizmoPos = null;
   let autoReturnPending = false;
+  let hasSettledInsideSystemSpan = false;
   let currentWeights = computeScaleBlendWeights(24.6);
   const missionFlags = {
     reached16Gyr: false,
@@ -530,6 +531,7 @@ async function boot() {
     audio.setMiningHum(false);
     planetFocusMode = false;
     autoReturnPending = false;
+    hasSettledInsideSystemSpan = false;
     hoverMote = null;
 
     const allGalaxies = cosmologySim.getGalaxies();
@@ -664,6 +666,7 @@ async function boot() {
 
     const defaultBody = systemSim.getBodies().find((b) => !b.isStar) || systemSim.getBodies()[0];
     planetFocusMode = false;
+    hasSettledInsideSystemSpan = false;
     sm.transition(GAME_PHASES.SYSTEM_PREVIEW, {
       selectedBodyId: defaultBody?.id || null
     });
@@ -719,6 +722,7 @@ async function boot() {
     net.claimSystem(sysSum.systemId, activeGalaxy?.id);
     planetFocusMode = false;
     followProbeCamera = true;
+    hasSettledInsideSystemSpan = false;
     sm.transition(GAME_PHASES.PROBE_PLAY, { selectedBodyId: body.id });
 
     // Aim camera past the 4-meter VNProbe directly toward the true-scale sunlit planet behind it!
@@ -1002,10 +1006,10 @@ async function boot() {
           hudRef?.update(buildHudContext(true));
         }
       },
-      onDeploySurfaceBeacon: () => {
+      onDeploySurfaceBeacon: (customName = null) => {
         if (!surfaceSim) return;
         const body = systemSim?.getBodyById(sm.getState().selectedBodyId);
-        const b = surfaceSim.deploySurfaceBeacon();
+        const b = surfaceSim.deploySurfaceBeacon(customName);
         net.publishStructure(b.id, {
           systemId: systemSim?.getSystemSummary()?.systemId || 'unknown',
           galaxyId: activeGalaxy?.id || 'gal-spiral-0',
@@ -1823,7 +1827,7 @@ async function boot() {
       probeState.targetBodyId = body.id;
       continuousCam.setTrackedFocusWorldM(probeState.posM, { immediate: true });
       const awayYaw = Math.atan2(probeState.posM[0] - bp[0], probeState.posM[2] - bp[2]) + 0.32;
-      continuousCam.flyTo({ yaw: awayYaw, pitch: 0.14, durationS: 0.45 });
+      continuousCam.flyTo({ log10SpanM: 1.15, yaw: awayYaw, pitch: 0.14, durationS: 0.45 });
       const caps = workshopBridge.getCapabilities();
       const depletions = net.getDepletionsMap();
       for (let i = 0; i < 120 && inventory.totalMassKg() < kgTarget; i += 1) {
@@ -1896,7 +1900,10 @@ async function boot() {
     scaleBridge.step(dtS);
 
     // Seamless auto-return to galaxy when user continuously wheel-zooms out past 10^16.55 m
-    if (!continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY) && cam.log10SpanM > 16.55) {
+    if ((phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY) && cam.log10SpanM < 15.5) {
+      hasSettledInsideSystemSpan = true;
+    }
+    if (hasSettledInsideSystemSpan && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.SYSTEM_PREVIEW || phase === GAME_PHASES.PROBE_PLAY) && cam.log10SpanM > 16.55) {
       enterGalaxySelect(activeGalaxy?.id);
     }
 

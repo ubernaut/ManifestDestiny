@@ -220,6 +220,12 @@ export function createPeerComputeUniverse({
   let onlineListenerBound = false;
   let transportMode = testBus ? 'test-bus' : 'solo';
   let connectedPeers = 0;
+  let lastSyncAtMs = 0;
+  let syncCount = 0;
+  function markSyncActivity() {
+    lastSyncAtMs = nowFn();
+    syncCount += 1;
+  }
   let localPresence = {
     peerId,
     callsign: displayCallsign,
@@ -247,6 +253,7 @@ export function createPeerComputeUniverse({
     if (!state[ns] || !key) return;
     if (!shouldAcceptCrdtWrite(ns, state[ns][key], val)) return;
     state[ns][key] = val;
+    markSyncActivity();
     notify();
   }
 
@@ -255,6 +262,7 @@ export function createPeerComputeUniverse({
     const prev = state.presence[entry.peerId];
     if (prev && (Number(prev.ts) || 0) > (Number(entry.ts) || 0)) return;
     state.presence[entry.peerId] = entry;
+    markSyncActivity();
     notify();
   }
 
@@ -478,6 +486,8 @@ export function createPeerComputeUniverse({
       transportMode,
       connectedPeers: Math.max(connectedPeers, Math.max(0, peerIds.length - 1)),
       activePeerCount: pop.activePeerCount,
+      lastSyncAtMs,
+      syncCount,
       countsByGalaxy: Object.freeze(pop.byGalaxy),
       countsBySystem: Object.freeze(pop.bySystem),
       presence: Object.freeze(livePresence),
@@ -491,6 +501,7 @@ export function createPeerComputeUniverse({
   }
 
   function requestSync() {
+    markSyncActivity();
     publishPresence();
     fanoutMessage({ type: 'sync-request' });
     stateManager?.requestProviderSync?.().catch(() => {});
@@ -604,6 +615,7 @@ export function createPeerComputeUniverse({
     if (!testBus && typeof setInterval === 'function') {
       heartbeatTimer = setInterval(() => publishPresence(), 5_000);
     }
+    markSyncActivity();
     notify();
     return getSnapshot();
   }

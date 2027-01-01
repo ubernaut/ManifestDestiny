@@ -153,6 +153,18 @@ export function formatHabitableZoneRange(hz) {
   return `${fmtAu(hz.innerAu)}–${fmtAu(hz.outerAu)} AU`;
 }
 
+export function formatPeerSyncTooltip(netSnap, nowMs = Date.now()) {
+  const lastMs = Number(netSnap?.lastSyncAtMs) || 0;
+  let ageStr = 'pending';
+  if (lastMs > 0) {
+    const ageSec = Math.max(0, Math.round((nowMs - lastMs) / 1000));
+    if (ageSec < 2) ageStr = 'just now';
+    else if (ageSec < 60) ageStr = `${ageSec}s ago`;
+    else ageStr = `${Math.floor(ageSec / 60)}m ago`;
+  }
+  return `PeerCompute ${netSnap?.transportMode || 'solo'} · Room ${netSnap?.roomId || 'default'} · Peer ${netSnap?.callsign || 'local'} · ${Number(netSnap?.activePeerCount) || 1} online · Sync #${Number(netSnap?.syncCount) || 0} (${ageStr}) · Click to force sync`;
+}
+
 export function getMobilePanelTabSpec(phase) {
   if (phase === GAME_PHASES.GALAXY_SELECT) {
     return Object.freeze({ showTabs: true, leftLabel: 'Galaxies', rightLabel: 'Star Info', defaultTab: 'right' });
@@ -578,6 +590,8 @@ export function createHudController({
   let lastLeftRebuildMs = 0;
   let lastMissionSig = '';
   let lastSysSpeed = 1;
+  let lastNetTooltipUpdateMs = 0;
+  let lastNetTooltipSig = '';
 
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle, colony, assays }) {
     leftPanel.replaceChildren();
@@ -1216,20 +1230,40 @@ export function createHudController({
       row1.append(drillBtn, tdBtn);
       leftPanel.append(row1);
 
-      const row2 = el('div', 'btn-row');
+      const beaconRow = el('div', 'field-row');
+      beaconRow.style.gridTemplateColumns = '1fr auto';
+      const beaconInput = document.createElement('input');
+      beaconInput.type = 'text';
+      beaconInput.placeholder = 'Outpost name...';
+      beaconInput.maxLength = 36;
+      beaconInput.dataset.testid = 'surface-beacon-name';
       const beaconBtn = el('button', 'btn', 'Deploy Beacon');
       beaconBtn.dataset.testid = 'deploy-surface-beacon';
-      beaconBtn.addEventListener('click', () => callbacks.onDeploySurfaceBeacon?.());
+      beaconBtn.style.padding = '4px 8px';
+      beaconBtn.style.fontSize = '10.5px';
+      const doDeployBeacon = () => {
+        const customName = beaconInput.value.trim() || null;
+        beaconInput.value = '';
+        callbacks.onDeploySurfaceBeacon?.(customName);
+      };
+      beaconBtn.addEventListener('click', doDeployBeacon);
+      beaconInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') doDeployBeacon();
+      });
+      beaconRow.append(beaconInput, beaconBtn);
+
+      const row3 = el('div', 'btn-row');
       const assayBtn = el('button', 'btn', 'Core Sample');
       assayBtn.dataset.testid = 'surface-core-sample';
       assayBtn.addEventListener('click', () => callbacks.onTakeCoreSample?.());
-      row2.append(beaconBtn, assayBtn);
 
       const lowTwr = propulsionBudget?.twr != null && propulsionBudget.twr < 1.25;
-      const launchBtn = el('button', `btn${lowTwr ? ' warn' : ''}`, lowTwr ? `↑ Launch (Low TWR ${propulsionBudget.twr.toFixed(2)}×)` : '↑ Launch to Orbit');
+      const launchBtn = el('button', `btn${lowTwr ? ' warn' : ''}`, lowTwr ? '↑ Launch (Low TWR)' : '↑ Launch to Orbit');
+      if (lowTwr) launchBtn.title = `Low thrust-to-weight ratio (${propulsionBudget.twr.toFixed(2)}×)`;
       launchBtn.dataset.testid = 'launch-to-orbit';
       launchBtn.addEventListener('click', () => callbacks.onLaunchToOrbit?.());
-      leftPanel.append(row2, launchBtn, makeCommsCard(comms));
+      row3.append(assayBtn, launchBtn);
+      leftPanel.append(beaconRow, row3, makeCommsCard(comms));
     }
 
     if (rebuildRight) {
@@ -1313,6 +1347,13 @@ export function createHudController({
     const online = netSnap.transportMode === 'p2p-mesh' || netSnap.transportMode === 'relay-online' || netSnap.transportMode === 'local-broadcast';
     netDot.className = `net-dot${online ? ' online' : ''}`;
     netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
+    const nowWallMs = Date.now();
+    const netTooltipSig = `${netSnap.transportMode}|${netSnap.activePeerCount}|${netSnap.syncCount || 0}`;
+    if (netTooltipSig !== lastNetTooltipSig || (nowWallMs - lastNetTooltipUpdateMs) >= 1000) {
+      lastNetTooltipSig = netTooltipSig;
+      lastNetTooltipUpdateMs = nowWallMs;
+      netText.title = formatPeerSyncTooltip(netSnap, nowWallMs);
+    }
 
     // Update 40-OOM Scale Ladder active pill & enablement
     const ls = Number(scaleChart.log10ScaleM) || 0;

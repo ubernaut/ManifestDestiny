@@ -230,3 +230,16 @@ test('wrapPeriodicMpc and centerBlend keep observer centered inside spherical Co
   for (let i = 0; i < 20; i += 1) camCancel.step(0.1);
   assert.ok(camCancel.getSnapshot().centerBlend < 0.01);
 });
+
+test('yaw-only flyTo preserves in-progress descent span target instead of clobbering mid-flight', () => {
+  const cam = createContinuousCameraController({ initialLog10SpanM: 21.0, initialYaw: 0.0, initialPitch: 0.2 });
+  cam.flyTo({ log10SpanM: 1.15, durationS: 1.0 });
+  cam.step(0.1);
+  const midSpan = cam.getSnapshot().log10SpanM;
+  assert.ok(midSpan > 16.5, `Expected mid-descent span > 16.5, got ${midSpan}`);
+  // Call yaw/pitch-only flyTo mid-descent (omitting log10SpanM)
+  cam.flyTo({ yaw: 0.8, pitch: 0.14, durationS: 0.45 });
+  for (let i = 0; i < 12; i += 1) cam.step(0.05);
+  const finalSnap = cam.getSnapshot();
+  assert.ok(Math.abs(finalSnap.log10SpanM - 1.15) < 0.02, `Expected preserved descent to ~1.15, got ${finalSnap.log10SpanM}`);
+});

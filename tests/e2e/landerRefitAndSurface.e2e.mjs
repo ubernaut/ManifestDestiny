@@ -103,6 +103,12 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   const massAfterDrill = await page.evaluate(() => window.__manifestDestiny.inventory.totalMassKg());
   expect(massAfterDrill).toBeGreaterThan(massBeforeDrill);
 
+  await page.getByTestId('surface-beacon-name').fill('Titania Ridge Lab');
+  await page.getByTestId('deploy-surface-beacon').click();
+  await expect(page.getByTestId('surface-beacon-name')).toHaveValue('');
+  const beaconNames = await page.evaluate(() => Object.values(window.__manifestDestiny.getState().net?.structures || {}).map((b) => b.name));
+  expect(beaconNames).toContain('Titania Ridge Lab');
+
   await page.screenshot({ path: 'test-results/screenshots/15f-geology-lander-touchdown.png' });
   expect(errors, `Lander refit & surface E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

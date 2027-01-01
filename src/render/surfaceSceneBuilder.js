@@ -99,7 +99,8 @@ export function buildSurfaceSceneOverlays({
 
   // Remote PeerCompute surface beacons on the same body
   for (const st of Object.values(netStructures || {})) {
-    if (!st || localBeaconIds.has(st.id)) continue;
+    const stId = st?.structureId || st?.id;
+    if (!st || (stId && localBeaconIds.has(stId))) continue;
     if (st.systemId !== systemId || st.bodyId !== bodyId || !Array.isArray(st.surfacePosXZ)) continue;
     const bx = Number(st.surfacePosXZ[0]) || 0;
     const bz = Number(st.surfacePosXZ[1]) || 0;
