@@ -641,7 +641,7 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2 }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -651,10 +651,15 @@ export function createHudController({
     const powerW = Number(capabilities?.powerW) || 0;
     const solarPowerW = Number(capabilities?.solarPowerW) || 0;
     const nuclearPowerW = Number(capabilities?.nuclearPowerW) || 0;
+    const powerLine = el('div', 'item-sub', `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarPowerW / 1000).toFixed(2)} kW${nuclearPowerW > 0 ? ` · Nuc ${(nuclearPowerW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`);
+    powerLine.id = 'md-probe-live-power';
+    const thermalLine = el('div', 'item-sub', `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(probeThermal?.equilibriumTempK || 275)} K (${probeThermal?.status || 'Nominal'})`);
+    thermalLine.id = 'md-probe-live-thermal';
+    thermalLine.dataset.testid = 'probe-thermal-readout';
     stats.append(
       el('div', 'item-sub', `Mass: ${formatMassKg(capabilities?.totalMassKg || 0)} · Thrust: ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN`),
-      el('div', 'item-sub', `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarPowerW / 1000).toFixed(2)} kW${nuclearPowerW > 0 ? ` · Nuc ${(nuclearPowerW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`),
-      ...(flux > 0 ? [el('div', 'item-sub', `Irradiance: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`}`)] : []),
+      powerLine,
+      thermalLine,
       el('div', 'item-sub', `Mine Rate: ${(capabilities?.miningRateKgS || 0).toFixed(0)} kg/s`),
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
       el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining)`)
@@ -664,6 +669,7 @@ export function createHudController({
     }
     if (orbitalTelemetry) {
       const orbitLine = el('div', 'item-sub', `v_circ ${(orbitalTelemetry.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(orbitalTelemetry.vEscMS / 1000).toFixed(2)} km/s · ${orbitalTelemetry.regime}`);
+      orbitLine.id = 'md-probe-live-orbit';
       orbitLine.dataset.testid = 'probe-orbital-telemetry';
       stats.append(orbitLine);
     }
@@ -672,7 +678,7 @@ export function createHudController({
     if (Array.isArray(remotePeers) && remotePeers.length > 0) {
       leftPanel.append(el('h3', '', 'Remote Peers'));
       const peerList = el('div', 'list-scroll');
-      peerList.style.maxHeight = '76px';
+      peerList.style.maxHeight = '54px';
       for (const rp of remotePeers.slice(0, 4)) {
         const pr = el('button', 'list-item');
         pr.append(
@@ -687,7 +693,7 @@ export function createHudController({
 
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
-    targetList.style.maxHeight = '145px';
+    targetList.style.maxHeight = '106px';
     for (const b of bodies) {
       if (b.isStar) continue;
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
@@ -768,9 +774,13 @@ export function createHudController({
       const statusTxt = surfaceState?.autopilotOutcropId
         ? 'AUTOPILOT'
         : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
+      const px = Math.round(surfaceState?.probeWorldPos?.[0] || 0);
+      const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
+      const surfStatusLine = el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`);
+      surfStatusLine.id = 'md-surf-live-status';
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
-        el('div', 'item-sub', `Status: ${statusTxt} · Alt: ${alt.toFixed(1)} m AGL`),
+        surfStatusLine,
         el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K`),
         el('div', 'item-sub', `P = ${((surfaceState?.pressurePa || 0) / 101325).toFixed(3)} atm`),
         el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
@@ -1048,10 +1058,45 @@ export function createHudController({
           comms: netSnap.comms || [],
           targetRangeLabel: ctx.targetRangeLabel || '',
           orbitalTelemetry: ctx.orbitalTelemetry || null,
-          localSolarFluxWM2: ctx.localSolarFluxWM2 || 0
+          localSolarFluxWM2: ctx.localSolarFluxWM2 || 0,
+          probeThermal: ctx.probeThermal || null
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
+      }
+    }
+
+    // In-place 60 fps telemetry streaming (zero DOM teardown!)
+    if (phase === GAME_PHASES.PLANET_SURFACE && ctx.surfaceState) {
+      const sEl = document.getElementById('md-surf-live-status');
+      if (sEl) {
+        const ss = ctx.surfaceState;
+        const alt = Number(ss.altitudeAglM) || 0;
+        const st = ss.autopilotOutcropId
+          ? 'AUTOPILOT'
+          : (ss.landed ? 'LANDED' : (ss.autoLanding ? 'DESCENDING' : 'HOVERING'));
+        const px = Math.round(ss.probeWorldPos?.[0] || 0);
+        const pz = Math.round(ss.probeWorldPos?.[2] || 0);
+        sEl.textContent = `Status: ${st} · Alt: ${alt.toFixed(1)} m · Pos: (${px}, ${pz}) m`;
+      }
+    } else if (phase === GAME_PHASES.PROBE_PLAY) {
+      const pEl = document.getElementById('md-probe-live-power');
+      if (pEl && ctx.capabilities) {
+        const speedKms = Math.hypot(...(ctx.probeState?.velMS || [0, 0, 0])) / 1000;
+        const powerW = Number(ctx.capabilities.powerW) || 0;
+        const solarW = Number(ctx.capabilities.solarPowerW) || 0;
+        const nucW = Number(ctx.capabilities.nuclearPowerW) || 0;
+        pEl.textContent = `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarW / 1000).toFixed(2)} kW${nucW > 0 ? ` · Nuc ${(nucW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`;
+      }
+      const tEl = document.getElementById('md-probe-live-thermal');
+      if (tEl) {
+        const flux = Number(ctx.localSolarFluxWM2) || 0;
+        tEl.textContent = `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(ctx.probeThermal?.equilibriumTempK || 275)} K (${ctx.probeThermal?.status || 'Nominal'})`;
+      }
+      const oEl = document.getElementById('md-probe-live-orbit');
+      if (oEl && ctx.orbitalTelemetry) {
+        const ot = ctx.orbitalTelemetry;
+        oEl.textContent = `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
       }
     }
   }

@@ -69,7 +69,7 @@ import {
   buildTransferArcPoints,
   formatTargetRangeM
 } from './core/orbitalTrajectories.js';
-import { computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry } from './core/orbitalTelemetry.js';
+import { computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbeThermalEquilibriumK } from './core/orbitalTelemetry.js';
 import { GPU_PICK_LAYOUT } from '@ulg/src/runtime/gpuMath/gpuEntityPickerWebGpu.js';
 import { readXboxGamepadInput } from '@ulg/src/demos/ufoFlightController.js';
 import { clamp } from './core/deterministicRng.js';
@@ -1077,6 +1077,11 @@ async function boot() {
     const netSnapNow = net.getSnapshot();
     const localSolarFluxWM2 = getCurrentLocalSolarFluxWM2();
     const capsNow = workshopBridge.getCapabilities(localSolarFluxWM2);
+    const probeThermal = computeProbeThermalEquilibriumK({
+      fluxWM2: localSolarFluxWM2,
+      wastePowerW: capsNow.powerW * (probeState.miningActive ? 0.35 : 0.14) + (capsNow.nuclearPowerW || 0) * 0.25,
+      surfaceAreaM2: capsNow.radiatorAreaM2 || 18
+    });
     const colony = computeColonyProgression({
       probePowerW: capsNow.powerW,
       childProbeCount: childFleet.listProbes().length,
@@ -1117,6 +1122,7 @@ async function boot() {
       probeState,
       capabilities: capsNow,
       localSolarFluxWM2,
+      probeThermal,
       inventorySnap: inventory.snapshot(),
       targetRangeLabel,
       orbitalTelemetry,
@@ -1450,6 +1456,15 @@ async function boot() {
       workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
       capabilities: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()),
       localSolarFluxWM2: getCurrentLocalSolarFluxWM2(),
+      probeThermal: (() => {
+        const fl = getCurrentLocalSolarFluxWM2();
+        const c = workshopBridge.getCapabilities(fl);
+        return computeProbeThermalEquilibriumK({
+          fluxWM2: fl,
+          wastePowerW: c.powerW * (probeState.miningActive ? 0.35 : 0.14) + (c.nuclearPowerW || 0) * 0.25,
+          surfaceAreaM2: c.radiatorAreaM2 || 18
+        });
+      })(),
       net: net.getSnapshot(),
       colony: computeColonyProgression({
         probePowerW: workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2()).powerW,

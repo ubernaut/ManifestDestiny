@@ -348,6 +348,18 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **72/72 passing**; `npm run build:pages` OK (`docs/` verified, `1.36s`, `7558.4 KiB`, `index` `284.28 kB`); `npm run test:e2e` **3/3 passing**; visually audited **`06-probe-4m-true-scale.png`**, **`15-planet-surface-landed.png`**, and **`15c-field-workshop-on-surface.png`**.
 - **Next (Milestone 26 candidates):** Tighten `PROBE_PLAY` left-panel `targetList` height (`145px → 108px`) so `Land on Planet Surface` fits completely above the bottom fold at `720p` (spotted in `06-probe-4m-true-scale.png`); capture & visually audit an atmospheric habitable world landing (`15d-atmospheric-surface-landing.png`) deterministically on a known habitable system/body; carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance audit on terrain.
 
+### Milestone 26 — Radiative Greybody Thermal Equilibrium, In-Place 60 fps Telemetry & 720p Probe HUD Fit (Deploy #25)
+
+- **First-principles thermal equilibrium (`src/core/orbitalTelemetry.js`, `src/workshop/vnProbeBlueprints.js`, `src/main.js`):**
+  - Exported pure `computeProbeThermalEquilibriumK` using Cauchy's convex projected cross-section (`A_proj = A_total / 4`) returning `equilibriumTempK`, `absorbedSolarW`, `wasteHeatW`, and regime `status` (`Nominal` / `Warm` / `Thermal Alert`).
+  - Real bug caught & fixed by unit test: `Math.max(1e-6, ...)` clamped `emissivity * SIGMA_SB_SI * area` (`8.68e-7` for an `18 m²` probe) up to `1e-6`, artificially cooling equilibrium temp from `257.2 K → 248.2 K`; lowered floor to `1e-12`.
+  - Exposed `radiatorAreaM2` on `deriveProbeCapabilitiesFromAssembly` and wired `probeThermal` into `buildHudContext` and `window.__manifestDestiny.getState()`.
+- **Clean 720p `PROBE_PLAY` layout & zero-teardown 60 fps telemetry (`src/ui/hudController.js`):**
+  - Tightened `peerList` (`76px → 54px`) and `targetList` (`145px → 106px`) so **`Land on Planet Surface`** fits cleanly above the fold (`box.y + box.height <= 680`) at `1280×720` even with remote peers online (`06-probe-4m-true-scale.png`).
+  - Combined `Flux: 252 W/m² · T_hull: 248 K (Nominal)` into `#md-probe-live-thermal` (`probe-thermal-readout`) and added in-place 60 fps `textContent` streaming for `#md-probe-live-power`, `#md-probe-live-thermal`, `#md-probe-live-orbit`, and `#md-surf-live-status` (`Alt` + `Pos: (33, 26) m`).
+- **Verification:** `npm test` **73/73 passing**; `npm run build:pages` OK (`docs/` verified, `1.12s`, `7560.9 KiB`, `index` `286.84 kB`); `npm run test:e2e` **3/3 passing** (including `probe-thermal-readout` & `land-on-planet` bounding box checks); visually audited **`06-probe-4m-true-scale.png`** and **`15-planet-surface-landed.png`** (`15d` skipped because system 1 seed didn't include a matching atmospheric label).
+- **Next (Milestone 27 candidates):** Deterministically find/land on an atmospheric world in E2E (or print first-system planet classes to target `pressurePa > 200 Pa`) to visually audit `15d-atmospheric-surface-landing.png` Mie/Rayleigh twilight glow; carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` refit visual clearance check on terrain; WebGPU memory/disposal audit across repeated landings.
+
 
 
 

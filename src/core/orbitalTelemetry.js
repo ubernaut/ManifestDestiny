@@ -39,6 +39,34 @@ export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
 }
 
 /**
+ * Computes steady-state greybody radiative equilibrium temperature [K] of a convex
+ * spacecraft using Cauchy's projected area theorem (`A_proj = A_total / 4`).
+ */
+export function computeProbeThermalEquilibriumK({
+  fluxWM2 = 1361,
+  wastePowerW = 0,
+  surfaceAreaM2 = 18,
+  absorptivity = 0.62,
+  emissivity = 0.85,
+  ambientTempK = 2.725
+} = {}) {
+  const area = Math.max(0.5, Number(surfaceAreaM2) || 18);
+  const aProj = area * 0.25;
+  const absorbedSolarW = Math.max(0, Number(absorptivity) || 0) * Math.max(0, Number(fluxWM2) || 0) * aProj;
+  const wasteHeatW = Math.max(0, Number(wastePowerW) || 0);
+  const denom = Math.max(1e-12, Math.max(0.01, Number(emissivity) || 0.85) * SIGMA_SB_SI * area);
+  const tAmb = Math.max(0, Number(ambientTempK) || 2.725);
+  const equilibriumTempK = Math.pow((absorbedSolarW + wasteHeatW) / denom + Math.pow(tAmb, 4), 0.25);
+  const status = equilibriumTempK >= 700 ? 'Thermal Alert' : (equilibriumTempK >= 420 ? 'Warm' : 'Nominal');
+  return Object.freeze({
+    equilibriumTempK,
+    absorbedSolarW,
+    wasteHeatW,
+    status
+  });
+}
+
+/**
  * Computes instantaneous circular/escape velocities, local gravitational acceleration,
  * altitude, relative speed, and bound-vs-escape orbital regime for `probeState` around `targetBody`.
  */

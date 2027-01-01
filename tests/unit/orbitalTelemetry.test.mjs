@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry } from '../../src/core/orbitalTelemetry.js';
+import { G_SI, L_SUN_W, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbeThermalEquilibriumK } from '../../src/core/orbitalTelemetry.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
   const earth = {
@@ -80,4 +80,26 @@ test('computeLocalStellarFluxWM2 sums binary star irradiance and supports Stefan
   const sSb = { id: 'sb', isStar: true, radiusM: 6.957e8, effectiveTempK: 5772, posM: [0, 0, 0] };
   const fSb = computeLocalStellarFluxWM2([auM, 0, 0], [sSb]);
   assert.ok(Math.abs(fSb - L_SUN_W / (4 * Math.PI * auM * auM)) < 15.0);
+});
+
+test('computeProbeThermalEquilibriumK matches greybody physics at deep space and 1 AU', () => {
+  const cold = computeProbeThermalEquilibriumK({ fluxWM2: 0, wastePowerW: 0, ambientTempK: 2.725 });
+  assert.ok(Math.abs(cold.equilibriumTempK - 2.725) < 1e-4);
+  assert.equal(cold.status, 'Nominal');
+
+  const earth = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 0, surfaceAreaM2: 18, absorptivity: 0.62, emissivity: 0.85 });
+  assert.ok(Math.abs(earth.equilibriumTempK - 257.2) < 1.0, `expected ~257.2 K, got ${earth.equilibriumTempK}`);
+  assert.equal(earth.status, 'Nominal');
+
+  const warm = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 12_000, surfaceAreaM2: 18 });
+  assert.ok(warm.equilibriumTempK > earth.equilibriumTempK);
+  const biggerRad = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 12_000, surfaceAreaM2: 36 });
+  assert.ok(biggerRad.equilibriumTempK < warm.equilibriumTempK);
+});
+
+test('computeProbeThermalEquilibriumK flags Warm and Thermal Alert regimes accurately', () => {
+  const hotStar = computeProbeThermalEquilibriumK({ fluxWM2: 50_000, wastePowerW: 0, surfaceAreaM2: 18 });
+  assert.equal(hotStar.status, 'Warm');
+  const reactorOverload = computeProbeThermalEquilibriumK({ fluxWM2: 1361, wastePowerW: 500_000, surfaceAreaM2: 18 });
+  assert.equal(reactorOverload.status, 'Thermal Alert');
 });

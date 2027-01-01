@@ -131,7 +131,7 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     const btns = Array.from(document.querySelectorAll('[data-testid^="body-"]'));
     for (const b of btns) {
       const txt = b.textContent?.toLowerCase() || '';
-      if (txt.includes('super-earth') || txt.includes('earth-like') || txt.includes('ocean') || txt.includes('terrestrial')) {
+      if (txt.includes('super-earth') || txt.includes('earth-like') || txt.includes('ocean') || txt.includes('terrestrial') || txt.includes('greenhouse') || txt.includes('arid') || txt.includes('temperate') || txt.includes('titan')) {
         return b.dataset.testid.replace(/^body-/, '');
       }
     }
@@ -264,6 +264,10 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const probeCam = await page.evaluate(() => window.__manifestDestiny.getCameraState());
   expect(probeCam.log10SpanM).toBeGreaterThan(0.6);
   expect(probeCam.log10SpanM).toBeLessThan(1.7);
+  await expect(page.getByTestId('probe-thermal-readout')).toBeVisible({ timeout: 5_000 });
+  const landBox = await page.getByTestId('land-on-planet').boundingBox();
+  expect(landBox).not.toBeNull();
+  expect(landBox.y + landBox.height).toBeLessThanOrEqual(680);
   await page.screenshot({ path: `${shotDir}/06-probe-4m-true-scale.png` });
 
   // 7b. Land VNProbe directly on the planetary surface (SPH geology patch + curved ULG2 GPU terrain!)

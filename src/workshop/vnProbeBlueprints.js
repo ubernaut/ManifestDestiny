@@ -450,6 +450,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   let miningPowerW = 0;
   let cargoVolM3 = 0;
   let sensorVolM3 = 0;
+  let radiatorAreaM2 = 0;
   let totalParts = normalized.parts.length;
 
   for (let i = 0; i < normalized.parts.length; i += 1) {
@@ -462,6 +463,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     const sx = Math.max(0.01, Number(p.scale?.[0]) || 0.1);
     const sz = Math.max(0.01, Number(p.scale?.[2]) || 0.1);
     const faceAreaM2 = Math.max(sx * sy, sx * sz, sy * sz) * 4;
+    radiatorAreaM2 += faceAreaM2 * 2;
 
     // Lorentz / electrothermal propulsion from real coil currents and refractory nozzles
     const iCoil = Math.abs(Number(p.coilCurrentA) || 0);
@@ -506,6 +508,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
   const miningRateKgS = Math.max(120, 180 + (miningPowerW * 0.025) + (powerW * 0.002));
   const cargoCapacityKg = Math.max(40_000, Math.round(25_000 + cargoVolM3 * 2_800));
   const sensorRangeM = Math.max(2e11, 4e11 + sensorVolM3 * 2.5e11);
+  radiatorAreaM2 = Math.max(12, radiatorAreaM2);
 
   return Object.freeze({
     partCount: totalParts,
@@ -520,6 +523,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
     miningRateKgS,
     cargoCapacityKg,
     sensorRangeM,
+    radiatorAreaM2,
     bom
   });
 }
