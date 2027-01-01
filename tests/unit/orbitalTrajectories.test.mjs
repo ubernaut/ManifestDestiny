@@ -4,7 +4,9 @@ import {
   buildGalaxyColonyArcPoints,
   buildKeplerianOrbitPointsM,
   buildTransferArcPoints,
-  formatTargetRangeM
+  computeTransferDurationS,
+  formatTargetRangeM,
+  sampleTransferArcPose
 } from '../../src/core/orbitalTrajectories.js';
 import { computeInteriorSummary } from '../../src/sim/planetInspectionSim.js';
 import { createInMemoryUniverseBus, createPeerComputeUniverse } from '../../src/net/peerComputeUniverse.js';
@@ -108,4 +110,28 @@ test('buildKeplerianOrbitPointsM traces exact closed circular and elliptical orb
 
   assert.equal(buildKeplerianOrbitPointsM({ posM: [auM + rPe, 0, 0], velMS: [0, 12_000, 29_780] }, earth), null);
   assert.equal(buildKeplerianOrbitPointsM({ posM: [auM + rPe, 0, 0], velMS: [0, 0, 29_780] }, earth), null);
+});
+
+test('sampleTransferArcPose and computeTransferDurationS behave smoothly and avoid central star', () => {
+  const start = [AU_M, 0, 0];
+  const dest = [-AU_M * 1.4, 0, 0];
+  const p0 = sampleTransferArcPose(start, dest, [0, 0, 0], 0);
+  const pMid = sampleTransferArcPose(start, dest, [0, 0, 0], 0.5);
+  const p1 = sampleTransferArcPose(start, dest, [0, 0, 0], 1);
+
+  assert.deepEqual([...p0.posM], start);
+  assert.deepEqual([...p1.posM], dest);
+  assert.equal(p0.speedWeight, 0);
+  assert.equal(p1.speedWeight, 0);
+  assert.ok(pMid.speedWeight > 1.8);
+  assert.ok(Math.abs(Math.hypot(...pMid.tangent) - 1.0) < 1e-6);
+  assert.ok(Math.hypot(pMid.posM[0], pMid.posM[2]) > AU_M * 0.85, 'Midpoint must clear host star');
+
+  const dNear = computeTransferDurationS(1e7, 40);
+  const dFar = computeTransferDurationS(3e11, 40);
+  const dFast = computeTransferDurationS(3e11, 160);
+  assert.ok(dNear >= 1.8 && dNear <= 5.2);
+  assert.ok(dFar >= 1.8 && dFar <= 5.2);
+  assert.ok(dFar > dNear, 'Farther transfers must take longer');
+  assert.ok(dFast < dFar, 'Higher probe acceleration must shorten transfer duration');
 });

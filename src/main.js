@@ -43,6 +43,7 @@ import {
 import { createChildProbeFleet } from './sim/childProbeFleet.js';
 import {
   bodyPositionM,
+  clampProbeSpeedRelativeToBody,
   createProbeState,
   stepProbePhysics,
   stepResourceHarvesting
@@ -886,7 +887,14 @@ async function boot() {
         backOutToGalaxySmooth();
       },
       onSelectBody: (bodyId) => {
-        if (bodyId !== probeState.targetBodyId) probeState.freeOrbit = false;
+        if (bodyId !== probeState.targetBodyId) {
+          if (probeState.autopilotApproach) {
+            clampProbeSpeedRelativeToBody(probeState, systemSim?.getBodyById(probeState.targetBodyId));
+          }
+          probeState.autopilotApproach = false;
+          probeState.transferPlan = null;
+          probeState.freeOrbit = false;
+        }
         sm.updateSelection({ selectedBodyId: bodyId });
         probeState.targetBodyId = bodyId;
         triggerBodyInspection(bodyId);
@@ -1027,9 +1035,21 @@ async function boot() {
         launchToOrbitFromSurface();
       },
       onApproachTarget: () => {
+        const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
+        if (probeState.autopilotApproach) {
+          probeState.autopilotApproach = false;
+          probeState.transferPlan = null;
+          clampProbeSpeedRelativeToBody(probeState, target);
+          hudRef?.showToast('Transfer autopilot cancelled', 'info', 2200);
+          hudRef?.update(buildHudContext(true));
+          return;
+        }
         probeState.freeOrbit = false;
+        probeState.transferPlan = null;
         probeState.autopilotApproach = true;
-        hudRef?.showToast('Autopilot engaged — matching target orbit', 'info');
+        audio.playWarpWhoosh();
+        hudRef?.showToast(`Hohmann transfer engaged → ${target?.name || target?.id || 'target'}`, 'info', 2600);
+        hudRef?.update(buildHudContext(true));
       },
       onCircularizeOrbit: () => {
         const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
@@ -1552,7 +1572,15 @@ async function boot() {
         activeGalaxy: activeGalaxy?.id || null,
         coolingProgress: systemSim?.getCoolingProgress() ?? 0,
         inspection: planetInspector.getState(),
-        probe: { ...probeState, posM: [...probeState.posM], velMS: [...probeState.velMS] },
+        probe: {
+          ...probeState,
+          posM: [...probeState.posM],
+          velMS: [...probeState.velMS],
+          autopilotApproach: Boolean(probeState.autopilotApproach),
+          transferProgress: probeState.transferPlan
+            ? clamp(probeState.transferPlan.elapsedS / Math.max(0.1, probeState.transferPlan.durationS), 0, 1)
+            : 0
+        },
         orbitalTelemetry: tel.orbitalTelemetry,
         inventory: inventory.snapshot(),
         workshopParts: workshopBridge.getAssembly().parts.length,
@@ -2263,9 +2291,18 @@ async function boot() {
           }
           const braking = keys.has('ControlLeft') || Boolean(gp?.brake > 0.3);
           if (tx !== 0 || ty !== 0 || tz !== 0) {
+            if (probeState.autopilotApproach) {
+              clampProbeSpeedRelativeToBody(probeState, systemSim.getBodyById(probeState.targetBodyId || selId));
+            }
             probeState.autopilotApproach = false;
+            probeState.transferPlan = null;
             probeState.freeOrbit = false;
           } else if (braking) {
+            if (probeState.autopilotApproach) {
+              clampProbeSpeedRelativeToBody(probeState, systemSim.getBodyById(probeState.targetBodyId || selId));
+            }
+            probeState.autopilotApproach = false;
+            probeState.transferPlan = null;
             probeState.freeOrbit = false;
           }
 
@@ -2275,6 +2312,7 @@ async function boot() {
             massKg: caps.totalMassKg + inventory.totalMassKg(),
             reflectivity: 0.65
           });
+          const wasTransferring = Boolean(probeState.autopilotApproach);
           stepProbePhysics(probeState, bodies, caps, {
             thrustVec: [tx, ty, tz],
             boost: touchBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(gp?.warpBoost > 0.3),
@@ -2284,6 +2322,17 @@ async function boot() {
             solarRadiationAccel: srpNow.accelMS2,
             driveScale
           }, dtS);
+          const arrivedBody = systemSim.getBodyById(probeState.targetBodyId || selId);
+          if (wasTransferring && !probeState.autopilotApproach && arrivedBody) {
+            audio.playMoteSelectPing();
+            hudRef?.showToast(`Arrived in circular orbit around ${arrivedBody.name || arrivedBody.id}!`, 'success', 3200);
+            if (followProbeCamera) {
+              const tPos = bodyPositionM(arrivedBody);
+              const awayYaw = Math.atan2(probeState.posM[0] - tPos[0], probeState.posM[2] - tPos[2]) + 0.32;
+              continuousCam.flyTo({ yaw: awayYaw, pitch: 0.14, durationS: 0.65 });
+            }
+            hudRef?.update(buildHudContext(true));
+          }
         }
 
         const pProj = projectTrueScaleBodyToChart(probeState.posM, 2.0, cam.focusWorldM, cam.eyeChart, cam.chartScaleM, { starPosM });
@@ -2335,8 +2384,14 @@ async function boot() {
             }
           }
         }
+        const onFleetDepleted = (bodyId, totalDepletedKg) => {
+          if (performance.now() - lastDepletionPushMs > 1200) {
+            lastDepletionPushMs = performance.now();
+            net.publishDepletion(bodyId, totalDepletedKg);
+          }
+        };
         const fleetYield = phase === GAME_PHASES.PROBE_PLAY
-          ? childFleet.stepFleet(sysIdNow, bodies, inventory, depletions, dtS)
+          ? childFleet.stepFleet(sysIdNow, bodies, inventory, depletions, dtS, { onBodyDepleted: onFleetDepleted })
           : 0;
         let miningOkNow = false;
         if (phase === GAME_PHASES.PROBE_PLAY && probeState.miningActive && targetBody) {
@@ -2433,9 +2488,25 @@ async function boot() {
           if (cp.beamActive && cp.targetBodyId) {
             const tp = projectedById.get(cp.targetBodyId);
             if (tp) {
+              const bx = tp.posChart[0] - cpProj.posChart[0];
+              const by = tp.posChart[1] - cpProj.posChart[1];
+              const bz = tp.posChart[2] - cpProj.posChart[2];
+              const bDist = Math.hypot(bx, by, bz) || 1;
+              const surfDist = Math.max(0.5, bDist - tp.radiusChart * 1.03);
+              const invD = 1.0 / bDist;
+              const endPt = [
+                cpProj.posChart[0] + bx * invD * surfDist,
+                cpProj.posChart[1] + by * invD * surfDist,
+                cpProj.posChart[2] + bz * invD * surfDist
+              ];
+              const tBody = systemSim.getBodyById(cp.targetBodyId);
+              const tRgb = tBody?.elementalProfile?.beamColorRgb || [0.35, 0.92, 1.0];
+              const cR = 0.5 * (tRgb[0] + 1.0);
+              const cG = 0.5 * (tRgb[1] + 0.86);
+              const cB = 0.5 * (tRgb[2] + 0.36);
               lineList.push(
-                cpProj.posChart[0], cpProj.posChart[1], cpProj.posChart[2], 1.0, 0.88, 0.36, 0.92,
-                tp.posChart[0], tp.posChart[1], tp.posChart[2], 1.0, 0.65, 0.20, 0.72
+                cpProj.posChart[0], cpProj.posChart[1], cpProj.posChart[2], cR, cG, cB, 0.92,
+                endPt[0], endPt[1], endPt[2], tRgb[0], tRgb[1], tRgb[2], 0.78
               );
             }
           }
@@ -2538,6 +2609,18 @@ async function boot() {
       }
       const sState = surfaceSim.getSurfaceRenderState();
       const caps = workshopBridge.getCapabilities(getCurrentLocalSolarFluxWM2());
+      if (phase === GAME_PHASES.PLANET_SURFACE && systemSim) {
+        const sysIdSurf = systemSim.getSystemSummary().systemId;
+        const surfDepletions = net.getDepletionsMap();
+        childFleet.stepFleet(sysIdSurf, systemSim.getBodies(), inventory, surfDepletions, dtS, {
+          onBodyDepleted: (bodyId, totalDepletedKg) => {
+            if (performance.now() - lastDepletionPushMs > 1200) {
+              lastDepletionPushMs = performance.now();
+              net.publishDepletion(bodyId, totalDepletedKg);
+            }
+          }
+        });
+      }
       let drillLines = null;
       let surfMiningOverlay = null;
       if (phase === GAME_PHASES.PLANET_SURFACE && sState.drillActive) {

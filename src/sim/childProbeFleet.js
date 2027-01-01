@@ -55,7 +55,8 @@ export function createChildProbeFleet() {
 
   function stepFleet(systemId, bodies, inventory, depletionsKg, dtS, {
     harvestRangeM = 2.5e10,
-    transferSpeedMS = 6e9
+    transferSpeedMS = 6e9,
+    onBodyDepleted = null
   } = {}) {
     const dt = Math.max(0, Math.min(2.0, Number(dtS) || 0));
     if (dt <= 0) return 0;
@@ -101,6 +102,9 @@ export function createChildProbeFleet() {
         );
         p.beamActive = res.ok;
         extractedTotal += res.extractedKg;
+        if (res.extractedKg > 0 && depletionsKg && typeof onBodyDepleted === 'function') {
+          onBodyDepleted(target.id, depletionsKg[target.id]);
+        }
       } else {
         p.beamActive = false;
       }

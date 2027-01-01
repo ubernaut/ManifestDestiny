@@ -2,6 +2,8 @@
 // for a player's Von Neumann Probe inside a 40-OOM star system.
 import { AU_M, G_SI, M_EARTH_KG, M_SUN_KG } from '../core/universeConstants.js';
 import { clamp } from '../core/deterministicRng.js';
+import { computeTransferDurationS, sampleTransferArcPose } from '../core/orbitalTrajectories.js';
+import { computeCircularizeVelocityMS } from '../core/orbitalTelemetry.js';
 
 function v3Norm(v) {
   return Math.hypot(v[0], v[1], v[2]);
@@ -57,12 +59,34 @@ export function createProbeState({
     throttle: 0,
     targetBodyId,
     autopilotApproach: false,
+    transferPlan: null,
     freeOrbit: false,
     miningActive: false,
     harvestedTotalKg: 0,
     lastHarvestRateKgS: 0,
     distanceToTargetM: Infinity
   };
+}
+
+/**
+ * Clamps probe velocity relative to `targetBody` so aborting a fast interplanetary
+ * transfer never leaves the probe flying off at millions of m/s.
+ */
+export function clampProbeSpeedRelativeToBody(probe, targetBody, maxRelSpeedMS = 25_000) {
+  if (!probe || !Array.isArray(probe.velMS)) return probe;
+  const maxSpd = Math.max(0, Number(maxRelSpeedMS) || 0);
+  const bVel = Array.isArray(targetBody?.velMS) ? targetBody.velMS : [0, 0, 0];
+  const rvx = (Number(probe.velMS[0]) || 0) - (Number(bVel[0]) || 0);
+  const rvy = (Number(probe.velMS[1]) || 0) - (Number(bVel[1]) || 0);
+  const rvz = (Number(probe.velMS[2]) || 0) - (Number(bVel[2]) || 0);
+  const spd = Math.hypot(rvx, rvy, rvz);
+  if (spd > maxSpd && spd > 1e-6) {
+    const s = maxSpd / spd;
+    probe.velMS[0] = (Number(bVel[0]) || 0) + rvx * s;
+    probe.velMS[1] = (Number(bVel[1]) || 0) + rvy * s;
+    probe.velMS[2] = (Number(bVel[2]) || 0) + rvz * s;
+  }
+  return probe;
 }
 
 /**
@@ -86,13 +110,105 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
   let gz = 0;
   const coOrbitWithTarget = Boolean(controls?.coOrbitWithTarget);
   let targetBody = null;
+  let starPosM = [0, 0, 0];
+  let foundStar = false;
   for (let i = 0; i < (bodies?.length || 0); i += 1) {
-    if (bodies[i]?.id === probe.targetBodyId) {
-      targetBody = bodies[i];
-      break;
+    const b = bodies[i];
+    if (!foundStar && b?.isStar) {
+      starPosM = bodyPositionM(b);
+      foundStar = true;
+    }
+    if (b?.id === probe.targetBodyId) {
+      targetBody = b;
     }
   }
   const targetPos = (coOrbitWithTarget && targetBody) ? bodyPositionM(targetBody) : null;
+
+  // Curved Hohmann Transfer Autopilot: accelerates prograde -> coasts -> brakes retrograde
+  // along the heliocentric transfer curve and captures into a circular orbit on arrival.
+  if (probe.autopilotApproach && targetBody) {
+    const tp = bodyPositionM(targetBody);
+    const standOffM = Math.max(bodyRadiusM(targetBody) * 2.4, 2.0e6);
+    const dist = v3Norm(v3Sub(tp, probe.posM));
+    if (!probe.transferPlan || probe.transferPlan.targetBodyId !== targetBody.id) {
+      if (dist <= standOffM * 1.15) {
+        probe.autopilotApproach = false;
+        probe.transferPlan = null;
+        probe.thrustDir = [0, 0, 0];
+        probe.throttle = 0;
+        const burn = computeCircularizeVelocityMS(probe, targetBody);
+        if (burn) {
+          probe.velMS = [...burn.targetVelMS];
+          probe.freeOrbit = true;
+        } else {
+          const tv = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
+          probe.velMS = [Number(tv[0]) || 0, Number(tv[1]) || 0, Number(tv[2]) || 0];
+        }
+        probe.distanceToTargetM = Math.max(0, dist - bodyRadiusM(targetBody));
+        return probe;
+      }
+      const sx = tp[0] - starPosM[0];
+      const sz = tp[2] - starPosM[2];
+      const sLen = Math.hypot(sx, sz);
+      const rawDir = sLen > 1e3
+        ? [(-sz / sLen) * 0.72 + (-sx / sLen) * 0.69, 0.08, (sx / sLen) * 0.72 + (-sz / sLen) * 0.69]
+        : [1, 0, 0];
+      const rNorm = v3Norm(rawDir) || 1;
+      const standOffOffsetM = [
+        (rawDir[0] / rNorm) * standOffM,
+        (rawDir[1] / rNorm) * standOffM,
+        (rawDir[2] / rNorm) * standOffM
+      ];
+      probe.transferPlan = {
+        targetBodyId: targetBody.id,
+        startPosM: [...probe.posM],
+        standOffOffsetM,
+        starPosM: [...starPosM],
+        totalDistM: dist,
+        elapsedS: 0,
+        durationS: computeTransferDurationS(dist, maxAccel)
+      };
+    }
+
+    const plan = probe.transferPlan;
+    plan.elapsedS = Math.min(plan.durationS, plan.elapsedS + dt);
+    const u = clamp(plan.elapsedS / Math.max(0.1, plan.durationS), 0, 1);
+    const destPosM = [
+      tp[0] + plan.standOffOffsetM[0],
+      tp[1] + plan.standOffOffsetM[1],
+      tp[2] + plan.standOffOffsetM[2]
+    ];
+    const pose = sampleTransferArcPose(plan.startPosM, destPosM, plan.starPosM, u);
+    const prevPos = [...probe.posM];
+    probe.posM = [pose.posM[0], pose.posM[1], pose.posM[2]];
+    probe.velMS = dt > 1e-6
+      ? [(probe.posM[0] - prevPos[0]) / dt, (probe.posM[1] - prevPos[1]) / dt, (probe.posM[2] - prevPos[2]) / dt]
+      : [0, 0, 0];
+    const burnSign = u < 0.5 ? 1 : -1;
+    probe.thrustDir = [pose.tangent[0] * burnSign, pose.tangent[1] * burnSign, pose.tangent[2] * burnSign];
+    probe.throttle = clamp(0.25 + pose.speedWeight * 0.4, 0.25, 1.0);
+    probe.distanceToTargetM = Math.max(0, v3Norm(v3Sub(tp, probe.posM)) - bodyRadiusM(targetBody));
+
+    if (u >= 1) {
+      probe.autopilotApproach = false;
+      probe.transferPlan = null;
+      probe.thrustDir = [0, 0, 0];
+      probe.throttle = 0;
+      const burn = computeCircularizeVelocityMS(probe, targetBody);
+      if (burn) {
+        probe.velMS = [...burn.targetVelMS];
+        probe.freeOrbit = true;
+      } else {
+        const tv = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
+        probe.velMS = [Number(tv[0]) || 0, Number(tv[1]) || 0, Number(tv[2]) || 0];
+      }
+    }
+    return probe;
+  }
+
+  if (!probe.autopilotApproach && probe.transferPlan) {
+    probe.transferPlan = null;
+  }
 
   for (let i = 0; i < (bodies?.length || 0); i += 1) {
     const b = bodies[i];
@@ -133,26 +249,7 @@ export function stepProbePhysics(probe, bodies, capabilities, controls, dtS) {
     const tp = bodyPositionM(targetBody);
     const rel = v3Sub(tp, probe.posM);
     const dist = v3Norm(rel);
-    const standOffM = Math.max(bodyRadiusM(targetBody) * 2.1, 2e6);
     probe.distanceToTargetM = Math.max(0, dist - bodyRadiusM(targetBody));
-
-    if (probe.autopilotApproach && dist > standOffM) {
-      const dir = v3Scale(rel, 1.0 / dist);
-      // Smooth arrival slowdown as probe approaches standoff orbit
-      const approachSpeed = Math.min(driveScale * 2500, (dist - standOffM) * 0.45);
-      const tVel = Array.isArray(targetBody.velMS) ? targetBody.velMS : [0, 0, 0];
-      const desiredVel = v3Add(tVel, v3Scale(dir, approachSpeed));
-      const errVel = v3Sub(desiredVel, probe.velMS);
-      const errNorm = v3Norm(errVel);
-      if (errNorm > 1) {
-        tx = errVel[0] / errNorm;
-        ty = errVel[1] / errNorm;
-        tz = errVel[2] / errNorm;
-      }
-      if (dist <= standOffM * 1.08 && errNorm < 5e3) {
-        probe.autopilotApproach = false;
-      }
-    }
   } else {
     probe.distanceToTargetM = Infinity;
   }

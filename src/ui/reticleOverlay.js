@@ -320,18 +320,32 @@ export function createReticleOverlay(canvasEl) {
           placedBoxes.push({ x: probePt.x - 105, y: probePt.y - 62, w: 210, h: 124 });
         }
       }
-      const markerAlpha = 1.0 - smoothstep(0.25, 0.75, nebulaAlpha);
+      const markerAlpha = (1.0 - smoothstep(0.25, 0.75, nebulaAlpha)) * (rightPanelWide ? 0.62 : 1.0);
       ctx.save();
       ctx.globalAlpha = markerAlpha;
 
       // Sort selected first so its tag never loses a collision check
       const ordered = [...bodies].sort((a, b) => (a.id === selectedBodyId ? -1 : (b.id === selectedBodyId ? 1 : (a.isStar ? -1 : 1))));
 
+      // Pre-register pinpoint dot exclusion boxes so labels never cover sibling body dots
+      for (const b of ordered) {
+        const isSel = b.id === selectedBodyId;
+        if (rightPanelWide && !isSel && !b.isStar) continue;
+        const pt = toScreen(vp, b.posChart, widthCss, heightCss);
+        if (!pt) continue;
+        const pxR = Number(b.projectedRadiusPx) || 0;
+        const dotFade = 1.0 - smoothstep(4.5, 11.0, pxR);
+        if (!b.isStar && dotFade > 0.03) {
+          placedBoxes.push({ x: pt.x - 5, y: pt.y - 5, w: 10, h: 10 });
+        }
+      }
+
       for (const b of ordered) {
         const pt = toScreen(vp, b.posChart, widthCss, heightCss);
         if (!pt) continue;
         const pxR = Number(b.projectedRadiusPx) || 0;
         const isSel = b.id === selectedBodyId;
+        if (rightPanelWide && !isSel && !b.isStar) continue;
         const rgb = Array.isArray(b.color) ? b.color : [0.78, 0.86, 1.0];
 
         if (b.isStar) {

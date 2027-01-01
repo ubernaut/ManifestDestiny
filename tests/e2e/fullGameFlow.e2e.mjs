@@ -400,11 +400,35 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   expect((await page.evaluate(() => window.__manifestDestiny.getState())).workshopParts).toBe(partsBefore);
   await page.screenshot({ path: `${shotDir}/07-workshop-overlay-blocked.png` });
 
-  // 9. Return to flight -> harvest resources -> re-open Workshop -> fabricate & verify deduction
-  await page.getByTestId('close-workshop').click();
+  // 8b. Click Mining-Source Advisor button -> returns to PROBE_PLAY with recommended body locked!
+  const recBtn = page.locator('[data-testid^="ws-source-rec-"]').first();
+  await recBtn.click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
-  await expect(page.locator('#md-toast')).toHaveClass(/hidden/);
-  const harvestedOk = await page.evaluate(() => window.__manifestDestiny.approachAndHarvestFast(45_000));
+  await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
+
+  // 8c. Run live curved Hohmann Transfer Autopilot to asteroid-cluster-1 (or another non-current body)
+  const transferPlanInfo = await page.evaluate(() => {
+    const st = window.__manifestDestiny.getState();
+    const curId = st.probe.targetBodyId || st.sm.selectedBodyId;
+    const navIds = Array.from(document.querySelectorAll('[data-testid^="nav-"]'))
+      .map((el) => el.dataset.testid.replace(/^nav-/, ''));
+    const hasAst = navIds.includes('asteroid-cluster-1');
+    const targetId = hasAst && curId !== 'asteroid-cluster-1'
+      ? 'asteroid-cluster-1'
+      : (navIds.find((id) => id !== curId) || curId);
+    return { curId, targetId, hasAst: targetId === 'asteroid-cluster-1' };
+  });
+  await page.getByTestId(`nav-${transferPlanInfo.targetId}`).click();
+  await page.waitForTimeout(100);
+  await page.getByTestId('probe-approach').click();
+  await page.waitForFunction(() => window.__manifestDestiny.getState().probe.autopilotApproach === false, { timeout: 15_000 });
+  const arrivedState = await page.evaluate(() => window.__manifestDestiny.getState());
+  expect(arrivedState.probe.freeOrbit).toBe(true);
+  expect(arrivedState.orbitalTelemetry?.eccentricity ?? 1).toBeLessThan(0.05);
+
+  // 9. Harvest resources -> re-open Workshop -> fabricate module (+ Child VNProbe replica) & verify deduction
+  const harvestGoalKg = transferPlanInfo.hasAst ? 125_000 : 45_000;
+  const harvestedOk = await page.evaluate((goal) => window.__manifestDestiny.approachAndHarvestFast(goal), harvestGoalKg);
   expect(harvestedOk).toBe(true);
   await page.waitForTimeout(900);
   const cargoAfter = (await page.evaluate(() => window.__manifestDestiny.getState())).inventory;
@@ -421,15 +445,25 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
     const md = window.__manifestDestiny;
     const bp = md.workshopBridge.previewBlueprintCost('solar-collector-wing');
     const cargo = md.workshopBridge.previewBlueprintCost('cargo-hopper-tank');
-    if (cargo?.affordable) return 'cargo-hopper-tank';
     if (bp?.affordable) return 'solar-collector-wing';
+    if (cargo?.affordable) return 'cargo-hopper-tank';
     const boxRes = md.workshopBridge.tryAddPrimitive({ shape: 'Box', material: 'Fe', scale: [0.12, 0.12, 0.12], pos: [0, 0.8, 0] });
     return boxRes.ok ? 'fe-box' : null;
   });
   if (builtRes === 'cargo-hopper-tank' || builtRes === 'solar-collector-wing') {
     await page.getByTestId(`fab-${builtRes}`).click();
+    await page.waitForTimeout(300);
   }
-  await page.waitForTimeout(800);
+  let builtReplica = false;
+  const replicaAfford = await page.evaluate(() => window.__manifestDestiny.workshopBridge.previewBlueprintCost('child-vnprobe-replica')?.affordable === true);
+  if (replicaAfford) {
+    await page.getByTestId('fab-child-vnprobe-replica').click();
+    await page.waitForTimeout(350);
+    const fCount = await page.evaluate(() => window.__manifestDestiny.childFleet.getFleetSummary().count);
+    expect(fCount).toBeGreaterThanOrEqual(1);
+    builtReplica = true;
+  }
+  await page.waitForTimeout(450);
   const finalState = await page.evaluate(() => window.__manifestDestiny.getState());
   expect(finalState.workshopParts).toBeGreaterThan(partsBefore);
   expect(finalState.inventory.totalMassKg).toBeLessThan(cargoBeforeBuild.totalMassKg);
@@ -474,6 +508,29 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId('scale-stop-probe').click();
   await page.waitForFunction(() => !window.__manifestDestiny.getCameraState().isFlying, { timeout: 15_000 });
 
+  // 11b. scale-stop-system already exited WORKSHOP_BUILD -> verify live Child VNProbe Fleet readout, Assign Fleet & capture screenshot
+  const phaseAfterLadder = await page.evaluate(() => window.__manifestDestiny.getState().sm.phase);
+  if (phaseAfterLadder === 'WORKSHOP_BUILD') {
+    await page.getByTestId('close-workshop').click();
+  }
+  await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
+  if (builtReplica) {
+    await expect(page.getByTestId('probe-fleet-readout')).toContainText('Child Probes: 1');
+    const altFleetTarget = await page.evaluate(() => {
+      const curId = window.__manifestDestiny.getState().probe.targetBodyId;
+      const navIds = Array.from(document.querySelectorAll('[data-testid^="nav-"]'))
+        .map((el) => el.dataset.testid.replace(/^nav-/, ''));
+      return navIds.find((id) => id !== curId) || curId;
+    });
+    await page.getByTestId(`nav-${altFleetTarget}`).click();
+    await page.waitForTimeout(100);
+    await page.getByTestId('assign-fleet-target').click();
+    await page.waitForTimeout(650);
+    const fleetSum = await page.evaluate(() => window.__manifestDestiny.childFleet.getFleetSummary());
+    expect(fleetSum.assignedTargetId).toBe(altFleetTarget);
+    await page.screenshot({ path: `${shotDir}/08b-child-fleet-mining.png` });
+  }
+
   // 12. Verify Persistent Local Save / Resume across full page.reload()
   const savedParts = finalState.workshopParts;
   const saveRes = await page.evaluate(() => window.__manifestDestiny.saveNow());
@@ -481,9 +538,13 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.evaluate(() => window.__manifestDestiny.workshopBridge.stopLivePhysicsTest());
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(window.__manifestDestiny), { timeout: 30_000 });
-  const reloaded = await page.evaluate(() => window.__manifestDestiny.getState());
-  expect(reloaded.workshopParts).toBe(savedParts);
-  expect(reloaded.inventory.totalMassKg).toBeGreaterThan(1000);
+  const reloaded = await page.evaluate(() => ({
+    st: window.__manifestDestiny.getState(),
+    fleetCount: window.__manifestDestiny.childFleet.getFleetSummary().count
+  }));
+  expect(reloaded.st.workshopParts).toBe(savedParts);
+  expect(reloaded.st.inventory.totalMassKg).toBeGreaterThan(1000);
+  if (builtReplica) expect(reloaded.fleetCount).toBeGreaterThanOrEqual(1);
   await page.evaluate(() => window.__manifestDestiny.clearSave());
 
   // 13. Mobile 390x844 layout & zero horizontal overflow audit

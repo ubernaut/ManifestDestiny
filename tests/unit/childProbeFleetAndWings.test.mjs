@@ -52,10 +52,27 @@ test('childProbeFleet assignFleetTarget redirects probes in one system and repor
   const targetBodies = [
     { id: 'moon-prime', isStar: false, massKg: 1e22, radiusM: 1e6, posM: [0, 0, 0], elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'rocky', tempK: 250 }) }
   ];
-  fleet.stepFleet('sys-a', targetBodies, inv, {}, 1.0);
+  const depletedEvents = [];
+  fleet.stepFleet('sys-a', targetBodies, inv, {}, 1.0, {
+    onBodyDepleted: (bodyId, totalKg) => depletedEvents.push({ bodyId, totalKg })
+  });
   const activeSum = fleet.getFleetSummary('sys-a');
   assert.equal(activeSum.activeMiners, 2);
   assert.ok(activeSum.totalHarvestRateKgS > 0);
+  assert.equal(depletedEvents.length, 2);
+  assert.equal(depletedEvents[0].bodyId, 'moon-prime');
+  assert.ok(depletedEvents[1].totalKg > depletedEvents[0].totalKg);
+
+  // Verify object-dependent rate multiplier carries into child fleet harvesting
+  const fAst = createChildProbeFleet();
+  const fSe = createChildProbeFleet();
+  const invAst = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  const invSe = createElementalInventory({}, { maxCapacityKg: 50_000 });
+  fAst.spawnChildProbe({ systemId: 's', posM: [0, 0, 0], miningRateKgS: 200 });
+  fSe.spawnChildProbe({ systemId: 's', posM: [0, 0, 0], miningRateKgS: 200 });
+  const yAst = fAst.stepFleet('s', [{ id: 'a', isStar: false, isCluster: true, massKg: 2e18, radiusM: 5e4, posM: [0, 0, 0], elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'metallic-asteroid', isMinorBody: true, radiusKm: 50 }) }], invAst, {}, 1.0);
+  const ySe = fSe.stepFleet('s', [{ id: 'se', isStar: false, massKg: 3.6e25, radiusM: 9.5e6, posM: [0, 0, 0], elementalProfile: derivePlanetaryElementalProfile({ planetClass: 'super-earth', massEarth: 6.0, radiusKm: 9500 }) }], invSe, {}, 1.0);
+  assert.ok(yAst > ySe * 2.0, `Expected metallic asteroid child yield (${yAst}) > 2x super-earth (${ySe})`);
 });
 
 test('workshopCoreBridge enforces scale resource gating, Wings3D hollow refund, and law inspection', () => {

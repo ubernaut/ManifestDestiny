@@ -38,6 +38,14 @@ function formatThermalTitle(probeThermal, solarRadiationAccel) {
   return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
 }
 
+function formatFleetReadout(fleetSummary) {
+  const count = fleetSummary?.count || 0;
+  const activeMiners = fleetSummary?.activeMiners || 0;
+  const mined = fleetSummary?.totalFleetHarvestedKg || 0;
+  const rate = fleetSummary?.totalHarvestRateKgS || 0;
+  return `Child Probes: ${count} (${activeMiners} mining${mined > 10 ? ` · ${formatMassKg(mined)} mined` : ''}${rate > 1 ? ` · +${Math.round(rate)} kg/s` : ''})`;
+}
+
 function appendIsotopeLine(parentEl, inventorySnap) {
   const isoEntries = Object.entries(inventorySnap?.isotopesKg || {})
     .filter(([, kg]) => Number(kg) > 1e-6)
@@ -708,13 +716,16 @@ export function createHudController({
     );
     mineLine.id = 'md-probe-live-mine';
     mineLine.dataset.testid = 'probe-harvest-mode';
+    const fleetLine = el('div', 'item-sub', formatFleetReadout(fleetSummary));
+    fleetLine.id = 'md-probe-live-fleet';
+    fleetLine.dataset.testid = 'probe-fleet-readout';
     stats.append(
       massLine,
       powerLine,
       thermalLine,
       mineLine,
       el('div', 'item-sub', `System Peers: ${peerCount} · Structures: ${Object.values(structures || {}).filter((s) => s.systemId === systemId).length}`),
-      el('div', 'item-sub', `Child Probes: ${fleetSummary?.count || 0} (${fleetSummary?.activeMiners || 0} mining${(fleetSummary?.totalFleetHarvestedKg || 0) > 10 ? ` · ${formatMassKg(fleetSummary.totalFleetHarvestedKg)} mined` : ''})`)
+      fleetLine
     );
     if (selBody && targetRangeLabel) {
       const hStr = hohmannTransfer
@@ -771,7 +782,8 @@ export function createHudController({
     leftPanel.append(targetList);
 
     const actions = el('div', 'btn-row');
-    const warpBtn = el('button', 'btn', 'Approach Target');
+    const transferring = Boolean(probeState?.autopilotApproach);
+    const warpBtn = el('button', `btn${transferring ? ' warn' : ''}`, transferring ? 'Cancel Transfer' : 'Approach Target');
     warpBtn.id = 'btn-probe-approach';
     warpBtn.dataset.testid = 'probe-approach';
     warpBtn.addEventListener('click', () => callbacks.onApproachTarget?.());
@@ -1086,7 +1098,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.probeState?.freeOrbit ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.probeState?.autopilotApproach ? 1 : 0}|${ctx.probeState?.freeOrbit ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -1207,12 +1219,20 @@ export function createHudController({
       if (tgEl && ctx.targetRangeLabel) {
         const selBody = (ctx.bodies || []).find((b) => b.id === (ctx.probeState?.targetBodyId || ctx.selectedBodyId));
         if (selBody) {
+          const plan = ctx.probeState?.transferPlan;
+          const tPct = (ctx.probeState?.autopilotApproach && plan)
+            ? `Transfer ${Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100)}% · `
+            : '';
           const ht = ctx.hohmannTransfer;
           const hStr = ht
             ? ` · Δv_H ${(ht.dvTotalMS / 1000).toFixed(1)} km/s (${ht.transferTimeDays >= 400 ? `${(ht.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(ht.transferTimeDays)} d`})`
             : '';
-          tgEl.textContent = `Target: ${selBody.name || selBody.id} · ${ctx.targetRangeLabel}${hStr}`;
+          tgEl.textContent = `${tPct}Target: ${selBody.name || selBody.id} · ${ctx.targetRangeLabel}${hStr}`;
         }
+      }
+      const flEl = document.getElementById('md-probe-live-fleet');
+      if (flEl) {
+        flEl.textContent = formatFleetReadout(ctx.fleetSummary);
       }
       const oEl = document.getElementById('md-probe-live-orbit');
       if (oEl && ctx.orbitalTelemetry) {

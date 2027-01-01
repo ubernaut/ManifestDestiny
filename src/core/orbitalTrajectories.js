@@ -9,18 +9,17 @@ function wrapDeltaAngle(da) {
   return d;
 }
 
-/**
- * Builds a smooth curved Hohmann-style polar transfer arc in 3D SI meters around `starPosM`
- * connecting `startPosM` to `targetPosM`. Endpoints exactly match `startPosM` and `targetPosM`.
- */
-export function buildTransferArcPoints(startPosM, targetPosM, starPosM = [0, 0, 0], { segments = 32 } = {}) {
-  const segs = Math.max(4, Math.floor(Number(segments) || 32));
+function evalTransferArcPoint(startPosM, targetPosM, starPosM = [0, 0, 0], uRaw = 0) {
+  const u = Math.max(0, Math.min(1, Number(uRaw) || 0));
   const sx = Number(startPosM?.[0]) || 0;
   const sy = Number(startPosM?.[1]) || 0;
   const sz = Number(startPosM?.[2]) || 0;
   const tx = Number(targetPosM?.[0]) || 0;
   const ty = Number(targetPosM?.[1]) || 0;
   const tz = Number(targetPosM?.[2]) || 0;
+  if (u <= 0) return [sx, sy, sz];
+  if (u >= 1) return [tx, ty, tz];
+
   const ox = Number(starPosM?.[0]) || 0;
   const oy = Number(starPosM?.[1]) || 0;
   const oz = Number(starPosM?.[2]) || 0;
@@ -35,16 +34,7 @@ export function buildTransferArcPoints(startPosM, targetPosM, starPosM = [0, 0, 
   const r0 = Math.hypot(dx0, dz0);
   const r1 = Math.hypot(dx1, dz1);
   if (r0 < 1e4 || r1 < 1e4) {
-    const pts = [];
-    for (let i = 0; i <= segs; i += 1) {
-      if (i === 0) pts.push([sx, sy, sz]);
-      else if (i === segs) pts.push([tx, ty, tz]);
-      else {
-        const u = i / segs;
-        pts.push([sx + (tx - sx) * u, sy + (ty - sy) * u, sz + (tz - sz) * u]);
-      }
-    }
-    return pts;
+    return [sx + (tx - sx) * u, sy + (ty - sy) * u, sz + (tz - sz) * u];
   }
 
   const a0 = Math.atan2(dz0, dx0);
@@ -52,25 +42,68 @@ export function buildTransferArcPoints(startPosM, targetPosM, starPosM = [0, 0, 
   const da = wrapDeltaAngle(a1 - a0);
   // If start & target are nearly opposite across the star, arc outward so the trajectory never cuts the star
   const midLiftR = Math.abs(da) > 2.75 ? Math.max(r0, r1) * 0.24 : 0;
+  const ease = u * u * (3 - 2 * u);
+  const r = r0 + (r1 - r0) * ease + Math.sin(Math.PI * u) * midLiftR;
+  const a = a0 + da * u;
+  const y = dy0 + (dy1 - dy0) * ease;
+  return [ox + Math.cos(a) * r, oy + y, oz + Math.sin(a) * r];
+}
 
+/**
+ * Builds a smooth curved Hohmann-style polar transfer arc in 3D SI meters around `starPosM`
+ * connecting `startPosM` to `targetPosM`. Endpoints exactly match `startPosM` and `targetPosM`.
+ */
+export function buildTransferArcPoints(startPosM, targetPosM, starPosM = [0, 0, 0], { segments = 32 } = {}) {
+  const segs = Math.max(4, Math.floor(Number(segments) || 32));
   const pts = [];
   for (let i = 0; i <= segs; i += 1) {
-    if (i === 0) {
-      pts.push([sx, sy, sz]);
-      continue;
-    }
-    if (i === segs) {
-      pts.push([tx, ty, tz]);
-      continue;
-    }
-    const u = i / segs;
-    const ease = u * u * (3 - 2 * u);
-    const r = r0 + (r1 - r0) * ease + Math.sin(Math.PI * u) * midLiftR;
-    const a = a0 + da * u;
-    const y = dy0 + (dy1 - dy0) * ease;
-    pts.push([ox + Math.cos(a) * r, oy + y, oz + Math.sin(a) * r]);
+    pts.push(evalTransferArcPoint(startPosM, targetPosM, starPosM, i / segs));
   }
   return pts;
+}
+
+/**
+ * Samples position and unit tangent along the curved Hohmann transfer arc using a
+ * smooth quintic S-curve progression (accelerate prograde -> coast -> brake retrograde).
+ */
+export function sampleTransferArcPose(startPosM, targetPosM, starPosM = [0, 0, 0], uRaw = 0) {
+  const u = Math.max(0, Math.min(1, Number(uRaw) || 0));
+  const s = u * u * u * (10 + u * (-15 + 6 * u));
+  const speedWeight = 30 * u * u * (1 - u) * (1 - u);
+  const posM = evalTransferArcPoint(startPosM, targetPosM, starPosM, s);
+
+  const sPrev = Math.max(0, s - 1e-4);
+  const sNext = Math.min(1, s + 1e-4);
+  const pPrev = evalTransferArcPoint(startPosM, targetPosM, starPosM, sPrev);
+  const pNext = evalTransferArcPoint(startPosM, targetPosM, starPosM, sNext);
+  let dx = pNext[0] - pPrev[0];
+  let dy = pNext[1] - pPrev[1];
+  let dz = pNext[2] - pPrev[2];
+  let len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) {
+    dx = (Number(targetPosM?.[0]) || 0) - (Number(startPosM?.[0]) || 0);
+    dy = (Number(targetPosM?.[1]) || 0) - (Number(startPosM?.[1]) || 0);
+    dz = (Number(targetPosM?.[2]) || 0) - (Number(startPosM?.[2]) || 0);
+    len = Math.hypot(dx, dy, dz) || 1;
+  }
+  const tangent = [dx / len, dy / len, dz / len];
+
+  return Object.freeze({
+    posM: Object.freeze(posM),
+    tangent: Object.freeze(tangent),
+    s,
+    speedWeight
+  });
+}
+
+/**
+ * Computes comfortable real-time duration [s] for a curved Hohmann transfer cruise
+ * scaled logarithmically with SI distance and inversely with sqrt(maxAccelMS2).
+ */
+export function computeTransferDurationS(distM, maxAccelMS2 = 40) {
+  const safeD = Math.max(1e5, Number(distM) || 0);
+  const accelFactor = Math.max(0.65, Math.min(1.35, Math.sqrt(40 / Math.max(10, Number(maxAccelMS2) || 40))));
+  return Math.max(1.8, Math.min(5.2, (1.6 + Math.log10(Math.max(1, safeD / 1e6)) * 0.85) * accelFactor));
 }
 
 /**
