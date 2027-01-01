@@ -20,6 +20,8 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
   const visitedStars = new Set();
   let landedCount = 0;
   let capturedAtmo = false;
+  let capturedCarbon = false;
+  let sawCarbonBody = false;
   const shotDir = 'test-results/screenshots';
   for (let cycle = 0; cycle < 4; cycle += 1) {
     await page.getByTestId(`star-${cycle}`).click();
@@ -44,12 +46,25 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
     const atmoBody = !capturedAtmo
       ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000 && b.surfacePressurePa >= 500)
       : null;
+    const carbonBody = !capturedCarbon
+      ? bodies.find((b) => !b.isStar && /carbon/i.test(b.planetClass || ''))
+      : null;
+    if (carbonBody) sawCarbonBody = true;
     const landTarget = atmoBody
+      || carbonBody
       || ((cycle === 0 || cycle === 2) ? bodies.find((b) => !b.isStar && b.radiusKm < 16_000) : null);
 
     if (landTarget) {
       await page.getByTestId(`body-${landTarget.id}`).click();
       await page.waitForTimeout(250);
+      if (carbonBody && landTarget.id === carbonBody.id) {
+        await page.waitForFunction(() => ['ready', 'error', 'analytic-only'].includes(window.__manifestDestiny.getState().inspection.status), { timeout: 25_000 });
+        await expect(page.getByTestId('geology-minerals-card')).toBeVisible({ timeout: 5_000 });
+        const geoText = await page.getByTestId('geology-minerals-card').textContent();
+        expect(geoText).toContain('Graphite');
+        expect(geoText).toContain('Moissanite');
+        expect(geoText).not.toContain('Water Ice');
+      }
       const canLand = await page.getByTestId('deploy-and-land').isVisible().catch(() => false)
         && await page.getByTestId('deploy-and-land').isEnabled().catch(() => false);
       if (canLand) {
@@ -59,6 +74,12 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
         if (atmoBody && landTarget.id === atmoBody.id && !capturedAtmo) {
           await page.screenshot({ path: `${shotDir}/15d-atmospheric-surface-landing.png` });
           capturedAtmo = true;
+        } else if (carbonBody && landTarget.id === carbonBody.id && !capturedCarbon) {
+          await expect(page.locator('#panel-left')).toContainText(/Moissanite|SiC/);
+          await page.getByTestId('surface-touchdown').click();
+          await page.waitForTimeout(1100);
+          await page.screenshot({ path: `${shotDir}/15e-carbon-asteroid-surface.png` });
+          capturedCarbon = true;
         }
         landedCount += 1;
         await page.getByTestId('launch-to-orbit').click();
@@ -75,5 +96,6 @@ test('4-cycle stability stress: Galaxy -> Star -> Nebular Genesis (4x speed) -> 
 
   expect(visitedStars.size).toBe(4);
   expect(landedCount).toBeGreaterThanOrEqual(2);
+  if (sawCarbonBody) expect(capturedCarbon).toBe(true);
   expect(errors, `Stress test runtime errors:\n${errors.join('\n')}`).toEqual([]);
 });

@@ -540,6 +540,14 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **97/97 passing**; `npm run build:pages` OK (`docs/` verified, `914ms`, `7596.3 KiB`, `index-DfFex6P0.js` `323.09 kB` / `105.17 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.7m`, `0` errors); visually audited **`08a-hohmann-transfer-burn.png`** (Lorentz plume + Mach diamonds!), **`08`** (molten-gold beam!), **`08b`** (amber-orange Gas Giant ram-scoop + zero hopper clutter!), and **`15`** (warm gold Ilmenite drill beam!).
 - **Next (Milestone 43 candidates):** Format displayed Hohmann transfer speed cleanly in `hudController.js` (avoid raw compressed `Speed: 1686427.7 km/s > c` in `08a`, showing `Cruise (Warp)` / `Δv_H` instead); live **`surface-geology-lander`** touchdown clearance screenshot & **Carbon (`SiC`) asteroid** SPH visual capture; continue modularizing `src/main.js` (~2,980 lines).
 
+## Milestone 43 — Physics-Honest Transfer HUD, `surfaceSceneBuilder.js` Extraction & Carbon (`SiC`) Asteroid SPH Surface Audit (Deploy #40)
+- **Changes:**
+  - `src/ui/hudController.js`: Exported pure `formatProbePowerLine` (shows `Warp Cruise` instead of compressed superluminal `Speed: 1686427.7 km/s` during Hohmann autopilot) and `formatProbeTargetLine` (`Transfer XX% → <shortName> · <range>`), used across both `renderProbePanels` and the 60 fps in-place updater.
+  - `src/render/surfaceSceneBuilder.js` (new), `src/main.js`: Extracted pure `buildSurfaceSceneOverlays` (~125 lines out of `src/main.js`) assembling `surfBoxes`, `surfaceMarkers`, `radarBeacons`, `groundShadow`, and `sunCorona` with local-vs-remote PeerCompute beacon deduplication.
+  - `tests/unit/surfaceSceneBuilder.test.mjs` (new), `tests/e2e/cycleStability.e2e.mjs`: Added unit tests for both HUD formatters and `buildSurfaceSceneOverlays` (crossing **100/100 unit tests**!). Extended `cycleStability.e2e.mjs` to inspect and land on a real Carbon (`SiC`/Graphite) asteroid (`Belt Ore Cluster 2`), asserting `Graphite` + `Moissanite` (zero `Water Ice`) and capturing `15e-carbon-asteroid-surface.png`.
+- **Verification:** `npm test` **100/100 passing**; `npm run build:pages` OK (`docs/` verified, `1.21s`, `7596.6 KiB`, `index-CGWjVEC2.js` `323.41 kB` / `105.36 kB` gzip); `npm run test:e2e` **3/3 passing** (`1.8m`, `0` errors); visually audited **`08a`** (`Warp Cruise`, zero `> c` speed), **`15e-carbon-asteroid-surface.png`** (`Moissanite 33%`, `Graphite 25%`, `SiC Vein`, `TiC Spire`, `Fe-Ni Seam`!), and **`15d`** (`Eridani-665 b` Ocean World).
+- **Next (Milestone 44 candidates):** Fix `15e` `Biome: Silicate Regolith` label on carbon/metallic asteroids (`Carbonaceous Regolith` / `Metallic Regolith`), shrink/soften blocky `autoLanding`/drill dust cubes (`0.08 m` sparks in `surfaceSceneBuilder.js`), trim single-line wrap on `Warp Cruise` & `Transfer 13% → ...` (`08a`), and capture live **`surface-geology-lander`** touchdown clearance screenshot.
+
 
 
 

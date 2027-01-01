@@ -79,6 +79,32 @@ export function formatStarSpectralCode(starSystem) {
   return p.spectralCode || p.spectralType || 'G2V';
 }
 
+export function formatProbePowerLine(capabilities, probeState) {
+  const powerW = Number(capabilities?.powerW) || 0;
+  const solarW = Number(capabilities?.solarPowerW) || 0;
+  const nucW = Number(capabilities?.nuclearPowerW) || 0;
+  const base = `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarW / 1000).toFixed(2)} kW${nucW > 0 ? ` · Nuc ${(nucW / 1000).toFixed(0)} kW` : ''})`;
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    return `${base} · Warp Cruise`;
+  }
+  const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
+  return `${base} · ${speedKms.toFixed(1)} km/s`;
+}
+
+export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer, probeState) {
+  if (!selBody || !targetRangeLabel) return '';
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    const plan = probeState.transferPlan;
+    const pct = Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100);
+    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
+    return `Transfer ${pct}% → ${shortName} · ${targetRangeLabel}`;
+  }
+  const hStr = hohmannTransfer
+    ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${hohmannTransfer.transferTimeDays >= 400 ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(hohmannTransfer.transferTimeDays)} d`})`
+    : '';
+  return `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`;
+}
+
 export function createHudController({
   rootEl,
   workshopMountEl,
@@ -690,16 +716,12 @@ export function createHudController({
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
-    const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
     const selBody = (bodies || []).find((b) => b.id === (probeState?.targetBodyId || selectedBodyId));
     const flux = Number(localSolarFluxWM2) || 0;
-    const powerW = Number(capabilities?.powerW) || 0;
-    const solarPowerW = Number(capabilities?.solarPowerW) || 0;
-    const nuclearPowerW = Number(capabilities?.nuclearPowerW) || 0;
     const dvStr = propulsionBudget ? ` · Δv ${(propulsionBudget.deltaVMS / 1000).toFixed(1)} km/s` : '';
     const massLine = el('div', 'item-sub', `${formatMassKg(capabilities?.totalMassKg || 0)} · ${((capabilities?.thrustN || 0) / 1000).toFixed(0)} kN${dvStr}`);
     massLine.id = 'md-probe-live-mass';
-    const powerLine = el('div', 'item-sub', `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarPowerW / 1000).toFixed(2)} kW${nuclearPowerW > 0 ? ` · Nuc ${(nuclearPowerW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`);
+    const powerLine = el('div', 'item-sub', formatProbePowerLine(capabilities, probeState));
     powerLine.id = 'md-probe-live-power';
     const thermalLine = el('div', 'item-sub', `Flux: ${flux >= 1000 ? `${(flux / 1000).toFixed(2)} kW/m²` : `${flux.toFixed(0)} W/m²`} · T_hull: ${Math.round(probeThermal?.equilibriumTempK || 275)} K (${probeThermal?.status || 'Nominal'})`);
     thermalLine.id = 'md-probe-live-thermal';
@@ -728,10 +750,7 @@ export function createHudController({
       fleetLine
     );
     if (selBody && targetRangeLabel) {
-      const hStr = hohmannTransfer
-        ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${hohmannTransfer.transferTimeDays >= 400 ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(hohmannTransfer.transferTimeDays)} d`})`
-        : '';
-      const targetLine = el('div', 'item-sub', `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`);
+      const targetLine = el('div', 'item-sub', formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer, probeState));
       targetLine.id = 'md-probe-live-target';
       stats.append(targetLine);
     }
@@ -1204,11 +1223,7 @@ export function createHudController({
       }
       const pEl = document.getElementById('md-probe-live-power');
       if (pEl && ctx.capabilities) {
-        const speedKms = Math.hypot(...(ctx.probeState?.velMS || [0, 0, 0])) / 1000;
-        const powerW = Number(ctx.capabilities.powerW) || 0;
-        const solarW = Number(ctx.capabilities.solarPowerW) || 0;
-        const nucW = Number(ctx.capabilities.nuclearPowerW) || 0;
-        pEl.textContent = `Power: ${(powerW / 1000).toFixed(2)} kW (Solar ${(solarW / 1000).toFixed(2)} kW${nucW > 0 ? ` · Nuc ${(nucW / 1000).toFixed(0)} kW` : ''}) · Speed: ${speedKms.toFixed(1)} km/s`;
+        pEl.textContent = formatProbePowerLine(ctx.capabilities, ctx.probeState);
       }
       const tEl = document.getElementById('md-probe-live-thermal');
       if (tEl) {
@@ -1220,15 +1235,7 @@ export function createHudController({
       if (tgEl && ctx.targetRangeLabel) {
         const selBody = (ctx.bodies || []).find((b) => b.id === (ctx.probeState?.targetBodyId || ctx.selectedBodyId));
         if (selBody) {
-          const plan = ctx.probeState?.transferPlan;
-          const tPct = (ctx.probeState?.autopilotApproach && plan)
-            ? `Transfer ${Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100)}% · `
-            : '';
-          const ht = ctx.hohmannTransfer;
-          const hStr = ht
-            ? ` · Δv_H ${(ht.dvTotalMS / 1000).toFixed(1)} km/s (${ht.transferTimeDays >= 400 ? `${(ht.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(ht.transferTimeDays)} d`})`
-            : '';
-          tgEl.textContent = `${tPct}Target: ${selBody.name || selBody.id} · ${ctx.targetRangeLabel}${hStr}`;
+          tgEl.textContent = formatProbeTargetLine(selBody, ctx.targetRangeLabel, ctx.hohmannTransfer, ctx.probeState);
         }
       }
       const flEl = document.getElementById('md-probe-live-fleet');
