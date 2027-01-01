@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, classifyBodyHabitableZone, computeAtmosphericEntryProfile, computeBodyDynamicalMetrics, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHabitableZoneAu, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeOrbitEclipsePrediction, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { formatBodyDynamicsLine } from '../../src/ui/hudController.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -480,4 +481,32 @@ test('classifyBodyHabitableZone classifies Earth, Mercury, Jupiter, moons, and s
   assert.equal(moonC.inConservativeHz, true);
   assert.equal(moonC.rAu, 1.0);
   assert.ok(Math.abs(moonC.insolationEarth - 1.0) < 1e-6);
+});
+
+test('computeBodyDynamicalMetrics matches Earth-Sun v_orb, period, Hill sphere, Roche limit, and moon parent mass', () => {
+  const sun = { id: 'sun', isStar: true, index: 0, massKg: 1.98847e30, radiusM: 6.957e8, posM: [0, 0, 0] };
+  const earth = { id: 'earth', isStar: false, index: 1, parent: 0, aAu: 1.0, massKg: 5.9722e24, radiusM: 6.371e6, posM: [1.495978707e11, 0, 0] };
+  const moon = { id: 'luna', isStar: false, index: 2, parent: 1, aAu: 0.00257, massKg: 7.342e22, radiusM: 1.737e6, posM: [1.495978707e11 + 3.844e8, 0, 0] };
+  const bodies = [sun, earth, moon];
+
+  assert.equal(computeBodyDynamicalMetrics(sun, bodies), null);
+  const eDyn = computeBodyDynamicalMetrics(earth, bodies);
+  assert.ok(eDyn);
+  assert.equal(eDyn.isMoon, false);
+  assert.ok(Math.abs(eDyn.vOrbMS - 29_785) < 50, `Expected ~29.78 km/s, got ${eDyn.vOrbMS}`);
+  assert.ok(Math.abs(eDyn.periodS / 86400 - 365.25) < 0.5);
+  assert.ok(eDyn.hillRadiusM > 1.45e9 && eDyn.hillRadiusM < 1.54e9, `Expected Hill ~1.496e9 m, got ${eDyn.hillRadiusM}`);
+  assert.ok(eDyn.hillInRadii > 228 && eDyn.hillInRadii < 242);
+  assert.ok(eDyn.rocheLimitM > 18_000_000 && eDyn.rocheLimitM < 20_000_000, `Expected Roche ~19,000 km, got ${eDyn.rocheLimitM}`);
+
+  const mDyn = computeBodyDynamicalMetrics(moon, bodies);
+  assert.ok(mDyn);
+  assert.equal(mDyn.isMoon, true);
+  assert.ok(Math.abs(mDyn.vOrbMS - 1_018) < 25, `Expected Moon v_orb ~1.02 km/s, got ${mDyn.vOrbMS}`);
+
+  const line = formatBodyDynamicsLine(eDyn);
+  assert.ok(line);
+  assert.match(line.text, /^v_orb 29\.8 km\/s · Hill 1\.50 Gm · Roche \d+\.\d R$/);
+  assert.match(line.title, /Orbital Period .* Hill Sphere 1\.50 Gm .* Fluid Roche Limit/);
+  assert.equal(formatBodyDynamicsLine(null), null);
 });

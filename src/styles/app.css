@@ -752,6 +752,14 @@ html, body {
   .hud-root[data-phase="SYSTEM_PREVIEW"] #panel-right {
     max-height: 29vh;
   }
+  .hud-root[data-phase="SYSTEM_PREVIEW"] .system-cta-bar {
+    position: sticky;
+    bottom: 0;
+    background: rgba(9, 14, 28, 0.94);
+    padding-top: 5px;
+    margin-top: auto;
+    z-index: 2;
+  }
   .hud-root[data-phase="PROBE_PLAY"] #panel-left,
   .hud-root[data-phase="PROBE_PLAY"] #panel-right {
     max-height: 24vh;

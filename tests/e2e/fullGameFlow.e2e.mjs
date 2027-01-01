@@ -676,7 +676,17 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   await page.getByTestId('mobile-tab-left').click();
   await expect(page.getByTestId('system-hz-range')).toBeVisible();
   await page.getByTestId('mobile-tab-right').click();
-  await expect(page.getByTestId('deploy-probe')).toBeAttached();
+  await expect(page.getByTestId('deploy-probe')).toBeVisible();
+  await expect(page.getByTestId('inspector-dynamics')).toBeVisible();
+  const deployFit = await page.evaluate(() => {
+    const panel = document.getElementById('panel-right');
+    const btn = document.querySelector('[data-testid="deploy-probe"]');
+    if (!panel || !btn) return { ok: false, reason: 'missing' };
+    const pr = panel.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    return { ok: br.top >= pr.top - 1 && br.bottom <= pr.bottom + 1, prBottom: pr.bottom, brBottom: br.bottom };
+  });
+  expect(deployFit.ok, `Expected sticky Deploy VNProbe CTA inside mobile drawer (${JSON.stringify(deployFit)})`).toBe(true);
   await page.screenshot({ path: `${shotDir}/12c-mobile-system-preview.png` });
 
   await page.getByTestId('deploy-probe').click();

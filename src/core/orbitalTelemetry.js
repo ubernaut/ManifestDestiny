@@ -815,3 +815,68 @@ export function classifyBodyHabitableZone(body, hz, bodies = []) {
     zoneLabel
   });
 }
+
+const AU_M_LOCAL = 1.495978707e11;
+
+/**
+ * Computes first-principles two-body orbital velocity, period, Hill sphere radius,
+ * bulk density, and fluid Roche limit (relative to a canonical 3,000 kg/m^3 silicate satellite)
+ * for any non-star body. Moons orbit their parent planet's mass.
+ */
+export function computeBodyDynamicalMetrics(body, bodies = []) {
+  if (!body || body.isStar) return null;
+  const list = Array.isArray(bodies) ? bodies : [];
+  const parentIdx = Number(body.parent) || 0;
+  const parent = parentIdx > 0
+    ? (list[parentIdx] || list.find((p) => p && p.index === parentIdx) || null)
+    : null;
+  const isMoon = Boolean(parent);
+
+  let mHostKg = 0;
+  let aM = 0;
+  if (isMoon) {
+    mHostKg = Math.max(0, Number(parent.massKg) || 0);
+    if (Number(body.aAu) > 0 && Number(body.aAu) < 0.2) {
+      aM = Number(body.aAu) * AU_M_LOCAL;
+    } else {
+      const bp = Array.isArray(body.posM) ? body.posM : [0, 0, 0];
+      const pp = Array.isArray(parent.posM) ? parent.posM : [0, 0, 0];
+      const d = Math.hypot((Number(bp[0]) || 0) - (Number(pp[0]) || 0), (Number(bp[1]) || 0) - (Number(pp[1]) || 0), (Number(bp[2]) || 0) - (Number(pp[2]) || 0));
+      aM = d > 0 ? d : Math.max(Number(parent.radiusM) || 0, 1e6) * 4;
+    }
+  } else {
+    for (const s of list) {
+      if (s && s.isStar) mHostKg += Math.max(0, Number(s.massKg) || 0);
+    }
+    if (Number(body.aAu) > 0) {
+      aM = Number(body.aAu) * AU_M_LOCAL;
+    } else {
+      const bp = Array.isArray(body.posM) ? body.posM : [0, 0, 0];
+      aM = Math.hypot(Number(bp[0]) || 0, Number(bp[1]) || 0, Number(bp[2]) || 0);
+    }
+  }
+  if (!(mHostKg > 0) || !(aM > 0) || !Number.isFinite(aM)) return null;
+
+  const vOrbMS = Math.sqrt((G_SI * mHostKg) / aM);
+  const periodS = 2 * Math.PI * Math.sqrt((aM * aM * aM) / (G_SI * mHostKg));
+  const mBodyKg = Math.max(0, Number(body.massKg) || 0);
+  const rBodyM = Math.max(100, Number(body.radiusM) || (Number(body.radiusKm) || 0) * 1000);
+  const hillRadiusM = mBodyKg > 0 ? aM * Math.cbrt(mBodyKg / (3 * mHostKg)) : 0;
+  const bulkDensityKgM3 = (mBodyKg > 0 && rBodyM > 0)
+    ? mBodyKg / ((4 / 3) * Math.PI * rBodyM * rBodyM * rBodyM)
+    : 3000;
+  const rocheLimitM = 2.44 * rBodyM * Math.cbrt(Math.max(0.2, bulkDensityKgM3 / 3000));
+  const hillInRadii = rBodyM > 0 ? hillRadiusM / rBodyM : 0;
+  const rocheInRadii = rBodyM > 0 ? rocheLimitM / rBodyM : 0;
+
+  return Object.freeze({
+    vOrbMS,
+    periodS,
+    hillRadiusM,
+    rocheLimitM,
+    hillInRadii,
+    rocheInRadii,
+    bulkDensityKgM3,
+    isMoon
+  });
+}

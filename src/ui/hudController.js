@@ -5,7 +5,7 @@ import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
 import { isSolidLandableBody } from '../sim/solarSystemSim.js';
-import { classifyBodyHabitableZone, computeHabitableZoneAu, formatDurationS } from '../core/orbitalTelemetry.js';
+import { classifyBodyHabitableZone, computeBodyDynamicalMetrics, computeHabitableZoneAu, formatDurationS } from '../core/orbitalTelemetry.js';
 import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 import { drawInteriorCrossSection } from './interiorCanvas.js';
 
@@ -151,6 +151,19 @@ export function formatHabitableZoneRange(hz) {
   if (!hz || !(hz.innerAu > 0) || !(hz.outerAu > 0)) return '—';
   const fmtAu = (au) => (au < 0.1 ? au.toFixed(3) : (au < 10 ? au.toFixed(2) : au.toFixed(1)));
   return `${fmtAu(hz.innerAu)}–${fmtAu(hz.outerAu)} AU`;
+}
+
+export function formatBodyDynamicsLine(dyn) {
+  if (!dyn || !Number.isFinite(dyn.vOrbMS)) return null;
+  const fmtDist = (m) => (m >= 1e9 ? `${(m / 1e9).toFixed(2)} Gm` : (m >= 1e6 ? `${(m / 1e6).toFixed(1)} Mm` : `${Math.round(m / 1e3)} km`));
+  const vStr = (dyn.vOrbMS / 1000).toFixed(1);
+  const hillStr = fmtDist(dyn.hillRadiusM || 0);
+  const rocheR = (Number(dyn.rocheInRadii) || 0).toFixed(1);
+  const rocheKm = Math.round((Number(dyn.rocheLimitM) || 0) / 1000).toLocaleString();
+  return {
+    text: `v_orb ${vStr} km/s · Hill ${hillStr} · Roche ${rocheR} R`,
+    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R)`
+  };
 }
 
 export function formatPeerSyncTooltip(netSnap, nowMs = Date.now()) {
@@ -681,7 +694,8 @@ export function createHudController({
         el('h3', '', 'Von Neumann Colony'),
         el('div', 'item-top', colony.tierLabel),
         el('div', 'item-sub', `Kardashev K=${colony.kardashevIndex.toFixed(3)} · ${colony.powerLabel}`),
-        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount} · Surveys: ${colony.assayCount || 0}`)
+        el('div', 'item-sub', `Claims: ${colony.claimedSystemCount} · Beacons: ${colony.structureCount} · Fleet: ${colony.childProbeCount} · Surveys: ${colony.assayCount || 0}`),
+        el('div', 'item-sub', `Worlds: ${colony.exploredCount || 0} surveyed · ${colony.landedCount || 0} landed`)
       );
       const sharedAssays = Object.values(assays || {})
         .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
@@ -693,7 +707,7 @@ export function createHudController({
     }
   }
 
-  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState, selectedLandingSiteId, sphXrayMode }) {
+  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState, selectedLandingSiteId, sphXrayMode, systemExploredCount = 0, systemWorldCount = 0 }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', systemSummary?.systemName || 'Star System'));
     leftPanel.append(el('p', 'muted', coolingProgress < 0.99
@@ -701,13 +715,18 @@ export function createHudController({
       : 'System cooled & settled! Click planets to inspect SPH geology & spectrum, or back out to try another star.'));
 
     const hz = computeHabitableZoneAu(bodies);
+    const surveySuffix = systemWorldCount > 0 ? ` · Surveyed ${systemExploredCount}/${systemWorldCount}` : '';
     if (hz) {
-      const hzLine = el('div', 'item-sub', `Habitable Zone: ${formatHabitableZoneRange(hz)}`);
+      const hzLine = el('div', 'item-sub', `HZ: ${formatHabitableZoneRange(hz)}${surveySuffix}`);
       hzLine.dataset.testid = 'system-hz-range';
       hzLine.style.color = '#6ee7b7';
       const lumStr = hz.totalLumSolar < 0.01 ? hz.totalLumSolar.toExponential(2) : hz.totalLumSolar.toFixed(2);
       hzLine.title = `Kopparapu liquid-water conservative HZ (Runaway–Max Greenhouse) · L = ${lumStr} L☉`;
       leftPanel.append(hzLine);
+    } else if (systemWorldCount > 0) {
+      const sLine = el('div', 'item-sub', `Surveyed ${systemExploredCount}/${systemWorldCount} worlds`);
+      sLine.dataset.testid = 'system-survey-count';
+      leftPanel.append(sLine);
     }
 
     const bodyList = el('div', 'list-scroll');
@@ -791,6 +810,13 @@ export function createHudController({
           if (selHz.inConservativeHz) hzStatus.style.color = '#4ade80';
           else if (selHz.inOptimisticHz) hzStatus.style.color = '#6ee7b7';
           card.append(hzStatus);
+        }
+        const dynLine = formatBodyDynamicsLine(computeBodyDynamicalMetrics(sel, bodies));
+        if (dynLine) {
+          const dynEl = el('div', 'item-sub', dynLine.text);
+          dynEl.dataset.testid = 'inspector-dynamics';
+          dynEl.title = dynLine.title;
+          card.append(dynEl);
         }
       }
       if (sel.spectroscopy?.biosignatureBadge) {
@@ -913,17 +939,19 @@ export function createHudController({
       }
 
       const isSolidWorld = isSolidLandableBody(sel);
-      const deployBtn = el('button', 'btn primary', 'Deploy VNProbe Here');
+      const ctaBar = el('div', 'btn-row system-cta-bar');
+      const deployBtn = el('button', 'btn primary', 'Deploy VNProbe');
       deployBtn.id = 'btn-deploy-probe';
       deployBtn.dataset.testid = 'deploy-probe';
       deployBtn.addEventListener('click', () => callbacks.onDeployProbe?.(sel.id));
-      rightPanel.append(deployBtn);
+      ctaBar.append(deployBtn);
       if (isSolidWorld) {
-        const landBtn = el('button', 'btn warn', 'Deploy & Land VNProbe');
+        const landBtn = el('button', 'btn warn', 'Deploy & Land');
         landBtn.dataset.testid = 'deploy-and-land';
         landBtn.addEventListener('click', () => callbacks.onLandOnPlanet?.(sel.id, selectedLandingSiteId));
-        rightPanel.append(landBtn);
+        ctaBar.append(landBtn);
       }
+      rightPanel.append(ctaBar);
     }
   }
 
@@ -1442,7 +1470,7 @@ export function createHudController({
     }
 
     const nowHudMs = performance.now();
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.probeState?.autopilotApproach ? 1 : 0}|${ctx.probeState?.freeOrbit ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.selectedLandingSiteId || ''}|${ctx.sphXrayMode ? 1 : 0}|${ctx.inspectionState?.replaying ? 1 : 0}|${ctx.galaxySettle?.settled ? 1 : 0}|${ctx.galaxySettle?.frozen ? 1 : 0}|${Math.floor((ctx.galaxySettle?.progress || 0) * 10)}|${ctx.probeState?.miningActive ? 1 : 0}|${ctx.probeState?.autopilotApproach ? 1 : 0}|${ctx.probeState?.freeOrbit ? 1 : 0}|${ctx.orbitalTelemetry?.regime || ''}|${ctx.capabilities?.partCount || 0}|${ctx.surfaceState?.landed ? 1 : 0}|${ctx.surfaceState?.drillActive ? 1 : 0}|${ctx.surfaceState?.drillRequested ? 1 : 0}|${ctx.surfaceState?.autopilotOutcropId || ''}|${ctx.surfaceState?.customWaypoint ? 1 : 0}|${ctx.surfaceState?.coreAssays?.length || 0}|${ctx.discoveredAssays?.length || 0}|${Object.keys(netSnap.assays || {}).length}|${ctx.surfaceState?.deployedBeacons?.length || 0}|${ctx.surfaceState?.activeOutcrop?.id || ''}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${(netSnap.comms || []).length}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}|${ctx.fleetSummary?.count || 0}|${ctx.fleetSummary?.activeMiners || 0}|${ctx.systemExploredCount || 0}`;
     const cargoKey = `${phase}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 100)}`;
     const leftChanged = forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey);
     const rightChanged = forceRebuild || phase !== lastRenderedPhase || (phase === GAME_PHASES.PLANET_SURFACE && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 220)) || (phase === GAME_PHASES.PROBE_PLAY && cargoKey !== lastRightCargoKey && (nowHudMs - lastLeftRebuildMs > 260));
@@ -1475,7 +1503,9 @@ export function createHudController({
           planetFocusMode: ctx.planetFocusMode,
           inspectionState: ctx.inspectionState,
           selectedLandingSiteId: ctx.selectedLandingSiteId,
-          sphXrayMode: ctx.sphXrayMode
+          sphXrayMode: ctx.sphXrayMode,
+          systemExploredCount: ctx.systemExploredCount || 0,
+          systemWorldCount: ctx.systemWorldCount || 0
         });
       } else if (phase === GAME_PHASES.PLANET_SURFACE) {
         const bodySpec = (ctx.bodies || []).find((b) => b.id === ctx.selectedBodyId);

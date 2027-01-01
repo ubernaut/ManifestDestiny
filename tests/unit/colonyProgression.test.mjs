@@ -34,4 +34,7 @@ test('computeColonyProgression advances through all 5 Von Neumann tiers', () => 
   assert.equal(computeColonyProgression({ structureCount: 2 }).tierLabel, 'Planetary Outpost Network');
   assert.equal(computeColonyProgression({ childProbeCount: 2 }).tierLabel, 'Self-Replicating Swarm');
   assert.equal(computeColonyProgression({ claimedSystemCount: 3 }).tierLabel, 'Interstellar Wavefront');
+  const survey = computeColonyProgression({ exploredCount: 7, landedCount: 3 });
+  assert.equal(survey.exploredCount, 7);
+  assert.equal(survey.landedCount, 3);
 });

@@ -31,7 +31,9 @@ test('saveStore persists and restores cargo, isotopes, custom assembly, and chil
     activeSystemId: 'gal-spiral-1:mote-42',
     selectedBodyId: 'planet-2',
     childProbes: [{ id: 'child-1', systemId: 'sys-1', targetBodyId: 'planet-2', posM: [1e9, 0, 2e9] }],
-    coreAssays: [{ id: 'assay-1', mineralName: 'Forsterite Olivine', formula: '(Mg,Fe)2SiO4', workshopMaterials: ['Mg', 'Fe', 'Si'], biome: 'Basalt Ridge', coordsLabel: 'Test (1m, -2m)', tempK: 178 }]
+    coreAssays: [{ id: 'assay-1', mineralName: 'Forsterite Olivine', formula: '(Mg,Fe)2SiO4', workshopMaterials: ['Mg', 'Fe', 'Si'], biome: 'Basalt Ridge', coordsLabel: 'Test (1m, -2m)', tempK: 178 }],
+    exploredBodyKeys: ['sys-1:planet-1', 'sys-1:planet-2'],
+    landedBodyKeys: ['sys-1:planet-2']
   }, storage);
 
   assert.equal(res.ok, true);
@@ -49,6 +51,15 @@ test('saveStore persists and restores cargo, isotopes, custom assembly, and chil
   assert.equal(loaded.coreAssays.length, 1);
   assert.equal(loaded.coreAssays[0].mineralName, 'Forsterite Olivine');
   assert.deepEqual(loaded.coreAssays[0].workshopMaterials, ['Mg', 'Fe', 'Si']);
+  assert.deepEqual(loaded.exploredBodyKeys, ['sys-1:planet-1', 'sys-1:planet-2']);
+  assert.deepEqual(loaded.landedBodyKeys, ['sys-1:planet-2']);
+
+  // Backward compat: omitted survey arrays default cleanly to []
+  const legacyRes = saveGameState({ activeGalaxyId: 'gal-0' }, storage);
+  assert.equal(legacyRes.ok, true);
+  const legacyLoaded = loadGameState(storage);
+  assert.deepEqual(legacyLoaded.exploredBodyKeys, []);
+  assert.deepEqual(legacyLoaded.landedBodyKeys, []);
 
   // Corrupt or wrong-version payloads safely return null
   storage.setItem(SAVE_KEY, '{"version":999}');

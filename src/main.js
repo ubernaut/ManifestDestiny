@@ -227,6 +227,8 @@ async function boot() {
   let surfaceSim = null;
   let surfaceTransition = null;
   let discoveredAssays = [];
+  const exploredBodyKeys = new Set();
+  const landedBodyKeys = new Set();
   let selectedLandingSiteId = null;
   let sphXrayMode = false;
   let workshopReturnPhase = GAME_PHASES.PROBE_PLAY;
@@ -332,7 +334,9 @@ async function boot() {
       activeSystemId: sm.getState().selectedSystemId || savedState?.activeSystemId || null,
       selectedBodyId: sm.getState().selectedBodyId || null,
       childProbes: childFleet.listProbes(),
-      coreAssays: discoveredAssays
+      coreAssays: discoveredAssays,
+      exploredBodyKeys: [...exploredBodyKeys],
+      landedBodyKeys: [...landedBodyKeys]
     });
   }
 
@@ -355,6 +359,12 @@ async function boot() {
     }
     if (Array.isArray(savedState.coreAssays)) {
       discoveredAssays = savedState.coreAssays.slice(0, 24);
+    }
+    if (Array.isArray(savedState.exploredBodyKeys)) {
+      for (const k of savedState.exploredBodyKeys) exploredBodyKeys.add(String(k));
+    }
+    if (Array.isArray(savedState.landedBodyKeys)) {
+      for (const k of savedState.landedBodyKeys) landedBodyKeys.add(String(k));
     }
   }
   hydrated = true;
@@ -467,8 +477,11 @@ async function boot() {
     if (!systemSim) return;
     const body = systemSim.getBodyById(bodyId);
     if (!body) return;
-    if (!body.isStar) missionFlags.hasInspectedBody = true;
     const sysSum = systemSim.getSystemSummary() || {};
+    if (!body.isStar) {
+      missionFlags.hasInspectedBody = true;
+      exploredBodyKeys.add(`${sysSum.systemId || 'sys'}:${body.id}`);
+    }
     planetInspector.inspectBody(body, {
       systemId: sysSum.systemId || '',
       nebulaEnv: {
@@ -799,6 +812,10 @@ async function boot() {
     };
     missionFlags.hasLandedOnPlanet = true;
     missionFlags.hasDeployedProbe = true;
+    const landKey = `${sysSum.systemId || 'sys'}:${body.id}`;
+    exploredBodyKeys.add(landKey);
+    landedBodyKeys.add(landKey);
+    persistProgressNow();
     if (sm.getState().phase !== GAME_PHASES.PLANET_SURFACE) {
       sm.transition(GAME_PHASES.PLANET_SURFACE, { selectedBodyId: body.id });
     }
@@ -1242,8 +1259,13 @@ async function boot() {
       claimedSystemCount: Object.keys(netSnapNow.claims || {}).length,
       activePeerCount: netSnapNow.activePeerCount,
       harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-      assayCount: Math.max(discoveredAssays.length, Object.keys(netSnapNow.assays || {}).length)
+      assayCount: Math.max(discoveredAssays.length, Object.keys(netSnapNow.assays || {}).length),
+      exploredCount: exploredBodyKeys.size,
+      landedCount: landedBodyKeys.size
     });
+    const sysPrefix = `${sysId || 'sys'}:`;
+    const systemWorldCount = bodies.filter((b) => !b.isStar).length;
+    const systemExploredCount = bodies.filter((b) => !b.isStar && exploredBodyKeys.has(`${sysPrefix}${b.id}`)).length;
     return {
       phase: state.phase,
       scaleChart: scaleBridge.getChart(),
@@ -1253,6 +1275,8 @@ async function boot() {
       selfPeerId: net.peerId,
       fleetSummary: childFleet.getFleetSummary(sysId),
       colony,
+      systemWorldCount,
+      systemExploredCount,
       discoveredAssays,
       cosmologyState: cosmoState,
       nebularState: nebularSim?.getState() || null,
@@ -1674,7 +1698,9 @@ async function boot() {
           claimedSystemCount: Object.keys(net.getSnapshot().claims || {}).length,
           activePeerCount: net.getSnapshot().activePeerCount,
           harvestedKg: Math.max(missionFlags.peakHarvestedKg, inventory.totalMassKg()),
-          assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length)
+          assayCount: Math.max(discoveredAssays.length, Object.keys(net.getSnapshot().assays || {}).length),
+          exploredCount: exploredBodyKeys.size,
+          landedCount: landedBodyKeys.size
         }),
         discoveredAssays: [...discoveredAssays],
         mission: computeMissionState()
