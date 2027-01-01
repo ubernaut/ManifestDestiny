@@ -893,6 +893,14 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **163/163 passing** (`1.97s`); `npm run build:pages` OK (`docs/` verified, `1.10s`, `7665.6 KiB`, `index-DNSkQEpf.js` `394.05 kB` / `129.12 kB` gzip, `index-CJbOTrs6.css` `12.45 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/14-asteroid-jagged-closeup.png`** (`Belt Ore Cluster 1` auto-scrolled into view, bogus `· Locked` eliminated!), **`08g-deep-core-harvester-subneptune-skim.png`** (`Lyra-577 d` auto-scrolled cleanly into highlight!), and **`10-multiplayer-two-tabs.png`** (`Carina-907 · DA-WD + A4V` on the 3D mote reticle!).
 - **Next (Milestone 81 candidates):** Check `08b`/`08c` `galaxy` / `star` / `surface` minor polish, consider extracting pure `renderSystemPreview` badge builder or frame helper from `src/main.js`, and keep refining physics/UX cleanly through `>= 2027-01-01T09:24:18-09:00`.
 
+## Milestone 81 — Zero-Duplicate Off-Screen Target Chevrons & Single-Line Body Roster Headers (Deploy #78)
+- **Changes:**
+  - `src/ui/reticleOverlay.js`: Computed `selOffscreenInd` once before the body draw loop (suppressing duplicate floating tags when an edge chevron renders) and checked `navInd` before `toScreen` in surface marker rendering so waypoints/outcrops hidden behind desktop side panels also show a single clean edge chevron.
+  - `src/styles/app.css`, `src/ui/hudController.js`: Added `gap: 6px` on `.item-top` and applied `overflow: hidden; textOverflow: ellipsis; whiteSpace: nowrap; minWidth: 0` on body/nav names + `whiteSpace: nowrap; flexShrink: 0` on orbit/badge metadata (preserving full name in `.title`).
+  - `tests/unit/continuousScaleAndMotePick.test.mjs`: Added desktop `#panel-left` (`x = -6.4`) and `#panel-right` (`x = +6.4`) occlusion assertions to `computeOffscreenEdgeIndicator`.
+- **Verification:** `npm test` **163/163 passing** (`1.83s`); `npm run build:pages` OK (`docs/` verified, `1.12s`, `7666.0 KiB`, `index-CbGHu2x4.js` `394.46 kB` / `129.27 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/08a-hohmann-transfer-burn.png`** (single `[Belt Ore Cluster 1] >` chevron, zero duplicate!), **`04b-habitable-world-sph.png`** (crisp single-line binary `Aurelia-958` world list!), and **`02b-galaxy-mote-clicked.png`** (`Aurelia-958 · M2V + M6V` auto-scrolled & reticle-matched!).
+- **Next (Milestone 82 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 25m remaining) — e.g. Workshop blueprint/refit quick search or filter, pure `src/main.js` extraction (`buildSurfaceHudState` / `handlePhaseTransition`), or subtle star-system orbital telemetry polish.
+
 
 
 

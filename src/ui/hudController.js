@@ -705,6 +705,8 @@ export function createHudController({
         rightMeta.style.display = 'inline-flex';
         rightMeta.style.alignItems = 'center';
         rightMeta.style.gap = '5px';
+        rightMeta.style.whiteSpace = 'nowrap';
+        rightMeta.style.flexShrink = '0';
         if (hzClass?.inConservativeHz) {
           const badge = el('span', 'hz-badge', 'HZ');
           badge.title = `${hzClass.zoneLabel} · ${hzClass.insolationEarth.toFixed(2)} S⊕`;
@@ -731,7 +733,13 @@ export function createHudController({
           rightMeta.append(tidalBadge);
         }
         rightMeta.append(el('span', '', formatBodyOrbitLabel(b)));
-        top.append(el('span', '', b.name || b.id), rightMeta);
+        const nameEl = el('span', '', b.name || b.id);
+        nameEl.title = b.name || b.id;
+        nameEl.style.overflow = 'hidden';
+        nameEl.style.textOverflow = 'ellipsis';
+        nameEl.style.whiteSpace = 'nowrap';
+        nameEl.style.minWidth = '0';
+        top.append(nameEl, rightMeta);
         btn.append(top, el('span', 'item-sub', `${formatBodyClassLabel(b)} · ${Math.round(b.tempK || b.effectiveTempK || 250)} K`));
         btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
         if (isSel) selectedBodyBtn = btn;
@@ -1132,7 +1140,16 @@ export function createHudController({
         const btn = el('button', `list-item${isSel ? ' selected' : ''}`);
         btn.dataset.testid = `nav-${b.id}`;
         const top = el('div', 'item-top');
-        top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
+        const navNameEl = el('span', '', b.name || b.id);
+        navNameEl.title = b.name || b.id;
+        navNameEl.style.overflow = 'hidden';
+        navNameEl.style.textOverflow = 'ellipsis';
+        navNameEl.style.whiteSpace = 'nowrap';
+        navNameEl.style.minWidth = '0';
+        const navOrbitEl = el('span', '', formatBodyOrbitLabel(b));
+        navOrbitEl.style.whiteSpace = 'nowrap';
+        navOrbitEl.style.flexShrink = '0';
+        top.append(navNameEl, navOrbitEl);
         const bProf = b.elementalProfile;
         const bElemStr = bProf?.topElements?.slice(0, 3)
           .map((e) => `${e.symbol} ${Math.round(e.fraction * 100)}%`)

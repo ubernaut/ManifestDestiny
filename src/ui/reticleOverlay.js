@@ -416,6 +416,13 @@ export function createReticleOverlay(canvasEl) {
         }
       }
 
+      const selBodyForEdge = (selectedBodyId && !rightPanelWide)
+        ? bodies.find((b) => b.id === selectedBodyId && b.posChart)
+        : null;
+      const selOffscreenInd = selBodyForEdge
+        ? computeOffscreenEdgeIndicator(vp, selBodyForEdge.posChart, { widthCss, heightCss, rightPanelWide })
+        : null;
+
       for (const b of ordered) {
         const pt = toScreen(vp, b.posChart, widthCss, heightCss);
         if (!pt) continue;
@@ -451,7 +458,7 @@ export function createReticleOverlay(canvasEl) {
           if (isSel) {
             drawCornerBrackets(ctx, pt.x, pt.y, Math.max(15, Math.min(220, pxR + 6)), 'rgba(78, 200, 255, 0.92)', 1.4, 7);
           }
-          if (isSel || pxR < 26) {
+          if (!(isSel && selOffscreenInd) && (isSel || pxR < 26)) {
             drawTag(b.label || b.name || b.id, pt.x + Math.max(13, pxR * 0.85 + 8), pt.y - 2, '#ffefc8', isSel ? 'rgba(78,200,255,0.55)' : null, isSel);
           }
         } else {
@@ -482,7 +489,7 @@ export function createReticleOverlay(canvasEl) {
 
           // Label fades out smoothly when zoomed close enough that the globe itself fills >22% height
           const labelFade = isSel ? 1.0 : (1.0 - smoothstep(18.0, 52.0, pxR));
-          if (labelFade > 0.08 && pxR < heightCss * 0.34) {
+          if (!(isSel && selOffscreenInd) && labelFade > 0.08 && pxR < heightCss * 0.34) {
             ctx.save();
             ctx.globalAlpha = labelFade * markerAlpha;
             const off = Math.max(12, Math.min(110, pxR * 0.9 + 8));
@@ -499,30 +506,25 @@ export function createReticleOverlay(canvasEl) {
         }
       }
 
-      if (selectedBodyId && !rightPanelWide) {
-        const selBody = bodies.find((b) => b.id === selectedBodyId);
-        if (selBody?.posChart) {
-          const ind = computeOffscreenEdgeIndicator(vp, selBody.posChart, { widthCss, heightCss, rightPanelWide });
-          if (ind) {
-            ctx.save();
-            ctx.translate(ind.x, ind.y);
-            ctx.rotate(ind.angleRad);
-            ctx.fillStyle = 'rgba(78, 200, 255, 0.28)';
-            ctx.strokeStyle = '#4ec8ff';
-            ctx.lineWidth = 1.6;
-            ctx.beginPath();
-            ctx.moveTo(11, 0);
-            ctx.lineTo(-6, -7);
-            ctx.lineTo(-3, 0);
-            ctx.lineTo(-6, 7);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-            const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 18);
-            drawTag(shortName, ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', 'rgba(78,200,255,0.65)', true);
-          }
-        }
+      if (selBodyForEdge && selOffscreenInd) {
+        const ind = selOffscreenInd;
+        ctx.save();
+        ctx.translate(ind.x, ind.y);
+        ctx.rotate(ind.angleRad);
+        ctx.fillStyle = 'rgba(78, 200, 255, 0.28)';
+        ctx.strokeStyle = '#4ec8ff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-6, -7);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        const shortName = String(selBodyForEdge.name || selBodyForEdge.id).replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 18);
+        drawTag(shortName, ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', 'rgba(78,200,255,0.65)', true);
       }
       ctx.restore();
     }
@@ -652,32 +654,31 @@ export function createReticleOverlay(canvasEl) {
     // 3d. Surface mineral outcrop, outpost beacon & celestial sky body range tags
     if (surfaceMarkers.length > 0) {
       for (const sm of surfaceMarkers) {
-        const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
-        if (!pt) {
-          if (!rightPanelWide && sm.isNavTarget && sm.posChart) {
-            const ind = computeOffscreenEdgeIndicator(vp, sm.posChart, { widthCss, heightCss, rightPanelWide });
-            if (ind) {
-              const navCol = sm.color || '#38e0ff';
-              ctx.save();
-              ctx.translate(ind.x, ind.y);
-              ctx.rotate(ind.angleRad);
-              ctx.fillStyle = 'rgba(56, 224, 255, 0.28)';
-              ctx.strokeStyle = navCol;
-              ctx.lineWidth = 1.6;
-              ctx.beginPath();
-              ctx.moveTo(11, 0);
-              ctx.lineTo(-6, -7);
-              ctx.lineTo(-3, 0);
-              ctx.lineTo(-6, 7);
-              ctx.closePath();
-              ctx.fill();
-              ctx.stroke();
-              ctx.restore();
-              drawTag(sm.label || 'Waypoint', ind.x - ind.ux * 22, ind.y - ind.uy * 16, '#dff6ff', navCol, true);
-            }
-          }
+        const navInd = (!rightPanelWide && sm.isNavTarget && sm.posChart)
+          ? computeOffscreenEdgeIndicator(vp, sm.posChart, { widthCss, heightCss, rightPanelWide })
+          : null;
+        if (navInd) {
+          const navCol = sm.color || '#38e0ff';
+          ctx.save();
+          ctx.translate(navInd.x, navInd.y);
+          ctx.rotate(navInd.angleRad);
+          ctx.fillStyle = 'rgba(56, 224, 255, 0.28)';
+          ctx.strokeStyle = navCol;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(11, 0);
+          ctx.lineTo(-6, -7);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-6, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          drawTag(sm.label || 'Waypoint', navInd.x - navInd.ux * 22, navInd.y - navInd.uy * 16, '#dff6ff', navCol, true);
           continue;
         }
+        const pt = toScreen(vp, sm.posChart, widthCss, heightCss);
+        if (!pt) continue;
         if (sm.kind === 'sky') {
           ctx.fillStyle = sm.color || '#cfe5ff';
           ctx.beginPath();

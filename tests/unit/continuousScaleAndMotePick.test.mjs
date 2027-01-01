@@ -271,4 +271,16 @@ test('computeOffscreenEdgeIndicator returns null in-frame and clamps off-screen/
   assert.equal(deadBehind.uy, 1);
   assert.ok(Number.isFinite(deadBehind.angleRad));
   assert.equal(deadBehind.y, 720 - 68);
+
+  const behindLeftPanel = computeOffscreenEdgeIndicator(vp, [-6.4, 0, 0], opts);
+  assert.ok(behindLeftPanel);
+  assert.equal(behindLeftPanel.behind, false);
+  assert.equal(behindLeftPanel.x, 314);
+  assert.ok(behindLeftPanel.ux < 0);
+
+  const behindRightPanel = computeOffscreenEdgeIndicator(vp, [6.4, 0, 0], opts);
+  assert.ok(behindRightPanel);
+  assert.equal(behindRightPanel.behind, false);
+  assert.equal(behindRightPanel.x, 1280 - 314);
+  assert.ok(behindRightPanel.ux > 0);
 });
