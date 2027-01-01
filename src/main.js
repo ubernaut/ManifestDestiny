@@ -59,6 +59,7 @@ import {
 } from './render/probeEffects.js';
 import { buildProbeFlightSceneOverlays } from './render/probeSceneBuilder.js';
 import { createKeyboardShortcutHandler } from './input/keyboardShortcuts.js';
+import { createPointerGestureController } from './input/pointerGestures.js';
 import {
   WORKSHOP_OVERLAY_FOV_Y_RAD,
   buildSurfaceSceneOverlays,
@@ -74,7 +75,6 @@ import {
   rayFromCameraScreen
 } from './render/picking.js';
 import {
-  computePinchZoomDelta,
   computeSpaceFlightInput,
   computeSurfaceDriveInput,
   computeWorkshopCameraMatrices,
@@ -213,7 +213,6 @@ async function boot() {
   let lastPresencePushMs = 0;
   let lastDepletionPushMs = 0;
   let lastAutoSaveMs = 0;
-  let lastHoverPickMs = 0;
   let lastPickedMote = null;
   let hoverMote = null;
   let activePickPromise = null;
@@ -1504,62 +1503,20 @@ async function boot() {
     return { hit, starSys };
   }
 
-  let dragging = false;
-  let dragMoved = false;
-  let lastX = 0;
-  let lastY = 0;
-  const activePointers = new Map();
-  let lastPinchDistPx = 0;
-  function getPinchDist() {
-    if (activePointers.size < 2) return 0;
-    const it = activePointers.values();
-    const a = it.next().value;
-    const b = it.next().value;
-    return Math.hypot(b.x - a.x, b.y - a.y);
-  }
-  canvas.addEventListener('pointerdown', (e) => {
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (activePointers.size >= 2) {
-      lastPinchDistPx = getPinchDist();
-      dragMoved = true;
-      return;
-    }
-    dragging = true;
-    dragMoved = false;
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (activePointers.has(e.pointerId)) {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
-    if (activePointers.size >= 2) {
-      const curDist = getPinchDist();
-      const deltaY = computePinchZoomDelta(lastPinchDistPx, curDist);
-      if (deltaY !== 0) {
-        continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
-      }
-      lastPinchDistPx = curDist;
-      dragMoved = true;
-      return;
-    }
-    if (dragging) {
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      if (Math.hypot(dx, dy) > 2) dragMoved = true;
+  const pointerGestures = createPointerGestureController({
+    onPinchZoom: (deltaY) => {
+      continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
+    },
+    onOrbit: (dx, dy) => {
       if (continuousCam.getSnapshot().centerBlend > 0.5) {
         continuousCam.orbit(dx * 0.007, -dy * 0.006);
       } else {
         continuousCam.orbit(-dx * 0.007, dy * 0.006);
       }
-      return;
-    }
-    const phase = sm.getState().phase;
-    if (phase === GAME_PHASES.GALAXY_SELECT && galaxySim && performance.now() - lastHoverPickMs > 120) {
-      lastHoverPickMs = performance.now();
-      pickGalaxyMoteAtClientPos(e.clientX, e.clientY, { isHover: true })
+    },
+    shouldHoverPick: () => sm.getState().phase === GAME_PHASES.GALAXY_SELECT && Boolean(galaxySim),
+    onHoverMove: (clientX, clientY) => {
+      pickGalaxyMoteAtClientPos(clientX, clientY, { isHover: true })
         .then((res) => {
           hoverMote = res ? {
             index: res.starSys.bodyIndex,
@@ -1568,27 +1525,18 @@ async function boot() {
           } : null;
         })
         .catch(() => {});
+    },
+    onClick: (clientX, clientY) => {
+      if (lastRenderFrame) handleCanvasClick(clientX, clientY);
+    },
+    onWheelZoom: (deltaY) => {
+      continuousCam.applyWheelDelta(deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
     }
   });
-  function handlePointerEnd(e, allowClick) {
-    activePointers.delete(e.pointerId);
-    if (activePointers.size === 1) {
-      lastPinchDistPx = 0;
-      const rem = activePointers.values().next().value;
-      lastX = rem.x;
-      lastY = rem.y;
-      return;
-    }
-    if (activePointers.size === 0) {
-      if (allowClick && dragging && !dragMoved && lastRenderFrame) {
-        handleCanvasClick(e.clientX, e.clientY);
-      }
-      dragging = false;
-      lastPinchDistPx = 0;
-    }
-  }
-  window.addEventListener('pointerup', (e) => handlePointerEnd(e, true));
-  window.addEventListener('pointercancel', (e) => handlePointerEnd(e, false));
+  canvas.addEventListener('pointerdown', pointerGestures.onPointerDown);
+  window.addEventListener('pointermove', pointerGestures.onPointerMove);
+  window.addEventListener('pointerup', pointerGestures.onPointerUp);
+  window.addEventListener('pointercancel', pointerGestures.onPointerCancel);
   canvas.addEventListener('dblclick', async (e) => {
     if (sm.getState().phase !== GAME_PHASES.GALAXY_SELECT || !galaxySim) return;
     const res = await pickGalaxyMoteAtClientPos(e.clientX, e.clientY, { isHover: false });
@@ -1596,10 +1544,7 @@ async function boot() {
       startNebularGenesis(res.starSys.id);
     }
   });
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    continuousCam.applyWheelDelta(e.deltaY, getWheelZoomBoundsForPhase(sm.getState().phase));
-  }, { passive: false });
+  canvas.addEventListener('wheel', pointerGestures.onWheel, { passive: false });
 
   async function handleCanvasClick(clientX, clientY) {
     if (!lastRenderFrame) return;
@@ -1951,7 +1896,7 @@ async function boot() {
 
     // Gentle orbital camera drift when idle (stops once spiral galaxy settles or hovering a mote!)
     const galSettled = Boolean(galaxySim?.getSettleState()?.settled);
-    if (!dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
+    if (!pointerGestures.getState().dragging && !continuousCam.getSnapshot().isFlying && (phase === GAME_PHASES.BIG_BANG || (phase === GAME_PHASES.GALAXY_SELECT && !galSettled && !hoverMote) || phase === GAME_PHASES.NEBULAR_GENESIS || (phase === GAME_PHASES.SYSTEM_PREVIEW && !planetFocusMode))) {
       continuousCam.orbit(dtS * (phase === GAME_PHASES.BIG_BANG ? 0.035 : (phase === GAME_PHASES.GALAXY_SELECT ? 0.04 : 0.09)), 0);
     }
 

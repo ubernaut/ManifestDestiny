@@ -1,0 +1,114 @@
+// Pure pointer, mouse-wheel, and 2-finger touch pinch gesture controller
+// extracted from src/main.js for clarity and direct unit testing.
+import { computePinchZoomDelta } from './flightInput.js';
+
+export function createPointerGestureController(actions = {}) {
+  const activePointers = new Map();
+  let dragging = false;
+  let dragMoved = false;
+  let lastX = 0;
+  let lastY = 0;
+  let lastPinchDistPx = 0;
+  let lastHoverPickMs = 0;
+
+  function getPinchDist() {
+    if (activePointers.size < 2) return 0;
+    const it = activePointers.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  function onPointerDown(e) {
+    if (!e) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size >= 2) {
+      lastPinchDistPx = getPinchDist();
+      dragMoved = true;
+      return;
+    }
+    dragging = true;
+    dragMoved = false;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }
+
+  function onPointerMove(e) {
+    if (!e) return;
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size >= 2) {
+      const curDist = getPinchDist();
+      const deltaY = computePinchZoomDelta(lastPinchDistPx, curDist);
+      if (deltaY !== 0) {
+        actions.onPinchZoom?.(deltaY);
+      }
+      lastPinchDistPx = curDist;
+      dragMoved = true;
+      return;
+    }
+    if (dragging) {
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (Math.hypot(dx, dy) > 2) dragMoved = true;
+      actions.onOrbit?.(dx, dy);
+      return;
+    }
+    if (actions.shouldHoverPick?.()) {
+      const nowMs = actions.nowMs ? actions.nowMs() : performance.now();
+      if (nowMs - lastHoverPickMs > 120) {
+        lastHoverPickMs = nowMs;
+        actions.onHoverMove?.(e.clientX, e.clientY);
+      }
+    }
+  }
+
+  function handlePointerEnd(e, allowClick) {
+    if (!e) return;
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 1) {
+      lastPinchDistPx = 0;
+      const rem = activePointers.values().next().value;
+      lastX = rem.x;
+      lastY = rem.y;
+      return;
+    }
+    if (activePointers.size === 0) {
+      if (allowClick && dragging && !dragMoved) {
+        actions.onClick?.(e.clientX, e.clientY);
+      }
+      dragging = false;
+      lastPinchDistPx = 0;
+    }
+  }
+
+  function onPointerUp(e) {
+    handlePointerEnd(e, true);
+  }
+
+  function onPointerCancel(e) {
+    handlePointerEnd(e, false);
+  }
+
+  function onWheel(e) {
+    if (!e) return;
+    e.preventDefault?.();
+    actions.onWheelZoom?.(e.deltaY);
+  }
+
+  return Object.freeze({
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onWheel,
+    getState: () => ({
+      dragging,
+      dragMoved,
+      pointerCount: activePointers.size
+    })
+  });
+}

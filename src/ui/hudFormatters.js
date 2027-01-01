@@ -626,17 +626,29 @@ export function formatSphStatusLine(inspectionState) {
   const fullLabel = inspectionState?.status === 'ready'
     ? '3D SPH Geology Ready'
     : (inspectionState?.status === 'computing' ? 'Running 3D SPH...' : 'Analytic Interior');
-  const gStr = (Number(intr?.surfaceGravityMS2) || 0).toFixed(1);
-  const vStr = (Number(intr?.escapeVelKmS) || 0).toFixed(1);
+  const gVal = Math.max(0, Number(intr?.surfaceGravityMS2) || 0);
+  const gStr = gVal < 1 ? gVal.toFixed(2) : gVal.toFixed(1);
+  const vKmS = Math.max(0, Number(intr?.escapeVelKmS) || 0);
+  const vPart = vKmS < 1 ? `${Math.round(vKmS * 1000)} m/s` : `${vKmS.toFixed(1)} km/s`;
+  const titleParts = [`${fullLabel} · g=${gStr} m/s² · v_esc=${vPart}`];
+  if (Number.isFinite(Number(intr?.meanDensityKgM3)) && Number(intr.meanDensityKgM3) > 0) {
+    titleParts.push(`ρ=${(Number(intr.meanDensityKgM3) / 1000).toFixed(2)} g/cm³`);
+  }
+  if (Number.isFinite(Number(intr?.momentOfInertiaFactor)) && Number(intr.momentOfInertiaFactor) > 0) {
+    titleParts.push(`I/MR²=${Number(intr.momentOfInertiaFactor).toFixed(3)}`);
+  }
+  if (Number.isFinite(Number(intr?.coreTempK)) && Number(intr.coreTempK) > 0) {
+    titleParts.push(`T_c=${Math.round(Number(intr.coreTempK))} K`);
+  }
   return {
-    text: `${shortLabel} · g ${gStr} m/s² · v_e ${vStr} km/s`,
-    title: `${fullLabel} · Surface gravity ${gStr} m/s² · Escape velocity ${vStr} km/s`
+    text: `${shortLabel} · g ${gStr} m/s² · v_e ${vPart}`,
+    title: titleParts.join(' · ')
   };
 }
 
 export function formatTectonicsSummaryLine(geology) {
   const fullRegime = String(geology?.tectonicRegime || 'Stagnant-Lid');
-  const shortRegime = fullRegime.replace(/\s+Tectonics$/i, '').trim();
+  const shortRegime = fullRegime.replace(/\s+Tectonics$/i, '').replace(/^Fractured\s+/i, '').trim();
   const plates = Math.max(0, Math.round(Number(geology?.plateCountEst) || 0));
   const volc = Math.max(0, Math.round(Number(geology?.activeVolcanoCount) || 0));
   const plateLabel = plates === 1 ? '1 plate' : `${plates} plates`;

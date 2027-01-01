@@ -47,6 +47,11 @@ export function computeInteriorSummary(bodySpec = {}) {
   const dynamoActive = coreFrac > 0.12 && centralPressureGpa > 12 && !String(bodySpec.planetClass || '').includes('asteroid');
   // Core radius ratio scales roughly as (core mass fraction)^(1/3) adjusted for Fe compression
   const coreRadiusRatio = clamp(Math.pow(coreFrac, 0.34) * 0.88, 0.05, 0.82);
+  // Two-layer hydrostatic Moment-of-Inertia factor I / (M R²)
+  const xc = coreRadiusRatio;
+  const shellTerm = (1 - Math.pow(xc, 5)) / Math.max(1e-6, 1 - Math.pow(xc, 3));
+  const rawMoi = 0.4 * (coreFrac * xc * xc + (1 - coreFrac) * shellTerm);
+  const momentOfInertiaFactor = clamp(rawMoi * (1 - 0.32 * envelopeFrac), 0.18, 0.40);
 
   // Deterministic hydrostatic radial pressure & temperature curve (16 samples: r=0 core -> r=R surface)
   const surfTempK = Math.max(30, Number(bodySpec.tempK) || 250);
@@ -69,6 +74,7 @@ export function computeInteriorSummary(bodySpec = {}) {
     centralPressureGpa,
     coreTempK,
     coreRadiusRatio,
+    momentOfInertiaFactor,
     dynamoActive,
     radialProfile: Object.freeze(radialProfile),
     layers: Object.freeze({

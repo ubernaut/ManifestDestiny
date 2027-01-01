@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeColonyProgression, formatPowerW } from '../../src/core/colonyProgression.js';
 import { buildColonySnapshot, buildDebugStateSnapshot } from '../../src/core/sessionHelpers.js';
+import { computeInteriorSummary } from '../../src/sim/planetInspectionSim.js';
 import { formatColonyMetricsLines, formatSphStatusLine, formatTectonicsSummaryLine } from '../../src/ui/hudFormatters.js';
 
 test('formatPowerW renders SI prefixes cleanly from W to PW', () => {
@@ -113,6 +114,40 @@ test('formatSphStatusLine stays single-line with full tooltip across ready, comp
   const analytic = formatSphStatusLine({ status: 'analytic-only', interior: { surfaceGravityMS2: 9.8, escapeVelKmS: 11.2 } });
   assert.equal(analytic.text, 'Interior · g 9.8 m/s² · v_e 11.2 km/s');
   assert.ok(analytic.text.length <= 39);
+
+  const microG = formatSphStatusLine({
+    status: 'ready',
+    interior: { surfaceGravityMS2: 0.08, escapeVelKmS: 0.085, meanDensityKgM3: 6290, momentOfInertiaFactor: 0.342, coreTempK: 300 }
+  });
+  assert.equal(microG.text, 'SPH Ready · g 0.08 m/s² · v_e 85 m/s');
+  assert.ok(microG.text.length <= 39);
+  assert.match(microG.title, /ρ=6\.29 g\/cm³/);
+  assert.match(microG.title, /I\/MR²=0\.342/);
+  assert.match(microG.title, /T_c=300 K/);
+});
+
+test('computeInteriorSummary yields physically bounded hydrostatic I/MR² moment-of-inertia factor', () => {
+  const earth = computeInteriorSummary({
+    radiusM: 6.371e6,
+    massKg: 5.972e24,
+    coalescedComposition: { feFrac: 0.32, silicateFrac: 0.65, h2oIceFrac: 0.03 }
+  });
+  const homAst = computeInteriorSummary({
+    radiusM: 45_000,
+    massKg: 2.4e18,
+    planetClass: 'rocky-asteroid',
+    coalescedComposition: { feFrac: 0.05, silicateFrac: 0.85, h2oIceFrac: 0.10 }
+  });
+  const jupiter = computeInteriorSummary({
+    radiusM: 7.149e7,
+    massKg: 1.898e27,
+    planetClass: 'gas-giant',
+    coalescedComposition: { feFrac: 0.05, silicateFrac: 0.05, gasEnvelopeFrac: 0.90 }
+  });
+  assert.ok(earth.momentOfInertiaFactor >= 0.18 && earth.momentOfInertiaFactor <= 0.40);
+  assert.ok(earth.momentOfInertiaFactor < 0.37, `Expected differentiated Earth two-layer I/MR² < 0.37, got ${earth.momentOfInertiaFactor}`);
+  assert.ok(homAst.momentOfInertiaFactor > earth.momentOfInertiaFactor, `Expected homogeneous asteroid (${homAst.momentOfInertiaFactor}) > Earth (${earth.momentOfInertiaFactor})`);
+  assert.ok(jupiter.momentOfInertiaFactor < 0.33, `Expected gas giant I/MR² < 0.33, got ${jupiter.momentOfInertiaFactor}`);
 });
 
 test('formatTectonicsSummaryLine strips redundant Tectonics suffix and handles singular counts', () => {
@@ -124,6 +159,11 @@ test('formatTectonicsSummaryLine strips redundant Tectonics suffix and handles s
   const single = formatTectonicsSummaryLine({ tectonicRegime: 'Mobile-Lid Plate Tectonics', plateCountEst: 1, activeVolcanoCount: 3 });
   assert.equal(single.text, 'Mobile-Lid Plate · 1 plate · 🔥 3');
   assert.equal(single.title, 'Mobile-Lid Plate Tectonics · 1 plate · 3 active volcanoes');
+
+  const rubble = formatTectonicsSummaryLine({ tectonicRegime: 'Fractured Rubble-Pile Crust', plateCountEst: 1, activeVolcanoCount: 0 });
+  assert.equal(rubble.text, 'Rubble-Pile Crust · 1 plate · 🔥 0');
+  assert.ok(rubble.text.length <= 39);
+  assert.equal(rubble.title, 'Fractured Rubble-Pile Crust · 1 plate · 0 active volcanoes');
 });
 
 test('formatColonyMetricsLines fits high counts cleanly into two compact lines', () => {
