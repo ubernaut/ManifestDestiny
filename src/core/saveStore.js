@@ -63,7 +63,8 @@ export function serializeSaveState({
   childProbes = [],
   coreAssays = [],
   exploredBodyKeys = [],
-  landedBodyKeys = []
+  landedBodyKeys = [],
+  callsign = null
 } = {}) {
   const payload = {
     version: SAVE_VERSION,
@@ -97,7 +98,8 @@ export function serializeSaveState({
       }))
       : [],
     exploredBodyKeys: Array.isArray(exploredBodyKeys) ? exploredBodyKeys.slice(0, 128).map(String) : [],
-    landedBodyKeys: Array.isArray(landedBodyKeys) ? landedBodyKeys.slice(0, 64).map(String) : []
+    landedBodyKeys: Array.isArray(landedBodyKeys) ? landedBodyKeys.slice(0, 64).map(String) : [],
+    callsign: callsign ? String(callsign).trim().slice(0, 24) : null
   };
   return payload;
 }
@@ -137,7 +139,8 @@ export function loadGameState(storage = globalThis.localStorage) {
       childProbes: Array.isArray(parsed.childProbes) ? parsed.childProbes : [],
       coreAssays: Array.isArray(parsed.coreAssays) ? parsed.coreAssays : [],
       exploredBodyKeys: Array.isArray(parsed.exploredBodyKeys) ? parsed.exploredBodyKeys.slice(0, 128).map(String) : [],
-      landedBodyKeys: Array.isArray(parsed.landedBodyKeys) ? parsed.landedBodyKeys.slice(0, 64).map(String) : []
+      landedBodyKeys: Array.isArray(parsed.landedBodyKeys) ? parsed.landedBodyKeys.slice(0, 64).map(String) : [],
+      callsign: parsed.callsign ? String(parsed.callsign).trim().slice(0, 24) : null
     };
   } catch {
     return null;

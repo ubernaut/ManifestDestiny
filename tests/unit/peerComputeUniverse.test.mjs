@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createInMemoryUniverseBus,
-  createPeerComputeUniverse
+  createPeerComputeUniverse,
+  sanitizeCallsign,
+  sanitizeRoomId
 } from '../../src/net/peerComputeUniverse.js';
 import { selectMostPopulatedSpiralGalaxy } from '../../src/net/universePresence.js';
 import { formatPeerSyncTooltip } from '../../src/ui/hudController.js';
@@ -145,4 +147,36 @@ test('formatPeerSyncTooltip renders pending, just now, seconds, and minutes clea
   assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 99_500 }, 100_000), /Sync #7 \(just now\)/);
   assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 86_000 }, 100_000), /Sync #7 \(14s ago\)/);
   assert.match(formatPeerSyncTooltip({ ...base, lastSyncAtMs: 120_000 }, 300_000), /Sync #7 \(3m ago\)/);
+});
+
+test('sanitizeCallsign, sanitizeRoomId, and setCallsign update presence and comms across peers', async () => {
+  assert.equal(sanitizeCallsign('  Voyager\t\x00  7  '), 'Voyager 7');
+  assert.equal(sanitizeCallsign('   '), '');
+  assert.equal(sanitizeCallsign('A'.repeat(40)).length, 24);
+
+  assert.equal(sanitizeRoomId('  My Room / #1!!  '), 'My-Room-1');
+  assert.equal(sanitizeRoomId('---'), '');
+  assert.equal(sanitizeRoomId('r'.repeat(64)).length, 48);
+
+  const bus = createInMemoryUniverseBus();
+  const peerA = createPeerComputeUniverse({ peerId: 'p-cs-a', callsign: 'Alpha', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  const peerB = createPeerComputeUniverse({ peerId: 'p-cs-b', callsign: 'Beta', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  await Promise.all([peerA.start(), peerB.start()]);
+
+  const updated = peerA.setCallsign('  Voyager-7  ');
+  assert.equal(updated, 'Voyager-7');
+  assert.equal(peerA.callsign, 'Voyager-7');
+  assert.equal(peerA.getCallsign(), 'Voyager-7');
+  assert.equal(peerA.getSnapshot().callsign, 'Voyager-7');
+  assert.equal(peerB.getSnapshot().presence['p-cs-a'].callsign, 'Voyager-7');
+
+  // Empty callsign leaves existing value intact
+  assert.equal(peerA.setCallsign('   '), 'Voyager-7');
+
+  peerA.publishComms({ text: 'Callsign check', kind: 'chat' });
+  const msg = peerB.getSnapshot().comms.find((m) => m.text === 'Callsign check');
+  assert.ok(msg);
+  assert.equal(msg.callsign, 'Voyager-7');
+
+  await Promise.all([peerA.stop(), peerB.stop()]);
 });

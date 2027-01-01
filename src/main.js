@@ -51,7 +51,7 @@ import {
   stepProbePhysics,
   stepResourceHarvesting
 } from './sim/probePhysics.js';
-import { createPeerComputeUniverse } from './net/peerComputeUniverse.js';
+import { createPeerComputeUniverse, sanitizeCallsign, sanitizeRoomId } from './net/peerComputeUniverse.js';
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
 import {
   buildSpaceMiningBeamPrimitives,
@@ -181,7 +181,8 @@ async function boot() {
   const inventory = createElementalInventory({}, { maxCapacityKg: 60_000 });
   const renderer = createUnified40OomRenderer(device, canvas);
   const reticles = createReticleOverlay(reticleCanvas);
-  const net = createPeerComputeUniverse({ roomId: customRoom, enableNodeKernel: true, enableBroadcastChannel: true });
+  const initialCallsign = urlParams.get('callsign') || savedState?.callsign || null;
+  const net = createPeerComputeUniverse({ roomId: customRoom, callsign: initialCallsign, enableNodeKernel: true, enableBroadcastChannel: true });
   const planetInspector = createPlanetInspectionManager(device);
   const childFleet = createChildProbeFleet();
   const audio = createAudioSynth();
@@ -305,7 +306,8 @@ async function boot() {
       childProbes: childFleet.listProbes(),
       coreAssays: discoveredAssays,
       exploredBodyKeys: [...exploredBodyKeys],
-      landedBodyKeys: [...landedBodyKeys]
+      landedBodyKeys: [...landedBodyKeys],
+      callsign: net.callsign
     });
   }
 
@@ -1137,6 +1139,21 @@ async function boot() {
         navigator.clipboard?.writeText(u.toString()).catch(() => {});
         hudRef?.showToast(`Invite link copied for ${activeGalaxy?.name || 'universe'}!`, 'success');
       },
+      onSetCallsign: (raw) => {
+        const clean = sanitizeCallsign(raw);
+        if (!clean) return;
+        const updated = net.setCallsign(clean);
+        persistProgressNow();
+        hudRef?.showToast(`Callsign updated to ${updated}`, 'success', 2400);
+        hudRef?.update(buildHudContext(true));
+      },
+      onSwitchRoom: (raw) => {
+        const slug = sanitizeRoomId(raw);
+        const u = new URL(window.location.href);
+        if (slug) u.searchParams.set('room', slug);
+        else u.searchParams.delete('room');
+        window.location.href = u.toString();
+      },
       onToggleMute: () => {
         const next = !audio.isMuted();
         audio.setMuted(next);
@@ -1348,6 +1365,7 @@ async function boot() {
       hud.toggleHelpModal();
     } else if (e.code === 'Escape') {
       hud.setHelpVisible(false);
+      hud.setMeshPopoverVisible?.(false);
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));

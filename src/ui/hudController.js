@@ -123,7 +123,88 @@ export function createHudController({
   inviteBtn.dataset.testid = 'copy-invite';
   inviteBtn.style.padding = '3px 7px';
   inviteBtn.style.fontSize = '10px';
-  inviteBtn.addEventListener('click', () => callbacks.onCopyInvite?.());
+  inviteBtn.addEventListener('click', () => {
+    if (meshPopover.classList.contains('hidden')) {
+      callbacks.onCopyInvite?.();
+      setMeshPopoverVisible(true);
+    } else {
+      setMeshPopoverVisible(false);
+    }
+  });
+  const meshPopover = el('div', 'mesh-popover hidden');
+  meshPopover.dataset.testid = 'mesh-popover';
+  const meshHead = el('div', '');
+  meshHead.style.display = 'flex';
+  meshHead.style.justifyContent = 'space-between';
+  meshHead.style.alignItems = 'center';
+  const meshTitle = el('span', 'metric-val', 'PeerCompute Mesh');
+  meshTitle.style.fontSize = '11px';
+  const meshCloseBtn = el('button', 'btn', '×');
+  meshCloseBtn.dataset.testid = 'mesh-popover-close';
+  meshCloseBtn.style.padding = '1px 6px';
+  meshCloseBtn.style.fontSize = '11px';
+  meshCloseBtn.addEventListener('click', () => setMeshPopoverVisible(false));
+  meshHead.append(meshTitle, meshCloseBtn);
+  const meshMetaEl = el('div', 'item-sub', '');
+  const callsignRow = el('div', 'field-row');
+  callsignRow.style.gridTemplateColumns = '1fr auto';
+  const meshCallsignInput = document.createElement('input');
+  meshCallsignInput.type = 'text';
+  meshCallsignInput.maxLength = 24;
+  meshCallsignInput.placeholder = 'Callsign...';
+  meshCallsignInput.dataset.testid = 'mesh-callsign-input';
+  const meshCallsignSave = el('button', 'btn primary', 'Save');
+  meshCallsignSave.dataset.testid = 'mesh-callsign-save';
+  meshCallsignSave.style.padding = '3px 8px';
+  meshCallsignSave.style.fontSize = '10.5px';
+  const doSaveCallsign = () => callbacks.onSetCallsign?.(meshCallsignInput.value);
+  meshCallsignSave.addEventListener('click', doSaveCallsign);
+  meshCallsignInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') doSaveCallsign();
+  });
+  callsignRow.append(meshCallsignInput, meshCallsignSave);
+
+  const roomRow = el('div', 'field-row');
+  roomRow.style.gridTemplateColumns = '1fr auto';
+  const meshRoomInput = document.createElement('input');
+  meshRoomInput.type = 'text';
+  meshRoomInput.maxLength = 48;
+  meshRoomInput.placeholder = 'Universe room...';
+  meshRoomInput.dataset.testid = 'mesh-room-input';
+  const meshRoomJoin = el('button', 'btn', 'Join');
+  meshRoomJoin.dataset.testid = 'mesh-room-join';
+  meshRoomJoin.style.padding = '3px 8px';
+  meshRoomJoin.style.fontSize = '10.5px';
+  const doJoinRoom = () => callbacks.onSwitchRoom?.(meshRoomInput.value);
+  meshRoomJoin.addEventListener('click', doJoinRoom);
+  meshRoomInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') doJoinRoom();
+  });
+  roomRow.append(meshRoomInput, meshRoomJoin);
+
+  const meshActions = el('div', 'btn-row');
+  const meshCopyBtn = el('button', 'btn', 'Copy Invite');
+  meshCopyBtn.dataset.testid = 'mesh-copy-invite';
+  meshCopyBtn.style.padding = '3px 7px';
+  meshCopyBtn.style.fontSize = '10.5px';
+  meshCopyBtn.addEventListener('click', () => callbacks.onCopyInvite?.());
+  const meshSyncBtn = el('button', 'btn', 'Sync Now');
+  meshSyncBtn.dataset.testid = 'mesh-force-sync';
+  meshSyncBtn.style.padding = '3px 7px';
+  meshSyncBtn.style.fontSize = '10.5px';
+  meshSyncBtn.addEventListener('click', () => callbacks.onForceMeshSync?.());
+  meshActions.append(meshCopyBtn, meshSyncBtn);
+  meshPopover.append(meshHead, meshMetaEl, callsignRow, roomRow, meshActions);
+
+  function setMeshPopoverVisible(visible) {
+    const show = Boolean(visible);
+    meshPopover.classList.toggle('hidden', !show);
+    if (show && lastNetSnap) {
+      meshCallsignInput.value = lastNetSnap.callsign || '';
+      meshRoomInput.value = lastNetSnap.roomId || '';
+      meshMetaEl.textContent = `${lastNetSnap.transportMode} · ${lastNetSnap.activePeerCount} online · Sync #${lastNetSnap.syncCount || 0}`;
+    }
+  }
   const muteBtn = el('button', 'btn', '🔊');
   muteBtn.dataset.testid = 'toggle-mute';
   muteBtn.style.padding = '3px 7px';
@@ -144,7 +225,7 @@ export function createHudController({
   helpBtn.style.fontSize = '10px';
   helpBtn.setAttribute('aria-label', 'Open controls and physics guide');
   helpBtn.addEventListener('click', () => toggleHelpModal());
-  netPill.append(netDot, netText, inviteBtn, muteBtn, helpBtn, resetBtn);
+  netPill.append(netDot, netText, inviteBtn, muteBtn, helpBtn, resetBtn, meshPopover);
   topbar.append(brand, telemetry, netPill);
 
   const middle = el('div', 'hud-middle');
@@ -386,6 +467,7 @@ export function createHudController({
   let starSortMode = 'default';
   let lastNetTooltipUpdateMs = 0;
   let lastNetTooltipSig = '';
+  let lastNetSnap = null;
 
   function renderGalaxyPanels({ galaxies, activeGalaxy, starSystems, selectedStarId, countsByGalaxy, countsBySystem, galaxySettle, colony, assays }) {
     leftPanel.replaceChildren();
@@ -1242,6 +1324,7 @@ export function createHudController({
     document.getElementById('md-metric-scale').textContent = formatSiLengthM(scaleChart.workingScaleM);
     document.getElementById('md-metric-regime').textContent = scaleChart.regimeLabel;
 
+    lastNetSnap = netSnap;
     const online = netSnap.transportMode === 'p2p-mesh' || netSnap.transportMode === 'relay-online' || netSnap.transportMode === 'local-broadcast';
     netDot.className = `net-dot${online ? ' online' : ''}`;
     netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
@@ -1251,6 +1334,9 @@ export function createHudController({
       lastNetTooltipSig = netTooltipSig;
       lastNetTooltipUpdateMs = nowWallMs;
       netText.title = formatPeerSyncTooltip(netSnap, nowWallMs);
+    }
+    if (!meshPopover.classList.contains('hidden')) {
+      meshMetaEl.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online · Sync #${netSnap.syncCount || 0}`;
     }
 
     // Update 40-OOM Scale Ladder active pill & enablement
@@ -1498,6 +1584,7 @@ export function createHudController({
     showToast,
     clearToast,
     toggleHelpModal,
-    setHelpVisible
+    setHelpVisible,
+    setMeshPopoverVisible
   });
 }

@@ -183,6 +183,23 @@ export function shouldAcceptCrdtWrite(ns, prevVal, nextVal) {
   return String(nextVal.peerId ?? nextVal.ownerPeerId ?? '') >= String(prevVal.peerId ?? prevVal.ownerPeerId ?? '');
 }
 
+export function sanitizeCallsign(raw) {
+  return String(raw ?? '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24);
+}
+
+export function sanitizeRoomId(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+}
+
 function generatePeerId() {
   const rand = Math.random().toString(36).slice(2, 10);
   return `vn-${Date.now().toString(36)}-${rand}`;
@@ -199,7 +216,7 @@ export function createPeerComputeUniverse({
   nowFn = () => Date.now(),
   onChange = null
 } = {}) {
-  const displayCallsign = callsign || `Probe-${peerId.slice(-4).toUpperCase()}`;
+  let displayCallsign = sanitizeCallsign(callsign) || `Probe-${peerId.slice(-4).toUpperCase()}`;
   const state = {
     presence: {},
     claims: {},
@@ -643,9 +660,20 @@ export function createPeerComputeUniverse({
     }
   }
 
+  function setCallsign(nextRaw) {
+    const clean = sanitizeCallsign(nextRaw);
+    if (!clean) return displayCallsign;
+    displayCallsign = clean;
+    localPresence = { ...localPresence, callsign: displayCallsign };
+    publishPresence({ callsign: displayCallsign });
+    return displayCallsign;
+  }
+
   return Object.freeze({
     peerId,
-    callsign: displayCallsign,
+    get callsign() { return displayCallsign; },
+    getCallsign: () => displayCallsign,
+    setCallsign,
     start,
     stop,
     publishPresence,

@@ -62,6 +62,12 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
     window.__manifestDestiny.approachAndHarvestFast(10_000);
   });
 
+  // Update Tab A callsign live via the Invite / PeerCompute Mesh popover
+  await pageA.getByTestId('copy-invite').click();
+  await pageA.getByTestId('mesh-callsign-input').fill('Voyager-7');
+  await pageA.getByTestId('mesh-callsign-save').click();
+  await pageA.getByTestId('mesh-popover-close').click();
+
   // Now open Tab B in the SAME room and warp to 16.0 Gyr — it MUST automatically select `gal-spiral-1`!
   const pageB = await context.newPage();
   watchPage(pageB, 'tabB');
@@ -76,11 +82,12 @@ test('two-tab live PeerCompute sync: Tab B auto-selects most populated spiral ga
   const stateB = await pageB.evaluate(() => window.__manifestDestiny.getState());
   expect(stateB.activeGalaxy).toBe('gal-spiral-1');
   expect(stateB.net.activePeerCount).toBeGreaterThanOrEqual(2);
+  expect(Object.values(stateB.net.presence || {}).some((p) => p.callsign === 'Voyager-7')).toBe(true);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Orbital Relay')).toBe(true);
   expect(Object.values(stateB.net.structures).some((s) => s.name === 'PeerA Surface Outpost' && Array.isArray(s.surfacePosXZ) && s.bodyId)).toBe(true);
   expect(Object.values(stateB.net.assays || {}).some((a) => a.mineralName === 'Ilmenite Oxide Vein')).toBe(true);
   expect(Object.values(stateB.net.depletions).some((kg) => kg > 0)).toBe(true);
-  expect((stateB.net.comms || []).some((m) => m.text === 'Hello from Peer A')).toBe(true);
+  expect((stateB.net.comms || []).some((m) => m.text === 'Hello from Peer A' && m.callsign === 'Voyager-7')).toBe(true);
   await pageB.screenshot({ path: `${shotDir}/10-multiplayer-two-tabs.png` });
 
   await pageA.close();
