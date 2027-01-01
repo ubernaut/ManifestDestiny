@@ -1,11 +1,11 @@
-// Manifest Destiny — Main Game Orchestrator
+// Manifest Destiny — Main Game Orchestrator (Milestone 3)
 // Full first-principles WebGPU rewrite inside ULG2's 40-OOM Workshop environment:
 //   BIG_BANG (0 -> 16.0 Gyr FLRW TreePM expansion & CMB cooling)
 //     -> GALAXY_SELECT (auto-focused on most populated spiral galaxy via PeerCompute)
 //     -> NEBULAR_GENESIS (realtime GPU protoplanetary disk coalescence)
-//     -> SYSTEM_PREVIEW (cooled planets, click to inspect, or back out to galaxy!)
-//     -> PROBE_PLAY (VNProbe Newtonian flight & mass-conserving elemental harvesting)
-//     <-> WORKSHOP_BUILD (resource-gated ULG2 Workshop PBR building & multiphysics!)
+//     -> SYSTEM_PREVIEW (cooled planets, 3D SPH geology, spectrograph, focus tracking, back-out!)
+//     -> PROBE_PLAY (multi-part 3D VNProbe, mining laser + sparks, PeerCompute live peers/structures)
+//     <-> WORKSHOP_BUILD (resource-gated ULG2 Workshop PBR, isotopes, Wings3D, live multiphysics!)
 
 import {
   AU_M,
@@ -24,6 +24,7 @@ import { createCosmologySim } from './sim/cosmologySim.js';
 import { createGalaxySim } from './sim/galaxySim.js';
 import { createNebularGenesisSim } from './sim/nebularGenesisSim.js';
 import { createSolarSystemSim } from './sim/solarSystemSim.js';
+import { createPlanetInspectionManager } from './sim/planetInspectionSim.js';
 import {
   bodyPositionM,
   createProbeState,
@@ -34,6 +35,8 @@ import { createPeerComputeUniverse } from './net/peerComputeUniverse.js';
 import { createUnified40OomRenderer } from './render/unified40OomRenderer.js';
 import { pickNearestCandidate, rayFromCameraScreen } from './render/picking.js';
 import { createHudController } from './ui/hudController.js';
+import { stepSmoothOrbitTrackingTarget } from '@ulg/src/demos/ulgWorkshopRenderer.js';
+import { resolveWorkshopMaterial } from '@ulg/src/runtime/unified/workshopMaterialPhysics.js';
 import { clamp } from './core/deterministicRng.js';
 
 function showWebGpuFallback(message) {
@@ -63,7 +66,6 @@ function buildOrbitRingVerts(radius, color = [0.35, 0.58, 0.92, 0.34], segs = 96
 }
 
 function auToSceneRadius(aAu) {
-  // Smooth nonlinear mapping so inner rocky planets and outer giants are both clickable
   const r = Math.max(0.0, Number(aAu) || 0);
   if (r <= 0.001) return 0;
   return 1.35 + Math.pow(r, 0.58) * 3.1;
@@ -85,13 +87,43 @@ function starVisualColor(tempK) {
   return [0.66, 0.82, 1.0];
 }
 
+function appendAssemblyBoxes(partBoxes, origin, parts, visualScale = 0.24, tintOverride = null) {
+  for (let i = 0; i < Math.min(24, parts.length); i += 1) {
+    const p = parts[i];
+    let color = tintOverride;
+    if (!color) {
+      try {
+        const mat = resolveWorkshopMaterial(p.material, p.isotope, p.polytopeId);
+        color = Array.isArray(mat.albedoLinear)
+          ? [clamp(mat.albedoLinear[0] * 1.4, 0.15, 1.0), clamp(mat.albedoLinear[1] * 1.4, 0.15, 1.0), clamp(mat.albedoLinear[2] * 1.4, 0.15, 1.0)]
+          : [0.65, 0.72, 0.82];
+      } catch {
+        color = [0.65, 0.72, 0.82];
+      }
+    }
+    const sx = Math.max(0.05, Number(p.scale?.[0]) || 0.2) * visualScale;
+    const sy = Math.max(0.05, Number(p.scale?.[1]) || 0.2) * visualScale;
+    const sz = Math.max(0.05, Number(p.scale?.[2]) || 0.2) * visualScale;
+    partBoxes.push({
+      pos: [
+        origin[0] + (Number(p.pos?.[0]) || 0) * visualScale,
+        origin[1] + (Number(p.pos?.[1]) || 0) * visualScale,
+        origin[2] + (Number(p.pos?.[2]) || 0) * visualScale
+      ],
+      scale: [sx, sy, sz],
+      color,
+      emissive: p.coilCurrentA > 100 ? 0.35 : 0.1
+    });
+  }
+}
+
 async function boot() {
   const canvas = document.getElementById('md-canvas');
   const hudRoot = document.getElementById('md-hud');
   if (!canvas || !hudRoot) return;
 
   if (!navigator.gpu) {
-    showWebGpuFallback('Manifest Destiny runs real-time ULG2 WebGPU astrophysics & Workshop shaders. Please use a WebGPU-capable browser (Chrome, Edge, Safari 26+, or Firefox with WebGPU).');
+    showWebGpuFallback('Manifest Destiny runs real-time ULG2 WebGPU astrophysics & Workshop shaders. Please use a WebGPU-capable browser.');
     return;
   }
 
@@ -121,14 +153,13 @@ async function boot() {
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
 
-  // --- Core state ---
   const sm = createGameStateMachine({ phase: GAME_PHASES.BIG_BANG });
   const scaleBridge = createScaleBridge40Oom({ initialScaleM: SCALE_BANDS_M.cosmicWeb });
   const inventory = createElementalInventory({}, { maxCapacityKg: 60_000 });
   const renderer = createUnified40OomRenderer(device, canvas);
   const net = createPeerComputeUniverse({ enableNodeKernel: true, enableBroadcastChannel: true });
+  const planetInspector = createPlanetInspectionManager(device);
 
-  // Active simulation instances (disposed cleanly on transition)
   const cosmologySim = createCosmologySim(device, { seed: UNIVERSE_SEED });
   let galaxySim = null;
   let nebularSim = null;
@@ -144,12 +175,20 @@ async function boot() {
   let camPitch = 0.44;
   let camDist = 20.0;
   let camTarget = [0, 0, 0];
+  let smoothTargetVel = [0, 0, 0];
+  let prevDesiredTarget = [0, 0, 0];
+  let planetFocusMode = false;
+  let followProbeCamera = false;
+  let selectedWorkshopGizmoPos = null;
 
   const workshopBridge = createWorkshopCoreBridge({
     device,
     inventory,
     initialAssembly: createStarterVnProbeAssembly(),
     onAssemblyChanged: () => {
+      if (sm.getState().phase === GAME_PHASES.WORKSHOP_BUILD) {
+        camDist = Math.max(5.2, workshopBridge.getAssemblyBoundR() * 2.55);
+      }
       workshopUi?.render();
       hudRef?.update(buildHudContext(true));
     },
@@ -171,17 +210,34 @@ async function boot() {
     inventory,
     onReturnToFlight: () => {
       workshopBridge.stopLivePhysicsTest();
+      selectedWorkshopGizmoPos = null;
       sm.transition(GAME_PHASES.PROBE_PLAY);
       scaleBridge.setTargetScaleM(SCALE_BANDS_M.system * 0.4);
-      camDist = 18.0;
+      camDist = followProbeCamera ? 5.2 : 18.0;
       hudRef?.update(buildHudContext(true));
+    },
+    onSelectPart: (_idx, part) => {
+      selectedWorkshopGizmoPos = part?.pos ? [...part.pos] : null;
     },
     showToast: (msg, kind, ms) => hudRef?.showToast(msg, kind, ms)
   });
 
+  function triggerBodyInspection(bodyId) {
+    if (!systemSim) return;
+    const body = systemSim.getBodyById(bodyId);
+    if (!body) return;
+    planetInspector.inspectBody(body, {
+      onReady: () => {
+        hudRef?.update(buildHudContext(true));
+      }
+    });
+  }
+
   function enterGalaxySelect(preferredGalaxyId = null) {
     if (nebularSim) { nebularSim.dispose(); nebularSim = null; }
     if (systemSim) { systemSim.dispose(); systemSim = null; }
+    planetFocusMode = false;
+    followProbeCamera = false;
     const allGalaxies = cosmologySim.getGalaxies();
     const spiralPick = net.chooseMostPopulatedSpiralGalaxy(allGalaxies);
     const chosen = (preferredGalaxyId && allGalaxies.find((g) => g.id === preferredGalaxyId))
@@ -218,7 +274,7 @@ async function boot() {
       phase: GAME_PHASES.GALAXY_SELECT
     });
     hudRef?.showToast(
-      `16.0 Gyr reached — auto-selected spiral galaxy ${activeGalaxy.name} (${spiralPick?.playerCount || 0} players)`,
+      `16.0 Gyr reached — spiral galaxy ${activeGalaxy.name} (${spiralPick?.playerCount || 0} other players)`,
       'success'
     );
     hudRef?.update(buildHudContext(true));
@@ -256,6 +312,7 @@ async function boot() {
     if (systemSim) systemSim.dispose();
     systemSim = createSolarSystemSim(device, synth);
     const defaultBody = systemSim.getBodies().find((b) => !b.isStar) || systemSim.getBodies()[0];
+    planetFocusMode = false;
     sm.transition(GAME_PHASES.SYSTEM_PREVIEW, {
       selectedBodyId: defaultBody?.id || null
     });
@@ -263,6 +320,7 @@ async function boot() {
     camTarget = [0, 0, 0];
     camDist = 24.0;
     camPitch = 0.52;
+    if (defaultBody) triggerBodyInspection(defaultBody.id);
     hudRef?.update(buildHudContext(true));
   }
 
@@ -279,10 +337,18 @@ async function boot() {
     });
     const sysSum = systemSim.getSystemSummary();
     net.claimSystem(sysSum.systemId, activeGalaxy?.id);
+    planetFocusMode = false;
     sm.transition(GAME_PHASES.PROBE_PLAY, { selectedBodyId: body.id });
     scaleBridge.setTargetScaleM(SCALE_BANDS_M.probe * 10);
     camDist = 16.0;
     camPitch = 0.42;
+    net.publishPresence({
+      galaxyId: activeGalaxy?.id,
+      systemId: sysSum.systemId,
+      bodyId: body.id,
+      probePosM: [...probeState.posM],
+      phase: GAME_PHASES.PROBE_PLAY
+    });
     hudRef?.showToast(`VNProbe deployed in orbit of ${body.name}`, 'success');
     hudRef?.update(buildHudContext(true));
   }
@@ -316,6 +382,17 @@ async function boot() {
       onSelectBody: (bodyId) => {
         sm.updateSelection({ selectedBodyId: bodyId });
         probeState.targetBodyId = bodyId;
+        triggerBodyInspection(bodyId);
+        hudRef?.update(buildHudContext(true));
+      },
+      onTogglePlanetFocus: () => {
+        planetFocusMode = !planetFocusMode;
+        camDist = planetFocusMode ? 2.8 : 24.0;
+        hudRef?.update(buildHudContext(true));
+      },
+      onToggleProbeCamera: () => {
+        followProbeCamera = !followProbeCamera;
+        camDist = followProbeCamera ? 4.8 : 16.0;
         hudRef?.update(buildHudContext(true));
       },
       onDeployProbe: (bodyId) => {
@@ -328,7 +405,6 @@ async function boot() {
       onToggleMining: () => {
         probeState.miningActive = !probeState.miningActive;
         if (probeState.miningActive) {
-          // Ensure probe is close enough when toggling harvest from orbit
           const target = systemSim?.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId);
           if (target) {
             const tp = bodyPositionM(target);
@@ -346,7 +422,7 @@ async function boot() {
         sm.transition(GAME_PHASES.WORKSHOP_BUILD);
         scaleBridge.setTargetScaleM(SCALE_BANDS_M.probe);
         camTarget = [0, 0.1, 0];
-        camDist = 5.6;
+        camDist = Math.max(5.6, workshopBridge.getAssemblyBoundR() * 2.55);
         camPitch = 0.36;
         camYaw = 0.72;
         workshopUi.render();
@@ -379,6 +455,9 @@ async function boot() {
       selectedBodyId: state.selectedBodyId,
       systemSummary: systemSim?.getSystemSummary() || null,
       coolingProgress: systemSim?.getCoolingProgress() ?? 1,
+      planetFocusMode,
+      followProbeCamera,
+      inspectionState: planetInspector.getState(),
       probeState,
       capabilities: workshopBridge.getCapabilities(),
       inventorySnap: inventory.snapshot(),
@@ -386,7 +465,6 @@ async function boot() {
     };
   }
 
-  // --- Controls ---
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
@@ -471,15 +549,14 @@ async function boot() {
       if (hit) {
         sm.updateSelection({ selectedBodyId: hit.id });
         probeState.targetBodyId = hit.id;
+        triggerBodyInspection(hit.id);
         hud.update(buildHudContext(true));
       }
     }
   }
 
-  // Start PeerCompute universe networking asynchronously (never blocks boot!)
   net.start().catch(() => {});
 
-  // Expose debug/test handle
   window.__manifestDestiny = {
     getState: () => ({
       sm: sm.getState(),
@@ -488,14 +565,27 @@ async function boot() {
       system: systemSim?.getSystemSummary() || null,
       activeGalaxy: activeGalaxy?.id || null,
       coolingProgress: systemSim?.getCoolingProgress() ?? 0,
+      inspection: planetInspector.getState(),
       probe: { ...probeState, posM: [...probeState.posM], velMS: [...probeState.velMS] },
       inventory: inventory.snapshot(),
       workshopParts: workshopBridge.getAssembly().parts.length,
+      workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
+      workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
       capabilities: workshopBridge.getCapabilities(),
       net: net.getSnapshot()
     }),
     skipBigBang: async () => { await cosmologySim.skipTo16Gyr(); enterGalaxySelect(); },
     completeNebula: async () => { if (nebularSim) { await nebularSim.completeNow(); enterSystemPreview(); } },
+    selectGalaxy: (galId) => enterGalaxySelect(galId),
+    publishTestStructure: (name = 'Orbital Beacon Relay') => {
+      const sys = systemSim?.getSystemSummary();
+      return net.publishStructure(`beacon-${Date.now().toString(36)}`, {
+        systemId: sys?.systemId || 'unknown',
+        galaxyId: activeGalaxy?.id || 'gal-spiral-0',
+        name,
+        posM: [...probeState.posM]
+      });
+    },
     approachAndHarvestFast: (kgTarget = 20_000) => {
       if (!systemSim) return false;
       const body = systemSim.getBodyById(probeState.targetBodyId || sm.getState().selectedBodyId) || systemSim.getBodies().find((b) => !b.isStar);
@@ -535,9 +625,29 @@ async function boot() {
     scaleBridge.step(dtS);
     const phase = sm.getState().phase;
 
-    // Gentle auto-orbit in showcase phases when not dragging
     if (!dragging && (phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.GALAXY_SELECT || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.SYSTEM_PREVIEW)) {
       camYaw += dtS * (phase === GAME_PHASES.GALAXY_SELECT ? 0.07 : 0.11);
+    }
+
+    let desiredTarget = [0, 0, 0];
+    if (phase === GAME_PHASES.SYSTEM_PREVIEW && planetFocusMode && systemSim) {
+      const sel = systemSim.getBodyById(sm.getState().selectedBodyId);
+      if (sel) desiredTarget = auPosToScene(sel.posAu);
+    } else if (phase === GAME_PHASES.PROBE_PLAY && followProbeCamera) {
+      desiredTarget = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
+    } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+      desiredTarget = [0, 0.1, 0];
+    }
+
+    if (phase !== GAME_PHASES.WORKSHOP_BUILD) {
+      const tr = stepSmoothOrbitTrackingTarget(camTarget, desiredTarget, dtS, {
+        prevDesiredTarget,
+        smoothVel: smoothTargetVel,
+        timeConstantS: 0.12
+      });
+      camTarget = tr.target;
+      smoothTargetVel = tr.smoothVel;
+      prevDesiredTarget = desiredTarget;
     }
 
     const eye = [
@@ -581,7 +691,6 @@ async function boot() {
           seed: idx * 2.1
         };
       });
-      // Highlight SMBH core
       spheres.push({
         pos: [0, 0, 0],
         radius: 0.32,
@@ -627,7 +736,7 @@ async function boot() {
         particleCount: nebularSim.getParcelCount(),
         alphaMul: fade,
         timeS,
-        glowTint: [1.0, 0.68, 0.30, 0.24],
+        glowTint: [1.0, 0.68, 0.30, 0.20],
         spheres: rSpheres,
         lineVerts: snowLineVerts
       });
@@ -641,7 +750,10 @@ async function boot() {
       const selId = sm.getState().selectedBodyId;
       const lineList = [];
       const spheres = [];
+      const partBoxes = [];
       const rings = [];
+      const sphMap = planetInspector.getActiveSphMap();
+      let sphBodyInstanceIdx = -1;
 
       for (let i = 0; i < bodies.length; i += 1) {
         const b = bodies[i];
@@ -657,7 +769,10 @@ async function boot() {
         const r = b.isStar
           ? 0.92
           : (b.isMinorBody ? 0.16 : clamp(0.18 + Math.log10(Math.max(500, b.radiusKm || 3000)) * 0.13, 0.22, 0.72));
-        const hasOcean = String(b.planetClass || '').includes('earth') || String(b.planetClass || '').includes('ocean');
+        const hasOcean = String(b.planetClass || '').includes('earth') || String(b.planetClass || '').includes('ocean') || Boolean(sphMap && sphMap.bodyId === b.id && sphMap.hasOcean);
+        if (sphMap && sphMap.bodyId === b.id) {
+          sphBodyInstanceIdx = spheres.length;
+        }
         spheres.push({
           pos,
           radius: r,
@@ -700,6 +815,7 @@ async function boot() {
           driveScale: 2400
         }, dtS);
 
+        const pVis = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
         const targetBody = systemSim.getBodyById(probeState.targetBodyId || selId);
         if (probeState.miningActive && targetBody) {
           const depletions = net.getDepletionsMap();
@@ -712,61 +828,62 @@ async function boot() {
             net.publishDepletion(targetBody.id, depletions[targetBody.id]);
           }
           if (res.ok) {
-            const probeVis = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
             const tVis = auPosToScene(targetBody.posAu);
-            // Animated mining laser beam!
-            lineList.push(
-              probeVis[0], probeVis[1], probeVis[2], 0.25, 0.96, 1.0, 0.95,
-              tVis[0], tVis[1], tVis[2], 1.0, 0.85, 0.35, 0.90
-            );
+            // Multi-strand volumetric cyan/gold mining laser + moving ore extraction sparks
+            for (const off of [[0, 0, 0], [0.05, 0.04, 0], [-0.05, -0.04, 0], [0, 0.05, -0.05]]) {
+              lineList.push(
+                pVis[0] + off[0], pVis[1] + off[1], pVis[2] + off[2], 0.25, 0.96, 1.0, 0.95,
+                tVis[0] + off[0] * 1.4, tVis[1] + off[1] * 1.4, tVis[2] + off[2] * 1.4, 1.0, 0.85, 0.35, 0.92
+              );
+            }
+            for (let k = 0; k < 5; k += 1) {
+              const frac = (timeS * 1.6 + k * 0.2) % 1.0;
+              spheres.push({
+                pos: [
+                  tVis[0] + (pVis[0] - tVis[0]) * frac,
+                  tVis[1] + (pVis[1] - tVis[1]) * frac,
+                  tVis[2] + (pVis[2] - tVis[2]) * frac
+                ],
+                radius: 0.065,
+                color0: [1.0, 0.92, 0.45],
+                color1: [0.35, 0.96, 1.0],
+                kind: 0,
+                emissive: 1.4,
+                seed: k
+              });
+            }
           }
         }
 
-        const pVis = auPosToScene([probeState.posM[0] / AU_M, probeState.posM[1] / AU_M, probeState.posM[2] / AU_M]);
-        spheres.push({
-          pos: pVis,
-          radius: 0.22,
-          color0: [0.32, 0.94, 1.0],
-          color1: [0.10, 0.45, 0.72],
-          kind: 0,
-          emissive: 1.0,
-          selected: true,
-          seed: 99.1
-        });
-        // Render player probe solar wings crossbars
-        lineList.push(
-          pVis[0] - 0.52, pVis[1], pVis[2], 0.38, 0.78, 1.0, 0.95,
-          pVis[0] + 0.52, pVis[1], pVis[2], 0.38, 0.78, 1.0, 0.95
-        );
+        // Real multi-part 3D VNProbe derived from player's live Workshop assembly!
+        appendAssemblyBoxes(partBoxes, pVis, workshopBridge.getAssembly().parts, 0.26);
+        if (probeState.throttle > 0.05) {
+          const d = probeState.thrustDir;
+          lineList.push(
+            pVis[0], pVis[1], pVis[2], 0.45, 0.88, 1.0, 0.95,
+            pVis[0] - d[0] * 1.1, pVis[1] - d[1] * 1.1, pVis[2] - d[2] * 1.1, 0.25, 0.55, 1.0, 0.2
+          );
+        }
 
-        // Render remote PeerCompute players & deployed structures in this system
+        // Remote PeerCompute players & shared structures as multi-part 3D craft
         const netSnap = net.getSnapshot();
         const sysId = systemSim.getSystemSummary().systemId;
         for (const peer of Object.values(netSnap.presence)) {
           if (peer.peerId === net.peerId || peer.systemId !== sysId) continue;
           const rPos = auPosToScene([peer.probePosM[0] / AU_M, peer.probePosM[1] / AU_M, peer.probePosM[2] / AU_M]);
-          spheres.push({
-            pos: rPos,
-            radius: 0.18,
-            color0: [0.40, 1.0, 0.62],
-            color1: [0.12, 0.62, 0.32],
-            kind: 0,
-            emissive: 1.0,
-            seed: 42.1
-          });
+          partBoxes.push(
+            { pos: rPos, scale: [0.16, 0.12, 0.24], color: [0.35, 1.0, 0.62], emissive: 0.55 },
+            { pos: [rPos[0] + 0.34, rPos[1], rPos[2]], scale: [0.18, 0.02, 0.12], color: [0.22, 0.85, 0.48], emissive: 0.4 },
+            { pos: [rPos[0] - 0.34, rPos[1], rPos[2]], scale: [0.18, 0.02, 0.12], color: [0.22, 0.85, 0.48], emissive: 0.4 }
+          );
         }
         for (const st of Object.values(netSnap.structures)) {
           if (st.systemId !== sysId || !Array.isArray(st.posM)) continue;
           const sPos = auPosToScene([st.posM[0] / AU_M, st.posM[1] / AU_M, st.posM[2] / AU_M]);
-          spheres.push({
-            pos: [sPos[0] + 0.45, sPos[1] + 0.2, sPos[2]],
-            radius: 0.13,
-            color0: [1.0, 0.80, 0.35],
-            color1: [0.7, 0.45, 0.12],
-            kind: 0,
-            emissive: 0.9,
-            seed: 12.7
-          });
+          partBoxes.push(
+            { pos: [sPos[0] + 0.55, sPos[1] + 0.22, sPos[2]], scale: [0.12, 0.12, 0.12], color: [1.0, 0.82, 0.32], emissive: 0.6 },
+            { pos: [sPos[0] + 0.55, sPos[1] + 0.38, sPos[2]], scale: [0.05, 0.16, 0.05], color: [1.0, 0.90, 0.52], emissive: 0.8 }
+          );
         }
 
         if (performance.now() - lastPresencePushMs > 1200) {
@@ -795,12 +912,16 @@ async function boot() {
         timeS,
         starLightPos: [0, 0, 0],
         glowTint: [1.0, 0.80, 0.48, 0.10],
+        sphMap,
+        sphBodyInstanceIdx,
         spheres,
+        partBoxes,
         rings,
         lineVerts: lineList.length >= 14 ? new Float32Array(lineList) : null
       });
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
       workshopBridge.stepPhysicsTest(dtS);
+      workshopUi.updatePhysicsTelemetryLive();
       renderer.renderWorkshopScene({
         camera: {
           yaw: camYaw,
@@ -812,6 +933,7 @@ async function boot() {
         compiled: workshopBridge.getCompiled(),
         session: workshopBridge.getPhysicsSession(),
         selectedSubIdx: workshopUi.getSelectedPartIndex(),
+        gizmoPos: selectedWorkshopGizmoPos,
         overlayMode: workshopBridge.getPhysicsSession() ? 0 : 4,
         lightTheme: false,
         lightsOut: false,
@@ -832,6 +954,7 @@ async function boot() {
     galaxySim?.dispose();
     nebularSim?.dispose();
     systemSim?.dispose();
+    planetInspector.dispose();
     workshopBridge.stopLivePhysicsTest();
     renderer.dispose();
   });

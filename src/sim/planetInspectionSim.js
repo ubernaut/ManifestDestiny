@@ -1,0 +1,184 @@
+// Deep planetary inspection combining exact hydrostatic interior metrics with
+// ULG2's real 3D 5-species SPH planetary differentiation & spherical geology map
+// (`planetaryGenesisSphGpu.js`). Zero fake maps; VRAM disposed cleanly on switch.
+import { createPlanetaryGenesisSphSessionWebGpu } from '@ulg/src/runtime/astrophysics/planetaryGenesisSphGpu.js';
+import { G_SI, M_EARTH_KG, M_SUN_KG } from '../core/universeConstants.js';
+import { clamp, hashStringToSeed } from '../core/deterministicRng.js';
+
+/**
+ * Pure deterministic planetary interior structure & gravity summary derived from
+ * nebular condensate fractions and SI mass/radius (safe to unit-test in Node).
+ */
+export function computeInteriorSummary(bodySpec = {}) {
+  const radiusM = Math.max(1000, Number(bodySpec.radiusM) || (Number(bodySpec.radiusKm) || 1000) * 1000);
+  const massKg = Math.max(
+    1e12,
+    Number(bodySpec.massKg)
+      || (Number(bodySpec.massSolar) ? Number(bodySpec.massSolar) * M_SUN_KG : 0)
+      || (Number(bodySpec.massEarth) ? Number(bodySpec.massEarth) * M_EARTH_KG : 0)
+      || (4 / 3) * Math.PI * Math.pow(radiusM, 3) * 3500
+  );
+  const volM3 = (4 / 3) * Math.PI * radiusM * radiusM * radiusM;
+  const meanDensityKgM3 = massKg / Math.max(1, volM3);
+  const surfaceGravityMS2 = (G_SI * massKg) / (radiusM * radiusM);
+  const escapeVelKmS = Math.sqrt((2 * G_SI * massKg) / radiusM) / 1000;
+
+  const comp = bodySpec.coalescedComposition || {};
+  const prof = bodySpec.elementalProfile?.condensates || {};
+  const fe = Math.max(0, Number(comp.feFrac ?? prof.feFrac) || 0.25);
+  const sil = Math.max(0, Number(comp.silicateFrac ?? comp.silFrac ?? prof.silFrac) || 0.45);
+  const carb = Math.max(0, Number(comp.carbonFrac ?? prof.carbonFrac) || 0.06);
+  const h2o = Math.max(0, Number(comp.h2oIceFrac ?? comp.h2oFrac ?? prof.h2oFrac) || 0.14);
+  const vol = Math.max(0, Number(comp.superVolFrac ?? prof.superVolFrac) || 0.05);
+  const gas = Math.max(0, Number(comp.gasEnvelopeFrac ?? comp.gasEnvFrac ?? prof.gasEnvFrac) || 0.05);
+  const sum = fe + sil + carb + h2o + vol + gas || 1;
+
+  const coreFrac = fe / sum;
+  const mantleFrac = (sil + carb * 0.55) / sum;
+  const crustOceanFrac = (h2o + carb * 0.45 + vol) / sum;
+  const envelopeFrac = gas / sum;
+  const centralPressureGpa = Math.max(
+    0.001,
+    (3 / (8 * Math.PI)) * G_SI * massKg * massKg / Math.pow(radiusM, 4) / 1e9
+  );
+  const dynamoActive = coreFrac > 0.12 && centralPressureGpa > 12 && !String(bodySpec.planetClass || '').includes('asteroid');
+  // Core radius ratio scales roughly as (core mass fraction)^(1/3) adjusted for Fe compression
+  const coreRadiusRatio = clamp(Math.pow(coreFrac, 0.34) * 0.88, 0.05, 0.82);
+
+  return Object.freeze({
+    radiusKm: radiusM / 1000,
+    massKg,
+    meanDensityKgM3,
+    surfaceGravityMS2,
+    escapeVelKmS,
+    centralPressureGpa,
+    coreRadiusRatio,
+    dynamoActive,
+    layers: Object.freeze({
+      coreFrac,
+      mantleFrac,
+      crustOceanFrac,
+      envelopeFrac
+    })
+  });
+}
+
+export function isEligibleForSphGeology(bodySpec) {
+  if (!bodySpec || bodySpec.isStar || bodySpec.isCluster) return false;
+  const cls = String(bodySpec.planetClass || '').toLowerCase();
+  if (cls.includes('gas-giant') || cls.includes('jupiter') || cls.includes('ice-giant') || cls.includes('neptune')) {
+    return false;
+  }
+  return true;
+}
+
+export function createPlanetInspectionManager(device) {
+  let activeBodyId = null;
+  let activeSession = null;
+  let activeInterior = null;
+  let activeStatus = 'idle'; // 'idle' | 'computing' | 'ready' | 'analytic-only' | 'error'
+  let requestSeq = 0;
+  let disposed = false;
+
+  function clearSession() {
+    if (activeSession) {
+      try { activeSession.dispose(); } catch { /* ignore */ }
+      activeSession = null;
+    }
+  }
+
+  async function inspectBody(bodySpec, { onReady = null } = {}) {
+    if (disposed || !bodySpec) return null;
+    if (bodySpec.id === activeBodyId && (activeStatus === 'ready' || activeStatus === 'computing' || activeStatus === 'analytic-only')) {
+      return getState();
+    }
+    const seq = ++requestSeq;
+    activeBodyId = bodySpec.id;
+    activeInterior = computeInteriorSummary(bodySpec);
+    clearSession();
+
+    if (!device || !isEligibleForSphGeology(bodySpec)) {
+      activeStatus = 'analytic-only';
+      onReady?.(getState());
+      return getState();
+    }
+
+    activeStatus = 'computing';
+    try {
+      const seed = hashStringToSeed(bodySpec.id || bodySpec.name || 'planet');
+      const session = createPlanetaryGenesisSphSessionWebGpu(device, bodySpec, {
+        parcelCount: 2048,
+        gridN: 24,
+        mapWidth: 256,
+        mapHeight: 128,
+        targetSteps: 36,
+        seed,
+        label: `md-sph-${bodySpec.id || 'world'}`
+      });
+      if (disposed || seq !== requestSeq) {
+        session.dispose();
+        return null;
+      }
+      activeSession = session;
+      await session.stepBurst({
+        totalSubsteps: 36,
+        chunkSize: 18,
+        dt: 0.032,
+        erosionPasses: 8,
+        readTelemetry: true
+      });
+      if (disposed || seq !== requestSeq) {
+        if (activeSession === session) clearSession();
+        else session.dispose();
+        return null;
+      }
+      activeStatus = 'ready';
+      onReady?.(getState());
+      return getState();
+    } catch (err) {
+      console.warn('[planetInspectionSim] SPH geology unavailable:', err?.message || err);
+      clearSession();
+      activeStatus = 'error';
+      onReady?.(getState());
+      return getState();
+    }
+  }
+
+  function getActiveSphMap() {
+    if (!activeSession || activeStatus !== 'ready') return null;
+    const gp = activeSession.genesisParams || {};
+    return {
+      bodyId: activeBodyId,
+      buffer: activeSession.getResidentSphGeologyBuffer(),
+      width: activeSession.mapWidth,
+      height: activeSession.mapHeight,
+      seaLevelNorm: Number.isFinite(Number(gp.seaLevelNorm)) ? Number(gp.seaLevelNorm) : 0.45,
+      hasOcean: Boolean(gp.hasOcean),
+      isMagmaOcean: Boolean(gp.isMagmaOcean),
+      isCryoWorld: Boolean(gp.isCryoWorld),
+      ready: true
+    };
+  }
+
+  function getState() {
+    return {
+      bodyId: activeBodyId,
+      status: activeStatus,
+      interior: activeInterior,
+      sphReady: activeStatus === 'ready' && Boolean(activeSession)
+    };
+  }
+
+  function dispose() {
+    disposed = true;
+    requestSeq += 1;
+    clearSession();
+  }
+
+  return Object.freeze({
+    inspectBody,
+    getActiveSphMap,
+    getState,
+    dispose
+  });
+}

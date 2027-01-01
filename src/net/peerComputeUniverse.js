@@ -254,6 +254,14 @@ export function createPeerComputeUniverse({
       applyIncomingPresence(msg.entry);
     } else if (msg.type === 'crdt-write') {
       applyIncomingCrdt(msg.ns, msg.key, msg.val);
+    } else if (msg.type === 'sync-request') {
+      // Reply with current presence & CRDT state so late-joining tabs/peers catch up immediately
+      fanoutMessage({ type: 'presence-beacon', entry: localPresence });
+      for (const ns of ['claims', 'structures', 'depletions']) {
+        for (const [key, val] of Object.entries(state[ns])) {
+          fanoutMessage({ type: 'crdt-write', ns, key, val });
+        }
+      }
     }
   }
 
@@ -473,6 +481,7 @@ export function createPeerComputeUniverse({
     }
 
     publishPresence();
+    fanoutMessage({ type: 'sync-request' });
     if (!testBus && typeof setInterval === 'function') {
       heartbeatTimer = setInterval(() => publishPresence(), 5_000);
     }

@@ -1,8 +1,7 @@
 // Resource-gated Workshop Fabricator UI mounted inside the right dock during
 // `WORKSHOP_BUILD`. Displays exact elemental BOM vs available cargo BEFORE building,
-// blocks unaffordable mutations with explicit kg deficits, and lets the player
-// fabricate blueprints, custom primitives, Wings3D B-rep shapes, or test-fire
-// live ULG2 multiphysics directly on the shared 40-OOM canvas!
+// supports isotope selection, Wings3D B-rep primitives, live part-size scaling,
+// 3D gizmo part selection, and live ULG2 multiphysics DAG testing with telemetry!
 import { formatMassKg } from '../sim/resourceEconomy.js';
 
 function el(tag, className = '', text = '') {
@@ -12,23 +11,58 @@ function el(tag, className = '', text = '') {
   return node;
 }
 
+const ISOTOPE_OPTIONS = Object.freeze([
+  { value: '', label: 'Natural' },
+  { value: 'U-235', label: 'U-235' },
+  { value: 'U-238', label: 'U-238' },
+  { value: 'H-2', label: 'H-2 (D)' },
+  { value: 'H-3', label: 'H-3 (T)' },
+  { value: 'Li-6', label: 'Li-6' },
+  { value: 'He-3', label: 'He-3' }
+]);
+
+const WINGS_SHAPE_OPTIONS = Object.freeze([
+  'Icosahedron', 'Octahedron', 'Dodecahedron', 'Torus', 'Tube', 'HollowPipe', 'Gear', 'Wedge', 'Arch'
+]);
+
 export function createWorkshopUiController({
   bridge,
   inventory,
   onReturnToFlight,
+  onSelectPart,
   showToast
 }) {
   const root = el('div', '');
   root.style.display = 'flex';
   root.style.flexDirection = 'column';
-  root.style.gap = '8px';
+  root.style.gap = '7px';
 
   let lastDeficits = [];
   let lastActionLabel = '';
   let selectedPartIdx = -1;
+  let customShape = 'Box';
+  let customMat = 'Ti';
+  let customIso = '';
+  let customWingsShape = 'Icosahedron';
+  let customSizeM = 0.22;
+  let physTelEl = null;
 
   function formatDeficitSummary(deficits) {
     return deficits.map((d) => `${d.symbol}: need ${formatMassKg(d.missingKg)} more`).join(', ');
+  }
+
+  function updatePhysicsTelemetryLive() {
+    if (!physTelEl) return;
+    const tel = bridge.getPhysicsTelemetry();
+    if (!bridge.isPhysicsPlaying() || !tel) {
+      physTelEl.textContent = '';
+      return;
+    }
+    const simT = Number(tel.simTimeS ?? tel.timeS ?? 0);
+    const step = Number(tel.stepIndex ?? tel.step ?? 0);
+    const peakT = Number(tel.fvmPeakTempK ?? tel.peakTempK ?? 290);
+    const bodies = Number(tel.bodyCount ?? bridge.getCompiled()?.bodyCount ?? 1);
+    physTelEl.textContent = `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
   }
 
   function render() {
@@ -46,7 +80,7 @@ export function createWorkshopUiController({
     header.append(backBtn);
     root.append(header);
 
-    // Probe summary + live physics test
+    // Probe summary + live multiphysics test
     const summary = el('div', 'ws-card');
     summary.append(
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
@@ -69,6 +103,11 @@ export function createWorkshopUiController({
     });
     physRow.append(physBtn);
     summary.append(physRow);
+    physTelEl = el('div', 'item-sub', '');
+    physTelEl.dataset.testid = 'ws-phys-telemetry';
+    physTelEl.style.color = '#7ae7a6';
+    summary.append(physTelEl);
+    updatePhysicsTelemetryLive();
     root.append(summary);
 
     // Deficit block feedback banner
@@ -97,7 +136,7 @@ export function createWorkshopUiController({
     // Buildable VNProbe Blueprints (resource-gated!)
     root.append(el('h3', '', 'Fabricate Blueprint Modules'));
     const bpList = el('div', 'list-scroll');
-    bpList.style.maxHeight = '230px';
+    bpList.style.maxHeight = '195px';
     for (const bp of catalog.blueprints) {
       const preview = bridge.previewBlueprintCost(bp.id);
       const card = el('div', 'ws-card');
@@ -136,7 +175,7 @@ export function createWorkshopUiController({
     }
     root.append(bpList);
 
-    // Custom Primitive / Wings3D Part Builder
+    // Custom Primitive / Wings3D Part Builder with live BOM preview & Isotope selector
     root.append(el('h3', '', 'Custom Workshop Part'));
     const customCard = el('div', 'ws-card');
     const row1 = el('div', 'field-row');
@@ -145,6 +184,7 @@ export function createWorkshopUiController({
     for (const s of catalog.shapes) {
       const opt = el('option', '', s);
       opt.value = s;
+      if (s === customShape) opt.selected = true;
       shapeSel.append(opt);
     }
     const matSel = el('select');
@@ -152,26 +192,93 @@ export function createWorkshopUiController({
     for (const m of catalog.materials) {
       const opt = el('option', '', m.key);
       opt.value = m.key;
+      if (m.key === customMat) opt.selected = true;
       matSel.append(opt);
     }
     row1.append(shapeSel, matSel);
+
+    const row2 = el('div', 'field-row');
+    const isoSel = el('select');
+    isoSel.setAttribute('aria-label', 'Isotope');
+    for (const iso of ISOTOPE_OPTIONS) {
+      const opt = el('option', '', iso.label);
+      opt.value = iso.value;
+      if (iso.value === customIso) opt.selected = true;
+      isoSel.append(opt);
+    }
+    const wingsSel = el('select');
+    wingsSel.setAttribute('aria-label', 'Wings3D Shape');
+    for (const ws of WINGS_SHAPE_OPTIONS) {
+      const opt = el('option', '', `Wings: ${ws}`);
+      opt.value = ws;
+      if (ws === customWingsShape) opt.selected = true;
+      wingsSel.append(opt);
+    }
+    row2.append(isoSel, wingsSel);
+
+    const sizeLabel = el('div', 'item-sub', `Part half-extent: ${customSizeM.toFixed(2)} m`);
+    const sizeRange = document.createElement('input');
+    sizeRange.type = 'range';
+    sizeRange.min = '0.08';
+    sizeRange.max = '0.65';
+    sizeRange.step = '0.02';
+    sizeRange.value = String(customSizeM);
+    sizeRange.setAttribute('aria-label', 'Part size meters');
+
+    const previewBox = el('div', 'elem-grid');
+    previewBox.dataset.testid = 'ws-custom-bom-preview';
+    function refreshCustomBomPreview() {
+      sizeLabel.textContent = `Part half-extent: ${customSizeM.toFixed(2)} m`;
+      previewBox.replaceChildren();
+      const cand = {
+        ...bridge.getAssembly(),
+        parts: [
+          ...bridge.getAssembly().parts,
+          {
+            id: '__preview__',
+            shape: customShape,
+            material: customMat,
+            isotope: customIso || null,
+            scale: [customSizeM, customSizeM, customSizeM],
+            pos: [0, 0.75, 0]
+          }
+        ]
+      };
+      const pv = bridge.previewCandidateCost(cand);
+      const reqs = Object.entries(pv.delta.requiredElementsKg || {});
+      for (const [sym, reqKg] of reqs) {
+        const avail = invSnap.elementsKg[sym] || 0;
+        const ok = avail + 1e-6 >= reqKg;
+        const chip = el('div', `elem-chip ${ok ? 'ok' : 'deficit'}`);
+        chip.append(el('span', '', sym), el('span', '', formatMassKg(reqKg)));
+        previewBox.append(chip);
+      }
+    }
+    shapeSel.addEventListener('change', () => { customShape = shapeSel.value; refreshCustomBomPreview(); });
+    matSel.addEventListener('change', () => { customMat = matSel.value; refreshCustomBomPreview(); });
+    isoSel.addEventListener('change', () => { customIso = isoSel.value; refreshCustomBomPreview(); });
+    wingsSel.addEventListener('change', () => { customWingsShape = wingsSel.value; });
+    sizeRange.addEventListener('input', () => { customSizeM = Number(sizeRange.value) || 0.22; refreshCustomBomPreview(); });
+    refreshCustomBomPreview();
+
     const addRow = el('div', 'btn-row');
     const addPrimBtn = el('button', 'btn', '+ Add Primitive');
     addPrimBtn.dataset.testid = 'ws-add-primitive';
     addPrimBtn.addEventListener('click', () => {
       const res = bridge.tryAddPrimitive({
-        shape: shapeSel.value,
-        material: matSel.value,
-        scale: [0.22, 0.22, 0.22],
-        pos: [(Math.random() - 0.5) * 1.4, 0.65, (Math.random() - 0.5) * 1.0]
+        shape: customShape,
+        material: customMat,
+        isotope: customIso || null,
+        scale: [customSizeM, customSizeM, customSizeM],
+        pos: [(Math.random() - 0.5) * 1.4, 0.72, (Math.random() - 0.5) * 1.0]
       });
       if (!res.ok) {
         lastDeficits = res.deficits || [];
-        lastActionLabel = `${matSel.value} ${shapeSel.value}`;
+        lastActionLabel = `${customMat} ${customShape}`;
         showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
       } else {
         lastDeficits = [];
-        showToast(`Added ${matSel.value} ${shapeSel.value}`, 'success');
+        showToast(`Added ${customMat} ${customShape}`, 'success');
       }
       render();
     });
@@ -179,28 +286,28 @@ export function createWorkshopUiController({
     addWingsBtn.dataset.testid = 'ws-add-wings';
     addWingsBtn.addEventListener('click', () => {
       const res = bridge.tryAddWingsPrimitive({
-        kind: 'Icosahedron',
-        material: matSel.value,
-        scale: [0.24, 0.24, 0.24]
+        kind: customWingsShape,
+        material: customMat,
+        scale: [customSizeM, customSizeM, customSizeM]
       });
       if (!res.ok) {
         lastDeficits = res.deficits || [];
-        lastActionLabel = `${matSel.value} Wings3D`;
+        lastActionLabel = `${customMat} ${customWingsShape}`;
         showToast(`Blocked: ${formatDeficitSummary(lastDeficits)}`, 'error', 5000);
       } else {
         lastDeficits = [];
-        showToast(`Added ${matSel.value} Wings3D hull mesh`, 'success');
+        showToast(`Added ${customMat} ${customWingsShape} Wings3D mesh`, 'success');
       }
       render();
     });
     addRow.append(addPrimBtn, addWingsBtn);
-    customCard.append(row1, addRow);
+    customCard.append(row1, row2, sizeLabel, sizeRange, previewBox, addRow);
     root.append(customCard);
 
-    // Installed Parts List (with 85% recycle refund)
+    // Installed Parts List (with 85% recycle refund & 3D gizmo highlight)
     root.append(el('h3', '', `Installed Parts (${assembly.parts.length})`));
     const pList = el('div', 'list-scroll');
-    pList.style.maxHeight = '140px';
+    pList.style.maxHeight = '120px';
     assembly.parts.forEach((p, idx) => {
       const row = el('div', `list-item${idx === selectedPartIdx ? ' selected' : ''}`);
       row.style.flexDirection = 'row';
@@ -221,12 +328,14 @@ export function createWorkshopUiController({
           showToast(res.reason || 'Cannot remove part', 'error');
         } else {
           lastDeficits = [];
+          if (selectedPartIdx === idx) selectedPartIdx = -1;
           showToast(`Recycled ${p.name} (+${formatMassKg(res.refundedKg || 0)})`, 'success');
         }
         render();
       });
       row.addEventListener('click', () => {
         selectedPartIdx = idx;
+        onSelectPart?.(idx, p);
         render();
       });
       row.append(info, delBtn);
@@ -238,6 +347,7 @@ export function createWorkshopUiController({
   return Object.freeze({
     el: root,
     render,
+    updatePhysicsTelemetryLive,
     getSelectedPartIndex: () => selectedPartIdx
   });
 }

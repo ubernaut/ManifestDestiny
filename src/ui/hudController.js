@@ -4,7 +4,7 @@
 import { GAME_PHASES } from '../core/gameStateMachine.js';
 import { formatSiLengthM } from '@ulg/src/runtime/unified/workshopUrlState.js';
 import { formatMassKg } from '../sim/resourceEconomy.js';
-import { AU_M } from '../core/universeConstants.js';
+import { drawOrbitalSpectrograph } from './spectrographCanvas.js';
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);
@@ -22,6 +22,20 @@ function makeMetric(label, valueId, initialText = '—') {
   return wrap;
 }
 
+export function formatBodyOrbitLabel(body) {
+  if (!body) return '';
+  if (body.isStar) return 'Star';
+  if ((Number(body.parent) || 0) > 0 || String(body.planetClass || '').toLowerCase().includes('moon')) {
+    return 'Moon';
+  }
+  return `${(Number(body.aAu) || 0).toFixed(2)} AU`;
+}
+
+export function formatStarSpectralCode(starSystem) {
+  const p = starSystem?.stars?.[0] || {};
+  return p.spectralCode || p.spectralType || 'G2V';
+}
+
 export function createHudController({
   rootEl,
   workshopMountEl,
@@ -29,9 +43,7 @@ export function createHudController({
 }) {
   rootEl.replaceChildren();
 
-  // --- Top bar ---
   const topbar = el('header', 'hud-topbar');
-
   const brand = el('div', 'brand-pill hud-interactive');
   brand.append(el('span', 'brand-title', 'Manifest Destiny'));
   const phaseBadge = el('span', 'phase-badge', 'BIG BANG');
@@ -56,13 +68,10 @@ export function createHudController({
   netText.style.fontFamily = 'var(--mono)';
   netText.style.fontSize = '10.5px';
   netPill.append(netDot, netText);
-
   topbar.append(brand, telemetry, netPill);
 
-  // --- Middle container ---
   const middle = el('div', 'hud-middle');
 
-  // Big Bang centered card
   const bigBangCard = el('section', 'bigbang-banner hud-interactive');
   bigBangCard.id = 'panel-bigbang';
   bigBangCard.append(el('h1', '', 'Genesis of the 16 Gyr Universe'));
@@ -80,18 +89,13 @@ export function createHudController({
   bbSkip.addEventListener('click', () => callbacks.onSkipBigBang?.());
   bigBangCard.append(bbClock, bbSub, bbTrack, bbSkip);
 
-  // Left side panel (contextual per phase)
   const leftPanel = el('aside', 'side-panel hud-interactive hidden');
   leftPanel.id = 'panel-left';
-
-  // Right side panel (dossier / cargo / workshop host)
   const rightPanel = el('aside', 'side-panel hud-interactive hidden');
   rightPanel.id = 'panel-right';
 
-  // Nebular Genesis centered lower card
   const nebularCard = el('section', 'bigbang-banner hud-interactive hidden');
   nebularCard.id = 'panel-nebular';
-  nebularCard.style.margin = 'auto auto 8px auto';
   const nebTitle = el('h1', '', 'Nebular Genesis');
   nebTitle.id = 'md-neb-title';
   nebTitle.style.fontSize = '15px';
@@ -117,14 +121,12 @@ export function createHudController({
 
   middle.append(bigBangCard, leftPanel, nebularCard, rightPanel);
 
-  // --- Bottom bar ---
   const bottom = el('footer', 'hud-bottom');
   const hint = el('div', 'control-hint', 'Drag: Orbit · Wheel: Zoom · Click: Select Body');
   hint.id = 'md-control-hint';
   const toastEl = el('div', 'toast hidden', '');
   toastEl.id = 'md-toast';
   bottom.append(hint, toastEl);
-
   rootEl.append(topbar, middle, bottom);
 
   let toastTimer = null;
@@ -169,25 +171,30 @@ export function createHudController({
       const top = el('div', 'item-top');
       const starPop = countsBySystem?.[s.id] || 0;
       const label = s.systemName || s.id;
-      top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(s.stars?.[0]?.massSolar || 1).toFixed(2)} M☉`));
-      btn.append(top, el('span', 'item-sub', `${s.stars?.[0]?.spectralType || 'G2V'} · ${s.architecture || 'single'} · [Fe/H] ${(s.metallicityFeH ?? 0).toFixed(2)}`));
+      const pStar = s.stars?.[0] || {};
+      const feH = Number(pStar.feH ?? s.metallicityFeH ?? 0);
+      top.append(el('span', '', label), el('span', '', starPop > 0 ? `${starPop}★` : `${(pStar.massSolar || 1).toFixed(2)} M☉`));
+      btn.append(top, el('span', 'item-sub', `${formatStarSpectralCode(s)} · ${s.architecture || 'single'} · [Fe/H] ${feH >= 0 ? '+' : ''}${feH.toFixed(2)}`));
       btn.addEventListener('click', () => callbacks.onSelectStar?.(s.id));
       starList.append(btn);
     }
     leftPanel.append(starList);
 
-    // Right panel: selected star system dossier + Simulate button
     rightPanel.replaceChildren();
     const selStar = starSystems.find((s) => s.id === selectedStarId) || starSystems[0] || null;
     rightPanel.append(el('h2', '', selStar?.systemName || 'Select a Star'));
     if (selStar) {
       const pStar = selStar.stars?.[0] || {};
+      const feH = Number(pStar.feH ?? selStar.metallicityFeH ?? 0);
+      const lum = Number(pStar.luminositySolar) || 0;
       const stats = el('div', 'ws-card');
       stats.append(
-        el('div', 'item-sub', `Spectral: ${pStar.spectralType || 'G2V'} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
-        el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${(pStar.luminositySolar || 0) < 0.01 ? (pStar.luminositySolar || 0).toExponential(2) : (pStar.luminositySolar || 1).toFixed(2)} L☉`),
-        el('div', 'item-sub', `Metallicity [Fe/H]: ${(selStar.metallicityFeH ?? 0).toFixed(2)} · C/O: ${(selStar.cToO ?? 0.55).toFixed(2)}`),
-        el('div', 'item-sub', `Architecture: ${selStar.architecture || 'single'} · r_gal: ${(selStar.radiusGal * 1.65).toFixed(1)} kpc`)
+        el('div', 'item-sub', `Spectral: ${formatStarSpectralCode(selStar)} (${Math.round(pStar.effectiveTempK || 5778)} K)`),
+        el('div', 'item-sub', `Class: ${pStar.generationLabel || 'Main Sequence'}`),
+        el('div', 'item-sub', `Mass: ${(pStar.massSolar || 1).toFixed(3)} M☉ · Lum: ${lum < 0.01 ? lum.toExponential(2) : lum.toFixed(2)} L☉`),
+        el('div', 'item-sub', `[Fe/H]: ${feH >= 0 ? '+' : ''}${feH.toFixed(2)} · C/O: ${(selStar.cToO ?? 0.55).toFixed(2)}`),
+        el('div', 'item-sub', `Arch: ${selStar.architecture || 'single'}`),
+        el('div', 'item-sub', `Galactic r: ${(selStar.radiusGal * 1.65).toFixed(1)} kpc`)
       );
       rightPanel.append(stats);
       const simBtn = el('button', 'btn primary', 'Simulate Star System (Nebular Theory)');
@@ -198,25 +205,30 @@ export function createHudController({
     }
   }
 
-  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims }) {
+  function renderSystemPreviewPanels({ systemSummary, bodies, selectedBodyId, coolingProgress, claims, planetFocusMode, inspectionState }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', systemSummary?.systemName || 'Star System'));
     leftPanel.append(el('p', 'muted', coolingProgress < 0.99
       ? `Planets cooling from molten accretion: ${Math.round(coolingProgress * 100)}%`
-      : 'System cooled & settled! Click planets to inspect composition, or back out to simulate another star.'));
+      : 'System cooled & settled! Click planets to inspect SPH geology & spectrum, or back out to try another star.'));
 
     const bodyList = el('div', 'list-scroll');
-    bodyList.style.maxHeight = '360px';
+    bodyList.style.maxHeight = '320px';
     for (const b of bodies) {
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
       btn.dataset.testid = `body-${b.id}`;
       const top = el('div', 'item-top');
-      top.append(el('span', '', b.name || b.id), el('span', '', b.isStar ? 'Star' : `${(b.aAu || 0).toFixed(2)} AU`));
+      top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
       btn.append(top, el('span', 'item-sub', `${b.planetClass || b.kind || 'world'} · ${Math.round(b.tempK || 250)} K`));
       btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
       bodyList.append(btn);
     }
     leftPanel.append(bodyList);
+
+    const focusBtn = el('button', 'btn', planetFocusMode ? 'View: System Overview' : 'Focus Selected Planet');
+    focusBtn.dataset.testid = 'toggle-planet-focus';
+    focusBtn.addEventListener('click', () => callbacks.onTogglePlanetFocus?.());
+    leftPanel.append(focusBtn);
 
     const backBtn = el('button', 'btn warn', '← Back to Galaxy (Try Another Star)');
     backBtn.id = 'btn-back-galaxy';
@@ -224,7 +236,6 @@ export function createHudController({
     backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
     leftPanel.append(backBtn);
 
-    // Right panel: selected body dossier + Deploy VNProbe button
     rightPanel.replaceChildren();
     const sel = bodies.find((b) => b.id === selectedBodyId) || bodies.find((b) => !b.isStar) || bodies[0];
     rightPanel.append(el('h2', '', sel?.name || 'Inspect World'));
@@ -232,13 +243,42 @@ export function createHudController({
       const card = el('div', 'ws-card');
       card.append(
         el('div', 'item-sub', `Class: ${sel.planetClass || 'world'}`),
-        el('div', 'item-sub', `Orbit: ${(sel.aAu || 0).toFixed(3)} AU · Radius: ${Math.round((sel.radiusKm || 0))} km`),
-        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || 0)} K · P_surf: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
+        el('div', 'item-sub', `Orbit: ${formatBodyOrbitLabel(sel)} · R: ${Math.round(sel.radiusKm || 0)} km`),
+        el('div', 'item-sub', `Temp: ${Math.round(sel.tempK || 0)} K · P: ${((sel.surfacePressurePa || 0) / 101325).toFixed(2)} atm`)
       );
       if (sel.spectroscopy?.biosignatureBadge) {
         card.append(el('div', 'item-sub', sel.spectroscopy.biosignatureBadge));
       }
       rightPanel.append(card);
+
+      // Orbital Spectrograph Canvas
+      rightPanel.append(el('h3', '', 'Orbital Spectroscopy (380–1200 nm)'));
+      const specCanvas = document.createElement('canvas');
+      specCanvas.width = 256;
+      specCanvas.height = 76;
+      specCanvas.style.width = '100%';
+      specCanvas.style.height = '76px';
+      specCanvas.style.borderRadius = '6px';
+      specCanvas.style.border = '1px solid rgba(130, 178, 255, 0.25)';
+      specCanvas.dataset.testid = 'orbital-spectrograph';
+      drawOrbitalSpectrograph(specCanvas, sel.spectroscopy, sel);
+      rightPanel.append(specCanvas);
+
+      // Interior Structure & SPH Geology Status
+      if (inspectionState?.interior) {
+        const intr = inspectionState.interior;
+        const sphLabel = inspectionState.status === 'ready'
+          ? '3D SPH Geology Ready'
+          : (inspectionState.status === 'computing' ? 'Running 3D SPH...' : 'Analytic Interior');
+        const iCard = el('div', 'ws-card');
+        iCard.dataset.testid = 'sph-status-card';
+        iCard.append(
+          el('div', 'item-sub', `${sphLabel} · g=${intr.surfaceGravityMS2.toFixed(1)} m/s² · v_esc=${intr.escapeVelKmS.toFixed(1)} km/s`),
+          el('div', 'item-sub', `Core ${Math.round(intr.layers.coreFrac * 100)}% · Mantle ${Math.round(intr.layers.mantleFrac * 100)}% · Crust/Ice ${Math.round(intr.layers.crustOceanFrac * 100)}%`),
+          el('div', 'item-sub', `P_c: ${intr.centralPressureGpa.toFixed(1)} GPa · Dynamo: ${intr.dynamoActive ? 'Active' : 'Weak'}`)
+        );
+        rightPanel.append(iCard);
+      }
 
       if (sel.elementalProfile?.topElements?.length) {
         rightPanel.append(el('h3', '', 'Harvestable Elements (Mass %)'));
@@ -264,7 +304,7 @@ export function createHudController({
     }
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, followProbeCamera }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -279,13 +319,13 @@ export function createHudController({
 
     leftPanel.append(el('h3', '', 'Navigation Targets'));
     const targetList = el('div', 'list-scroll');
-    targetList.style.maxHeight = '210px';
+    targetList.style.maxHeight = '195px';
     for (const b of bodies) {
       if (b.isStar) continue;
       const btn = el('button', `list-item${b.id === selectedBodyId ? ' selected' : ''}`);
       btn.dataset.testid = `nav-${b.id}`;
       const top = el('div', 'item-top');
-      top.append(el('span', '', b.name || b.id), el('span', '', `${(b.aAu || 0).toFixed(2)} AU`));
+      top.append(el('span', '', b.name || b.id), el('span', '', formatBodyOrbitLabel(b)));
       btn.append(top, el('span', 'item-sub', b.elementalProfile?.topElements?.slice(0, 3).map((e) => e.symbol).join(' · ') || 'ore'));
       btn.addEventListener('click', () => callbacks.onSelectBody?.(b.id));
       targetList.append(btn);
@@ -304,12 +344,16 @@ export function createHudController({
     actions.append(warpBtn, mineBtn);
     leftPanel.append(actions);
 
+    const camBtn = el('button', 'btn', followProbeCamera ? 'Camera: Follow Probe' : 'Camera: System Overview');
+    camBtn.dataset.testid = 'toggle-probe-camera';
+    camBtn.addEventListener('click', () => callbacks.onToggleProbeCamera?.());
+    leftPanel.append(camBtn);
+
     const backBtn = el('button', 'btn', '← Back to Galaxy');
     backBtn.dataset.testid = 'probe-back-galaxy';
     backBtn.addEventListener('click', () => callbacks.onBackToGalaxy?.());
     leftPanel.append(backBtn);
 
-    // Right panel: Elemental Cargo + Open Workshop Fabricator
     rightPanel.replaceChildren();
     rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
     const cargoPct = Math.min(100, (inventorySnap.totalMassKg / Math.max(1, inventorySnap.maxCapacityKg)) * 100);
@@ -362,7 +406,6 @@ export function createHudController({
     netDot.className = `net-dot${online ? ' online' : ''}`;
     netText.textContent = `${netSnap.transportMode} · ${netSnap.activePeerCount} online`;
 
-    // Visibility toggles
     bigBangCard.classList.toggle('hidden', phase !== GAME_PHASES.BIG_BANG);
     nebularCard.classList.toggle('hidden', phase !== GAME_PHASES.NEBULAR_GENESIS);
     leftPanel.classList.toggle('hidden', phase === GAME_PHASES.BIG_BANG || phase === GAME_PHASES.NEBULAR_GENESIS || phase === GAME_PHASES.WORKSHOP_BUILD);
@@ -383,15 +426,14 @@ export function createHudController({
     } else if (phase === GAME_PHASES.GALAXY_SELECT) {
       hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click any star beacon or list item';
     } else if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
-      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click planets to inspect before deploying VNProbe';
+      hint.textContent = 'Drag: Orbit · Wheel: Zoom · Click planets to inspect 3D SPH geology & spectrum';
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
       hint.textContent = 'WASD/Arrows: Thrust · Shift: Boost · Space/C: Up/Down · Drag: Orbit · H: Harvest';
     } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
       hint.textContent = 'Drag: Orbit Probe · Wheel: Zoom · Resource-Gated ULG2 Workshop Builder';
     }
 
-    // Structural panel rebuilds only when phase or key selection changes
-    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}`;
+    const selKey = `${phase}|${ctx.activeGalaxy?.id || ''}|${ctx.selectedStarId || ''}|${ctx.selectedBodyId || ''}|${ctx.probeState?.miningActive ? 1 : 0}|${Math.floor((ctx.inventorySnap?.totalMassKg || 0) / 50)}|${Math.floor((ctx.coolingProgress || 0) * 10)}|${netSnap.activePeerCount}|${ctx.planetFocusMode ? 1 : 0}|${ctx.followProbeCamera ? 1 : 0}|${ctx.inspectionState?.status || ''}`;
     if (forceRebuild || phase !== lastRenderedPhase || (phase !== GAME_PHASES.WORKSHOP_BUILD && selKey !== lastSelectionKey)) {
       lastRenderedPhase = phase;
       lastSelectionKey = selKey;
@@ -410,7 +452,9 @@ export function createHudController({
           bodies: ctx.bodies || [],
           selectedBodyId: ctx.selectedBodyId,
           coolingProgress: ctx.coolingProgress ?? 1,
-          claims: netSnap.claims
+          claims: netSnap.claims,
+          planetFocusMode: ctx.planetFocusMode,
+          inspectionState: ctx.inspectionState
         });
       } else if (phase === GAME_PHASES.PROBE_PLAY) {
         renderProbePanels({
@@ -421,7 +465,8 @@ export function createHudController({
           inventorySnap: ctx.inventorySnap,
           structures: netSnap.structures,
           systemId: ctx.systemSummary?.systemId,
-          peerCount: (netSnap.countsBySystem?.[ctx.systemSummary?.systemId] || 1)
+          peerCount: (netSnap.countsBySystem?.[ctx.systemSummary?.systemId] || 1),
+          followProbeCamera: ctx.followProbeCamera
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD) {
         rightPanel.replaceChildren(workshopMountEl);

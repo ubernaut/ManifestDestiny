@@ -258,12 +258,38 @@ export function createWorkshopCoreBridge({
     });
   }
 
+  function getPhysicsTelemetry() {
+    if (!physicsSession) return null;
+    try {
+      return physicsSession.getTelemetry?.() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function getAssemblyBoundR() {
+    let maxR = 1.2;
+    for (const p of assembly.parts) {
+      const px = Number(p.pos?.[0]) || 0;
+      const py = Number(p.pos?.[1]) || 0;
+      const pz = Number(p.pos?.[2]) || 0;
+      const sx = Number(p.scale?.[0]) || 0.2;
+      const sy = Number(p.scale?.[1]) || 0.2;
+      const sz = Number(p.scale?.[2]) || 0.2;
+      const r = Math.hypot(px, py, pz) + Math.max(sx, sy, sz);
+      if (r > maxR) maxR = r;
+    }
+    return maxR;
+  }
+
   return Object.freeze({
     getAssembly: () => assembly,
     getCompiled: () => compiled,
     getAssemblyBom: () => computeAssemblyElementalBom(assembly),
+    getAssemblyBoundR,
     getCapabilities: (localSolarFluxWM2 = 1361) => deriveProbeCapabilitiesFromAssembly(assembly, { localSolarFluxWM2 }),
     getPhysicsSession: () => physicsSession,
+    getPhysicsTelemetry,
     isPhysicsPlaying: () => physicsPlaying,
     getLastMutationResult: () => lastMutationResult,
     previewCandidateCost,

@@ -4,16 +4,18 @@
 //   - Astrophysics modes (`BIG_BANG`, `GALAXY_SELECT`, `NEBULAR_GENESIS`,
 //     `SYSTEM_PREVIEW`, `PROBE_PLAY`): custom zero-copy GPU pipelines rendering
 //     Planck cosmic fireball, TreePM cosmic web, spiral galaxy arms/H II knots,
-//     5-species nebular coalescence disk, Dekker f32x2 asteroid belt, lit FBM
-//     cooling planets with rings/atmospheres, mining beams, thruster plumes,
-//     and compiled VNProbe geometry.
+//     5-species nebular coalescence disk, Dekker f32x2 asteroid belt, lit FBM +
+//     live ULG2 3D SPH differentiated planetary geology maps, rings, atmospheres,
+//     instanced 3D multi-part VNProbes/satellites, mining beams & sparks.
 //   - `WORKSHOP_BUILD`: delegates directly to ULG2's canonical Workshop PBR +
 //     Schroeder volumetric renderer!
 import { createWorkshopRendererWebGpu } from '@ulg/src/demos/ulgWorkshopRenderer.js';
 import { mat4LookAt, mat4Mul, mat4Perspective } from './picking.js';
 
 const MAX_SPHERES = 128;
-const SPHERE_INSTANCE_FLOATS = 20; // pos(3)+r(1), color0(3)+kind(1), color1(3)+atm(1), extra(cool,selected,ringInner,ringOuter), aux(seed,emissive,0,0)
+const SPHERE_INSTANCE_FLOATS = 20;
+const MAX_BOXES = 256;
+const BOX_INSTANCE_FLOATS = 12; // pos(3)+emissive(1), scale(3)+0(1), color(3)+0(1)
 const MAX_LINE_VERTS = 16384;
 const MAX_RING_INSTANCES = 16;
 
@@ -24,8 +26,9 @@ struct FrameU {
   right : vec4<f32>,
   up : vec4<f32>,
   cosmo : vec4<f32>, // (cmbTempNorm, modeId, timeS, boxScale)
-  starLight : vec4<f32>, // (x, y, z, intensity)
-  tint : vec4<f32>, // (r, g, b, glowStrength)
+  starLight : vec4<f32>, // (x, y, z, particleOffset)
+  tint : vec4<f32>, // (r, g, b, alphaMul)
+  sphMeta : vec4<f32>, // (bodyInstIdx, mapW, mapH, seaLevelNorm)
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 
@@ -54,7 +57,6 @@ fn hash21(p : vec2<f32>) -> f32 {
 }
 
 fn blackbodyTint(tempNorm : f32) -> vec3<f32> {
-  // tempNorm: 0 => 2.3 K dark space, 0.35 => crimson, 0.7 => amber, 1.0 => 3000 K golden-white fireball
   let c0 = vec3<f32>(0.012, 0.018, 0.042);
   let c1 = vec3<f32>(0.22, 0.04, 0.03);
   let c2 = vec3<f32>(0.95, 0.36, 0.08);
@@ -72,7 +74,6 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let cmb = clamp(uFrame.cosmo.x, 0.0, 1.0);
   let t = uFrame.cosmo.z;
 
-  // Deep cosmic gradient with faint Milky Way band
   let band = exp(-pow((in.uv.y - 0.5 + (in.uv.x - 0.5) * 0.35) * 4.8, 2.0));
   var col = vec3<f32>(0.010, 0.016, 0.036) + vec3<f32>(0.024, 0.036, 0.075) * band * 0.75 + vec3<f32>(0.012, 0.022, 0.048) * radial;
 
@@ -90,7 +91,6 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     col += scol * ((h - 0.992) / 0.008) * pt * twinkle * (1.0 - cmb * 0.78);
   }
 
-  // Big Bang Planck fireball & recombination plasma glow
   if (cmb > 0.01) {
     let bb = blackbodyTint(cmb);
     let wave = 0.90 + 0.10 * sin(in.uv.x * 16.0 + t * 0.7) * cos(in.uv.y * 12.0 - t * 0.5);
@@ -98,9 +98,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     col = mix(col, fireball, clamp(cmb * 1.15, 0.0, 0.95));
   }
 
-  // Tight central star/nebula glow halo
   col += uFrame.tint.rgb * (uFrame.tint.a * exp(-r2 * 28.0));
-
   return vec4<f32>(col, 1.0);
 }
 `;
@@ -111,9 +109,10 @@ struct FrameU {
   eye : vec4<f32>,
   right : vec4<f32>,
   up : vec4<f32>,
-  cosmo : vec4<f32>, // (cmbTempNorm, modeId, timeS, boxScale)
+  cosmo : vec4<f32>,
   starLight : vec4<f32>,
   tint : vec4<f32>,
+  sphMeta : vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 @group(0) @binding(1) var<storage, read> data : array<f32>;
@@ -140,7 +139,6 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
   var alpha = 0.72;
 
   if (mode == 0u) {
-    // supergalacticTreePmGpu: 16 floats/particle, pos in [0..boxLengthMpc]
     let o = iid * 16u;
     let halfB = boxScale * 0.5;
     p = (vec3<f32>(data[o], data[o + 1u], data[o + 2u]) - vec3<f32>(halfB)) * (14.0 / max(1.0, boxScale));
@@ -152,11 +150,9 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     size = mix(0.11, 0.24, clamp(dens * 0.35 + cmb * 0.4, 0.0, 1.0));
     alpha = mix(0.32, 0.75, clamp(dens * 0.45, 0.0, 1.0));
   } else if (mode == 1u) {
-    // galacticParticleMeshGpu: 8 floats/body [x,y,z,mass,vx,vy,vz,popTag]
     let o = iid * 8u;
     let pop = data[o + 7u];
     if (pop < 0.0) {
-      // Dark matter halo particle (non-luminous)
       var hide : VOut;
       hide.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
       hide.local = q;
@@ -170,41 +166,36 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
       size = 0.52;
       alpha = 1.0;
     } else if (pop < 0.30) {
-      // Bulge warm gold
       col = mix(vec3<f32>(1.0, 0.72, 0.38), vec3<f32>(1.0, 0.90, 0.68), pop / 0.30);
       size = 0.11;
       alpha = 0.68;
     } else if (pop > 0.78) {
-      // Rose-magenta H II star-forming arm knots
       col = vec3<f32>(1.0, 0.42, 0.72);
       size = 0.18;
       alpha = 0.82;
     } else {
-      // Young spiral arm blue-white OB/A/F stars
       col = mix(vec3<f32>(0.90, 0.92, 1.0), vec3<f32>(0.48, 0.76, 1.0), (pop - 0.30) / 0.48);
       size = 0.095;
       alpha = 0.60;
     }
   } else if (mode == 2u) {
-    // nebularSystemCoalescenceGpu: 16 floats/parcel
     let o = iid * 16u;
     p = vec3<f32>(data[o], data[o + 1u], data[o + 2u]);
     let tempK = data[o + 8u];
     let iceF = data[o + 9u];
     let snowDist = abs(tempK - 170.0) / 45.0;
     if (tempK > 950.0) {
-      col = vec3<f32>(1.0, 0.72, 0.36); // incandescent Fe/silicate dust
+      col = vec3<f32>(1.0, 0.72, 0.36);
     } else if (tempK > 300.0) {
       col = mix(vec3<f32>(0.94, 0.56, 0.24), vec3<f32>(0.98, 0.82, 0.44), clamp((tempK - 300.0) / 650.0, 0.0, 1.0));
     } else if (snowDist < 0.7) {
-      col = vec3<f32>(0.42, 0.92, 1.0); // 170 K H2O frost/snow line front
+      col = vec3<f32>(0.42, 0.92, 1.0);
     } else {
       col = mix(vec3<f32>(0.36, 0.58, 0.96), vec3<f32>(0.54, 0.42, 0.92), clamp(iceF, 0.0, 1.0));
     }
     size = mix(0.08, 0.20, clamp(data[o + 3u] * 0.28, 0.0, 1.0));
     alpha = 0.58 * clamp(uFrame.tint.a, 0.05, 1.0);
   } else {
-    // solarSystemNBodyGpu: 16 floats/body with Dekker pos_hi + pos_lo in AU
     let offset = u32(round(uFrame.starLight.w));
     let o = (iid + offset) * 16u;
     p = vec3<f32>(data[o] + data[o + 4u], data[o + 1u] + data[o + 5u], data[o + 2u] + data[o + 6u]) * boxScale;
@@ -240,6 +231,7 @@ struct FrameU {
   cosmo : vec4<f32>,
   starLight : vec4<f32>,
   tint : vec4<f32>,
+  sphMeta : vec4<f32>, // (bodyInstIdx, mapW, mapH, seaLevelNorm)
 };
 struct SphereInst {
   posR : vec4<f32>,
@@ -250,6 +242,7 @@ struct SphereInst {
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 @group(0) @binding(1) var<storage, read> insts : array<SphereInst>;
+@group(0) @binding(2) var<storage, read> sphGeo : array<vec4<f32>>;
 
 struct VOut {
   @builtin(position) pos : vec4<f32>,
@@ -321,7 +314,6 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let seed = inst.aux.x;
   let t = uFrame.cosmo.z;
 
-  // Star / Glowing Beacon
   if (kind == 0u || emissive > 0.85) {
     let gran = fbm(n * 5.2 + vec3<f32>(t * 0.25, seed, 0.0));
     let limb = pow(max(0.0, dot(n, vDir)), 0.45);
@@ -329,12 +321,39 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     return vec4<f32>(col * (1.2 + emissive * 0.45), 1.0);
   }
 
-  // Planetary procedural geology & gas banding
   var albedo = inst.c0Kind.rgb;
   var specAmt = 0.08;
   var crackGlow = 0.0;
-  if (kind == 2u) {
-    // Gas/ice giant turbulent latitudinal bands
+
+  let useSphMap = (i32(in.idx) == i32(round(uFrame.sphMeta.x))) && (uFrame.sphMeta.y > 1.0);
+  if (useSphMap) {
+    // Live ULG2 3D 5-species SPH differentiated spherical geology map!
+    let mw = u32(uFrame.sphMeta.y);
+    let mh = u32(uFrame.sphMeta.z);
+    let seaLvl = uFrame.sphMeta.w;
+    let u = fract(atan2(n.z, n.x) / 6.2831853 + 0.5);
+    let v = clamp(acos(clamp(n.y, -1.0, 1.0)) / 3.14159265, 0.0, 0.999);
+    let ix = min(mw - 1u, u32(u * f32(mw)));
+    let iy = min(mh - 1u, u32(v * f32(mh)));
+    let g = sphGeo[iy * mw + ix];
+    let elev = g.x;
+    let comp = clamp(g.y, 0.0, 1.0);
+    let therm = clamp(g.z, 0.0, 1.0);
+    let moist = clamp(g.w, 0.0, 1.0);
+    if (inst.extra.w > 0.5 && elev < seaLvl) {
+      let depthF = clamp(elev / max(0.05, seaLvl), 0.0, 1.0);
+      albedo = mix(vec3<f32>(0.02, 0.12, 0.36), vec3<f32>(0.08, 0.38, 0.64), depthF);
+      specAmt = 0.72;
+    } else {
+      let highland = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, clamp(comp * 0.8 + (elev - seaLvl) * 1.4, 0.0, 1.0));
+      let lush = mix(highland, vec3<f32>(0.18, 0.48, 0.24), clamp(moist * 0.65 * inst.extra.w, 0.0, 0.72));
+      albedo = lush;
+      if (elev > seaLvl + 0.32 || abs(n.y) > 0.80) {
+        albedo = mix(albedo, vec3<f32>(0.90, 0.94, 0.99), clamp((elev - seaLvl - 0.28) * 3.0 + (abs(n.y) - 0.78) * 3.5, 0.0, 0.88));
+      }
+    }
+    crackGlow = max(0.0, therm - 0.45) * 1.8 * (1.0 - cool * 0.65);
+  } else if (kind == 2u) {
     let swirl = fbm(n * 3.8 + vec3<f32>(seed, t * 0.03, 0.0));
     let band = sin((n.y * 14.0 + swirl * 3.2)) * 0.5 + 0.5;
     albedo = mix(inst.c1Atm.rgb, inst.c0Kind.rgb, band);
@@ -351,7 +370,6 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     if (lat > 0.78 && cool > 0.55) {
       albedo = mix(albedo, vec3<f32>(0.88, 0.93, 0.98), clamp((lat - 0.78) * 5.0, 0.0, 0.9));
     }
-    // Cooling molten magma fissures fade as coolingProgress approaches 1.0!
     if (cool < 0.99) {
       let crack = smoothstep(0.58, 0.72, fbm(n * 7.2 + vec3<f32>(seed, 0.0, 0.0)));
       crackGlow = crack * (1.0 - cool) * 2.0;
@@ -364,11 +382,62 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   let fres = pow(1.0 - max(0.0, dot(n, vDir)), 3.2);
   let rimCol = mix(inst.c0Kind.rgb, vec3<f32>(0.42, 0.74, 1.0), 0.6) * fres * (atm * 0.95 + 0.12);
   let lavaCol = vec3<f32>(1.0, 0.38, 0.06) * crackGlow;
-  let lit = albedo * (0.14 + 1.08 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
+  let lit = albedo * (0.16 + 1.08 * ndl) + vec3<f32>(spec) + rimCol + lavaCol;
 
-  // Selection highlight halo
   let selRim = vec3<f32>(0.35, 0.92, 1.0) * fres * selected * 1.45;
   return vec4<f32>(lit + selRim, 1.0);
+}
+`;
+
+const BOX_WGSL = /* wgsl */ `
+struct FrameU {
+  vp : mat4x4<f32>,
+  eye : vec4<f32>,
+  right : vec4<f32>,
+  up : vec4<f32>,
+  cosmo : vec4<f32>,
+  starLight : vec4<f32>,
+  tint : vec4<f32>,
+  sphMeta : vec4<f32>,
+};
+struct BoxInst {
+  posEm : vec4<f32>,
+  scalePad : vec4<f32>,
+  colorPad : vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> uFrame : FrameU;
+@group(0) @binding(1) var<storage, read> boxes : array<BoxInst>;
+
+struct VOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) wPos : vec3<f32>,
+  @location(1) nObj : vec3<f32>,
+  @location(2) @interpolate(flat) idx : u32,
+};
+
+@vertex
+fn vs_main(@location(0) vPos : vec3<f32>, @location(1) vNorm : vec3<f32>, @builtin(instance_index) iid : u32) -> VOut {
+  let b = boxes[iid];
+  let wp = b.posEm.xyz + vPos * b.scalePad.xyz;
+  var o : VOut;
+  o.pos = uFrame.vp * vec4<f32>(wp, 1.0);
+  o.wPos = wp;
+  o.nObj = vNorm;
+  o.idx = iid;
+  return o;
+}
+
+@fragment
+fn fs_main(in : VOut) -> @location(0) vec4<f32> {
+  let b = boxes[in.idx];
+  let n = normalize(in.nObj);
+  let vDir = normalize(uFrame.eye.xyz - in.wPos);
+  let lDir = normalize(uFrame.starLight.xyz - in.wPos + vec3<f32>(0.0, 2.0, 2.0));
+  let ndl = max(0.0, dot(n, lDir));
+  let hVec = normalize(lDir + vDir);
+  let spec = pow(max(0.0, dot(n, hVec)), 24.0) * 0.45;
+  let col = b.colorPad.rgb * (0.28 + 0.92 * ndl + b.posEm.w) + vec3<f32>(spec);
+  return vec4<f32>(col, 1.0);
 }
 `;
 
@@ -381,6 +450,7 @@ struct FrameU {
   cosmo : vec4<f32>,
   starLight : vec4<f32>,
   tint : vec4<f32>,
+  sphMeta : vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> uFrame : FrameU;
 
@@ -412,6 +482,7 @@ struct FrameU {
   cosmo : vec4<f32>,
   starLight : vec4<f32>,
   tint : vec4<f32>,
+  sphMeta : vec4<f32>,
 };
 struct RingInst {
   posOuter : vec4<f32>,
@@ -455,7 +526,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
 }
 `;
 
-function buildSphereMesh(latSeg = 20, lonSeg = 28) {
+function buildSphereMesh(latSeg = 24, lonSeg = 36) {
   const verts = [];
   const indices = [];
   for (let y = 0; y <= latSeg; y += 1) {
@@ -485,6 +556,30 @@ function buildSphereMesh(latSeg = 20, lonSeg = 28) {
   };
 }
 
+function buildUnitBoxMesh() {
+  // 24 verts (pos[3], normal[3]) for crisp flat-shaded metallic spacecraft parts
+  const faces = [
+    { n: [1, 0, 0], pts: [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]] },
+    { n: [-1, 0, 0], pts: [[-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, -1, -1]] },
+    { n: [0, 1, 0], pts: [[-1, 1, -1], [-1, 1, 1], [1, 1, 1], [1, 1, -1]] },
+    { n: [0, -1, 0], pts: [[-1, -1, 1], [-1, -1, -1], [1, -1, -1], [1, -1, 1]] },
+    { n: [0, 0, 1], pts: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]] },
+    { n: [0, 0, -1], pts: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]] }
+  ];
+  const verts = [];
+  const indices = [];
+  faces.forEach((f, fi) => {
+    const base = fi * 4;
+    for (const p of f.pts) verts.push(p[0], p[1], p[2], f.n[0], f.n[1], f.n[2]);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  });
+  return {
+    vertices: new Float32Array(verts),
+    indices: new Uint16Array(indices),
+    indexCount: indices.length
+  };
+}
+
 export function createUnified40OomRenderer(device, canvas) {
   const workshopRenderer = createWorkshopRendererWebGpu(device, canvas);
   const context = workshopRenderer.context;
@@ -492,7 +587,7 @@ export function createUnified40OomRenderer(device, canvas) {
 
   const frameBuf = device.createBuffer({
     label: 'md-frame-uniforms',
-    size: 176, // mat4 (64) + 7 x vec4 (112)
+    size: 192, // mat4 (64) + 8 x vec4 (128)
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
   });
 
@@ -502,9 +597,21 @@ export function createUnified40OomRenderer(device, canvas) {
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
   });
 
+  const dummySphGeoBuf = device.createBuffer({
+    label: 'md-dummy-sph-geo',
+    size: 64,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+  });
+
   const sphereInstBuf = device.createBuffer({
     label: 'md-sphere-instances',
     size: MAX_SPHERES * SPHERE_INSTANCE_FLOATS * 4,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+  });
+
+  const boxInstBuf = device.createBuffer({
+    label: 'md-box-instances',
+    size: MAX_BOXES * BOX_INSTANCE_FLOATS * 4,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
   });
 
@@ -520,17 +627,17 @@ export function createUnified40OomRenderer(device, canvas) {
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
   });
 
-  const sphereMesh = buildSphereMesh(20, 28);
-  const sphereVb = device.createBuffer({
-    size: sphereMesh.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-  });
+  const sphereMesh = buildSphereMesh(24, 36);
+  const sphereVb = device.createBuffer({ size: sphereMesh.vertices.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(sphereVb, 0, sphereMesh.vertices);
-  const sphereIb = device.createBuffer({
-    size: sphereMesh.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST
-  });
+  const sphereIb = device.createBuffer({ size: sphereMesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(sphereIb, 0, sphereMesh.indices);
+
+  const boxMesh = buildUnitBoxMesh();
+  const boxVb = device.createBuffer({ size: boxMesh.vertices.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(boxVb, 0, boxMesh.vertices);
+  const boxIb = device.createBuffer({ size: boxMesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(boxIb, 0, boxMesh.indices);
 
   // Pipelines
   const bgMod = device.createShaderModule({ code: BACKDROP_WGSL });
@@ -577,11 +684,30 @@ export function createUnified40OomRenderer(device, canvas) {
     primitive: { topology: 'triangle-list', cullMode: 'back' },
     depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' }
   });
-  const spBindGroup = device.createBindGroup({
-    layout: spPipe.getBindGroupLayout(0),
+
+  const bxMod = device.createShaderModule({ code: BOX_WGSL });
+  const bxPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: {
+      module: bxMod,
+      entryPoint: 'vs_main',
+      buffers: [{
+        arrayStride: 24,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x3' }
+        ]
+      }]
+    },
+    fragment: { module: bxMod, entryPoint: 'fs_main', targets: [{ format }] },
+    primitive: { topology: 'triangle-list', cullMode: 'back' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' }
+  });
+  const bxBindGroup = device.createBindGroup({
+    layout: bxPipe.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer: frameBuf } },
-      { binding: 1, resource: { buffer: sphereInstBuf } }
+      { binding: 1, resource: { buffer: boxInstBuf } }
     ]
   });
 
@@ -648,6 +774,7 @@ export function createUnified40OomRenderer(device, canvas) {
   let depthW = 0;
   let depthH = 0;
   const ptBgCache = new WeakMap();
+  const spBgCache = new WeakMap();
 
   function ensureDepthTex(w, h) {
     if (depthTex && depthW === w && depthH === h) return depthTex;
@@ -680,6 +807,23 @@ export function createUnified40OomRenderer(device, canvas) {
     return bg;
   }
 
+  function getSphereBindGroup(sphGeoBuf) {
+    const key = sphGeoBuf || dummySphGeoBuf;
+    let bg = spBgCache.get(key);
+    if (!bg) {
+      bg = device.createBindGroup({
+        layout: spPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: frameBuf } },
+          { binding: 1, resource: { buffer: sphereInstBuf } },
+          { binding: 2, resource: { buffer: key } }
+        ]
+      });
+      spBgCache.set(key, bg);
+    }
+    return bg;
+  }
+
   function renderSpaceScene({
     eye,
     target,
@@ -695,7 +839,10 @@ export function createUnified40OomRenderer(device, canvas) {
     timeS = 0,
     starLightPos = [0, 0, 0],
     glowTint = [0.2, 0.45, 0.9, 0.0],
+    sphMap = null,
+    sphBodyInstanceIdx = -1,
     spheres = [],
+    partBoxes = [],
     rings = [],
     lineVerts = null
   }) {
@@ -706,7 +853,6 @@ export function createUnified40OomRenderer(device, canvas) {
     const view = mat4LookAt(eye, target, up);
     const vp = mat4Mul(proj, view);
 
-    // Camera right & up axes for billboards
     const fx = target[0] - eye[0];
     const fy = target[1] - eye[1];
     const fz = target[2] - eye[2];
@@ -721,7 +867,8 @@ export function createUnified40OomRenderer(device, canvas) {
     const uy = rz * fwd[0] - rx * fwd[2];
     const uz = rx * fwd[1] - ry * fwd[0];
 
-    const f32 = new Float32Array(44);
+    const hasSph = Boolean(sphMap && sphMap.buffer && sphBodyInstanceIdx >= 0);
+    const f32 = new Float32Array(48);
     f32.set(vp, 0);
     f32.set([eye[0], eye[1], eye[2], 1], 16);
     f32.set([rx, ry, rz, 0], 20);
@@ -729,6 +876,7 @@ export function createUnified40OomRenderer(device, canvas) {
     f32.set([cmbTempNorm, particleMode, timeS, boxScale], 28);
     f32.set([starLightPos[0], starLightPos[1], starLightPos[2], particleOffset], 32);
     f32.set([glowTint[0], glowTint[1], glowTint[2], alphaMul], 36);
+    f32.set([hasSph ? sphBodyInstanceIdx : -1, hasSph ? sphMap.width : 0, hasSph ? sphMap.height : 0, hasSph ? sphMap.seaLevelNorm : 0.45], 40);
     device.queue.writeBuffer(frameBuf, 0, f32);
 
     const spCount = Math.min(MAX_SPHERES, spheres.length);
@@ -744,6 +892,19 @@ export function createUnified40OomRenderer(device, canvas) {
         spData[o + 16] = s.seed ?? (i + 1) * 1.37;
       }
       device.queue.writeBuffer(sphereInstBuf, 0, spData);
+    }
+
+    const bxCount = Math.min(MAX_BOXES, partBoxes.length);
+    if (bxCount > 0) {
+      const bxData = new Float32Array(bxCount * BOX_INSTANCE_FLOATS);
+      for (let i = 0; i < bxCount; i += 1) {
+        const b = partBoxes[i];
+        const o = i * BOX_INSTANCE_FLOATS;
+        bxData[o + 0] = b.pos[0]; bxData[o + 1] = b.pos[1]; bxData[o + 2] = b.pos[2]; bxData[o + 3] = b.emissive ?? 0.0;
+        bxData[o + 4] = b.scale[0]; bxData[o + 5] = b.scale[1]; bxData[o + 6] = b.scale[2]; bxData[o + 7] = 0;
+        bxData[o + 8] = b.color[0]; bxData[o + 9] = b.color[1]; bxData[o + 10] = b.color[2]; bxData[o + 11] = 0;
+      }
+      device.queue.writeBuffer(boxInstBuf, 0, bxData);
     }
 
     const rCount = Math.min(MAX_RING_INSTANCES, rings.length);
@@ -788,10 +949,18 @@ export function createUnified40OomRenderer(device, canvas) {
 
     if (spCount > 0) {
       pass.setPipeline(spPipe);
-      pass.setBindGroup(0, spBindGroup);
+      pass.setBindGroup(0, getSphereBindGroup(hasSph ? sphMap.buffer : dummySphGeoBuf));
       pass.setVertexBuffer(0, sphereVb);
       pass.setIndexBuffer(sphereIb, 'uint16');
       pass.drawIndexed(sphereMesh.indexCount, spCount);
+    }
+
+    if (bxCount > 0) {
+      pass.setPipeline(bxPipe);
+      pass.setBindGroup(0, bxBindGroup);
+      pass.setVertexBuffer(0, boxVb);
+      pass.setIndexBuffer(boxIb, 'uint16');
+      pass.drawIndexed(boxMesh.indexCount, bxCount);
     }
 
     if (rCount > 0) {
@@ -827,7 +996,7 @@ export function createUnified40OomRenderer(device, canvas) {
       try { depthTex.destroy(); } catch { /* ignore */ }
       depthTex = null;
     }
-    for (const b of [frameBuf, dummyParticleBuf, sphereInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb]) {
+    for (const b of [frameBuf, dummyParticleBuf, dummySphGeoBuf, sphereInstBuf, boxInstBuf, ringInstBuf, lineVertBuf, sphereVb, sphereIb, boxVb, boxIb]) {
       try { b.destroy(); } catch { /* ignore */ }
     }
     try { workshopRenderer.dispose(); } catch { /* ignore */ }

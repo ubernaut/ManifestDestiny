@@ -8,6 +8,7 @@ preserving.
 
 ## 2026-12-31
 
+- **Milestone 3 (Live GH Pages Deploy #2):** Added ULG2 3D SPH planetary differentiation & equirectangular globe shading, 380–1200 nm orbital spectrograph canvas, multi-part 3D VNProbe/remote peer/beacon meshes, volumetric mining beams + sparks, exact `spectralCode`/`feH`/`Moon` metadata, smooth orbit tracking, isotope/Wings3D/size custom Workshop builder with live BOM preview, live ULG2 multiphysics DAG test mode, PeerCompute late-join `sync-request` handshake, and a two-tab live multiplayer Playwright E2E test. Verified 18/18 unit tests and 2/2 Vulkan WebGPU E2E suites.
 - Completed Milestone 1 & 2 rewrite of Manifest Destiny inside ULG2 Workshop 40-OOM (`e83d597e` detached worktree) with Vite 8 outputting directly to `docs/` for GitHub Pages (`npm run build:pages` verified, zero leaked paths).
 - Integrated live WebGPU engines (`supergalacticTreePmGpu`, `galacticParticleMeshGpu`, `nebularSystemCoalescenceGpu`, `solarSystemNBodyGpu`, `workshopMultiphysicsGpu`, `ulgWorkshopRenderer`) and PeerCompute multiplayer (`secretworkshop.net` relay + `BroadcastChannel` + `testBus`).
 - Implemented strict atomic elemental resource gating on all Workshop builds (ignoring `densityKgM3` spoofing, exact compound stoichiometry via `workshopMaterialPhysics`).

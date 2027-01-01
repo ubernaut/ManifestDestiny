@@ -32,10 +32,24 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - `npm run build:pages`: **OK** (`[verify-pages-build] OK — docs/ verified`, total JS `6960.6 KiB`, zero `/home/` or `/@fs/` leaks).
 - `npm run test:e2e`: **1/1 passing** (17.1 s on Vulkan WebGPU Chromium, 0 console/page errors, all 8 screenshots audited visually).
 
-### Next (Milestone 3 candidates)
+### Next (Milestone 3 — Completed)
 
-- Render real compiled VNProbe 3D geometry in `PROBE_PLAY` (instead of beacon sphere + wing crossbar).
-- Add deep SPH planetary geology (`planetaryGenesisSphGpu.js`) & close-up planet inspection/orbital cutaway mode.
-- Fix moon list labels (show parent planet separation instead of `0.00 AU`).
-- Add Wings3D sub-element editing, custom material/isotope crafting, and live multiphysics test verification screenshot.
-- Add multi-tab PeerCompute live multiplayer E2E test (verifying Tab B auto-selects Tab A's spiral galaxy!).
+- Multi-part 3D metallic VNProbe + remote peer probes + gold satellites + volumetric multi-strand mining laser & ore sparks in `PROBE_PLAY`.
+- Live ULG2 3D SPH planetary differentiation manager (`src/sim/planetInspectionSim.js`) + `SPHERE_WGSL` equirectangular geology sampling + `src/ui/spectrographCanvas.js` 380–1200 nm orbital spectrograph.
+- Exact ULG2 `spectralCode`, `feH`, `generationLabel`, `'Moon'` orbit labels, smooth critically-damped `stepSmoothOrbitTrackingTarget` camera tracking (planet focus & probe follow), auto-fit Workshop camera distance, isotope/Wings3D/size custom part builder with live BOM preview, and live ULG2 multiphysics DAG testing (`09-workshop-multiphysics.png`).
+- PeerCompute `sync-request` handshake for late-joining tabs/peers + two-tab live multiplayer Playwright E2E (`10-multiplayer-two-tabs.png` proving Tab B auto-selected Tab A's `IC-8321` spiral galaxy with `2 plyr` and received `PeerA Orbital Relay`).
+
+### Verification (Milestone 3)
+
+- `npm test`: **18/18 passing** (0.75 s).
+- `npm run build:pages`: **OK** (`[verify-pages-build] OK`, total JS `7047.4 KiB`, zero leaked paths).
+- `npm run test:e2e`: **2/2 passing** (full single-player loop 25.6 s + two-tab live PeerCompute sync 6.7 s, 0 console/page errors, all screenshots audited).
+
+### Next (Milestone 4 candidates spotted during screenshot audit)
+
+- Fix `planetInspectionSim` cache key collision across star systems (`${systemId}:${bodyId}` + reset on `enterGalaxySelect`) so SPH & interior stats always refresh when switching stars!
+- Stagger spectrograph feature labels to prevent `CH₄` / `Edge 1135nm` overlap.
+- Center `WORKSHOP_BUILD` camera target in open canvas area left of the dock; wire `readTelemetry: true` so `LIVE DAG` updates live step/time/peak T cleanly.
+- Clear stale error toast on phase switch; fix `1 other players` pluralization.
+- Upgrade `PROBE_PLAY` to allow true **landing / orbital cutaway & Wings3D mesh sculpting**, add keyboard `1..6` / system bookmark share URLs (`?galaxy=...&system=...`), add 2-tab live mining depletion sync verification, and push Live GitHub Pages Deploy #3.
+
