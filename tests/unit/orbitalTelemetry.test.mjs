@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
+import { C_LIGHT_SI, G0_SI, G_SI, L_SUN_W, buildProbeTelemetryBundle, computeAtmosphericEntryProfile, computeCircleEclipseFraction, computeCircularizeVelocityMS, computeHohmannTransferTelemetry, computeLocalStellarFluxWM2, computeProbeOrbitalTelemetry, computeProbePropulsionBudget, computeProbeThermalEquilibriumK, computeSolarRadiationPressureAccel, computeStellarEclipseState, formatDurationS, inferAtmosphericMolarMassKgMol } from '../../src/core/orbitalTelemetry.js';
 import { createProbeState, stepProbePhysics } from '../../src/sim/probePhysics.js';
 
 test('computeProbeOrbitalTelemetry matches Earth 400 km LEO bound orbit kinematics', () => {
@@ -281,7 +281,7 @@ test('buildProbeTelemetryBundle unifies orbital and surface telemetry calculatio
   const capFn = (flux) => ({ totalMassKg: 10_000, powerW: 15_000 + flux * 2, solarPowerW: flux * 2, nuclearPowerW: 0, thrustN: 200_000, radiatorAreaM2: 18 });
 
   const orbBundle = buildProbeTelemetryBundle({
-    probeState: { posM: [auM + 6_771_000, 0, 0], velMS: [0, 7_672.5, 29_780], miningActive: false },
+    probeState: { posM: [auM, 6_771_000, 0], velMS: [0, 0, 29_780 + 7_672.5], miningActive: false },
     bodies: [sun, earth, mars],
     targetBody: mars,
     capabilitiesForFluxFn: capFn,
@@ -289,6 +289,18 @@ test('buildProbeTelemetryBundle unifies orbital and surface telemetry calculatio
     isSurfacePhase: false
   });
   assert.ok(Math.abs(orbBundle.localSolarFluxWM2 - 1361.2) < 5);
+  assert.equal(orbBundle.eclipse.visibility, 1);
+  // Directly behind Earth at local midnight sits in total umbra!
+  const midnightBundle = buildProbeTelemetryBundle({
+    probeState: { posM: [auM + 6_771_000, 0, 0], velMS: [0, 7_672.5, 29_780], miningActive: false },
+    bodies: [sun, earth, mars],
+    targetBody: mars,
+    capabilitiesForFluxFn: capFn,
+    inventoryMassKg: 5_000,
+    isSurfacePhase: false
+  });
+  assert.equal(midnightBundle.eclipse.inUmbra, true);
+  assert.equal(midnightBundle.localSolarFluxWM2, 0);
   assert.ok(orbBundle.orbitalTelemetry);
   assert.ok(orbBundle.hohmannTransfer && Math.abs(orbBundle.hohmannTransfer.dvTotalMS - 5593) < 40);
   assert.ok(orbBundle.probeThermal && orbBundle.propulsionBudget);
@@ -321,4 +333,44 @@ test('computeSolarRadiationPressureAccel matches exact Poynting photon pressure 
   assert.ok(Math.abs(ref1.radPressurePa - abs1.radPressurePa * 2) < 1e-10, 'specular reflection must double momentum transfer');
   assert.ok(abs1.accelMS2[0] > 0 && Math.abs(abs1.accelMS2[1]) < 1e-18 && Math.abs(abs1.accelMS2[2]) < 1e-18);
   assert.ok(Math.abs(abs2.radPressurePa - abs1.radPressurePa * 0.25) < 1e-9, 'radiation pressure must follow inverse square');
+});
+
+test('computeCircleEclipseFraction handles clear, total umbra, annular transit, and monotonic penumbra', () => {
+  assert.equal(computeCircleEclipseFraction(0.005, 0.01, 0.02), 0);
+  assert.equal(computeCircleEclipseFraction(0.005, 0.01, 0.004), 1);
+  assert.ok(Math.abs(computeCircleEclipseFraction(0.01, 0.005, 0.0) - 0.25) < 1e-12);
+  const f1 = computeCircleEclipseFraction(0.01, 0.01, 0.005);
+  const f2 = computeCircleEclipseFraction(0.01, 0.01, 0.012);
+  assert.ok(f1 > 0 && f1 < 1 && f2 > 0 && f2 < 1 && f1 > f2, `expected monotonic penumbra, got ${f1} vs ${f2}`);
+});
+
+test('computeStellarEclipseState occludes irradiance and SRP in umbra/penumbra without self-eclipsing', () => {
+  const auM = 1.495978707e11;
+  const sun = { id: 'sun', isStar: true, luminositySolar: 1.0, radiusM: 6.96e8, posM: [0, 0, 0] };
+  const giant = { id: 'jove', name: 'Jove', isStar: false, radiusM: 7.0e7, posM: [auM, 0, 0] };
+
+  // Directly behind giant in total umbra cone
+  const umbraPos = [auM + 2.0e8, 0, 0];
+  const ecUmbra = computeStellarEclipseState(umbraPos, [sun, giant]);
+  assert.equal(ecUmbra.inUmbra, true);
+  assert.equal(ecUmbra.visibility, 0);
+  assert.equal(ecUmbra.occluderName, 'Jove');
+  assert.equal(computeLocalStellarFluxWM2(umbraPos, [sun, giant]), 0);
+  assert.ok(computeLocalStellarFluxWM2(umbraPos, [sun, giant], { includeEclipse: false }) > 1300);
+  assert.equal(computeSolarRadiationPressureAccel(umbraPos, [sun, giant], { areaM2: 10, massKg: 1000 }).forceN, 0);
+
+  // Offset laterally into partial penumbra (star ang radius ~4.65 mrad at 1 AU; giant ~0.35 rad at 2e8 m)
+  const penPos = [auM + 2.0e8, 7.0e7 * 1.008, 0];
+  const ecPen = computeStellarEclipseState(penPos, [sun, giant]);
+  assert.equal(ecPen.inPenumbra, true);
+  assert.ok(ecPen.visibility > 0.02 && ecPen.visibility < 0.95);
+  const penFlux = computeLocalStellarFluxWM2(penPos, [sun, giant]);
+  const fullFlux = computeLocalStellarFluxWM2(penPos, [sun, giant], { includeEclipse: false });
+  assert.ok(penFlux > 0 && penFlux < fullFlux);
+  assert.ok(Math.abs(penFlux / fullFlux - ecPen.visibility) < 1e-6);
+
+  // Sunlit side & exact planet center (landed surface) never self-eclipse
+  const sunlitPos = [auM - 2.0e8, 0, 0];
+  assert.equal(computeStellarEclipseState(sunlitPos, [sun, giant]).visibility, 1);
+  assert.equal(computeStellarEclipseState([auM, 0, 0], [sun, giant]).visibility, 1);
 });

@@ -8,13 +8,153 @@ export const L_SUN_W = 3.828e26;
 export const SIGMA_SB_SI = 5.670374419e-8;
 export const C_LIGHT_SI = 299_792_458;
 
+function clampUnit(v) {
+  return Math.max(-1, Math.min(1, v));
+}
+
+function getStarLuminosityW(s, rStar) {
+  if (Number(s.luminositySolar) > 0 && Number.isFinite(Number(s.luminositySolar))) {
+    return Number(s.luminositySolar) * L_SUN_W;
+  }
+  if (Number(s.effectiveTempK) > 0 && Number.isFinite(Number(s.effectiveTempK))) {
+    const t = Number(s.effectiveTempK);
+    return 4 * Math.PI * rStar * rStar * SIGMA_SB_SI * Math.pow(t, 4);
+  }
+  return L_SUN_W;
+}
+
+/**
+ * Exact two-circle eclipse fraction [0..1] of a star disk of angular radius `alphaStarRad`
+ * covered by an occluder disk of angular radius `alphaOccRad` separated by `sepRad`.
+ */
+export function computeCircleEclipseFraction(alphaStarRad, alphaOccRad, sepRad) {
+  const r = Number(alphaStarRad) || 0;
+  const R = Number(alphaOccRad) || 0;
+  const d = Math.max(0, Number(sepRad) || 0);
+  if (r <= 1e-12 || R <= 1e-12) return 0;
+  if (d >= r + R) return 0;
+  if (d <= R - r) return 1;
+  if (d <= r - R) return Math.min(1, (R * R) / (r * r));
+  const a = r * r * Math.acos(clampUnit((d * d + r * r - R * R) / (2 * d * r)));
+  const b = R * R * Math.acos(clampUnit((d * d + R * R - r * r) / (2 * d * R)));
+  const c = 0.5 * Math.sqrt(Math.max(0, (-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R)));
+  return Math.max(0, Math.min(1, (a + b - c) / (Math.PI * r * r)));
+}
+
+function evaluateStarEclipseVisibility(px, py, pz, star, occluders) {
+  const rStar = Math.max(1e6, Number(star.radiusM) || 6.96e8);
+  const sp = Array.isArray(star.posM) ? star.posM : [0, 0, 0];
+  const sx = Number(sp[0]) || 0;
+  const sy = Number(sp[1]) || 0;
+  const sz = Number(sp[2]) || 0;
+  const dsx = sx - px;
+  const dsy = sy - py;
+  const dsz = sz - pz;
+  const dStar = Math.hypot(dsx, dsy, dsz);
+  if (dStar <= rStar) {
+    return { visibility: 1, occluder: null, occFrac: 0 };
+  }
+  const ux = dsx / dStar;
+  const uy = dsy / dStar;
+  const uz = dsz / dStar;
+  const alphaStar = Math.asin(Math.min(1, rStar / dStar));
+  let vis = 1;
+  let domOcc = null;
+  let domOccFrac = 0;
+
+  for (const b of occluders) {
+    const rOcc = Number(b.radiusM) || 0;
+    if (rOcc <= 1e3) continue;
+    const bp = Array.isArray(b.posM) ? b.posM : [0, 0, 0];
+    const vbx = (Number(bp[0]) || 0) - px;
+    const vby = (Number(bp[1]) || 0) - py;
+    const vbz = (Number(bp[2]) || 0) - pz;
+    const dOcc = Math.hypot(vbx, vby, vbz);
+    if (dOcc <= rOcc * 0.999 || dOcc >= dStar) continue;
+    const proj = vbx * ux + vby * uy + vbz * uz;
+    if (proj <= 0 || proj >= dStar) continue;
+    const perpSq = Math.max(0, dOcc * dOcc - proj * proj);
+    const sepRad = Math.atan2(Math.sqrt(perpSq), proj);
+    const alphaOcc = Math.asin(Math.min(1, rOcc / dOcc));
+    const occFrac = computeCircleEclipseFraction(alphaStar, alphaOcc, sepRad);
+    if (occFrac > 0) {
+      vis *= (1 - occFrac);
+      if (occFrac > domOccFrac) {
+        domOccFrac = occFrac;
+        domOcc = b;
+      }
+    }
+  }
+  return { visibility: Math.max(0, Math.min(1, vis)), occluder: domOcc, occFrac: domOccFrac };
+}
+
+/**
+ * Computes flux-weighted geometric umbra/penumbra/annular stellar eclipse state at `probePosM`.
+ */
+export function computeStellarEclipseState(probePosM, bodies = []) {
+  const list = Array.isArray(bodies) ? bodies : [];
+  const stars = list.filter((b) => b && b.isStar);
+  const occluders = list.filter((b) => b && !b.isStar && (Number(b.radiusM) || 0) > 1e3);
+  if (stars.length === 0 || occluders.length === 0) {
+    return Object.freeze({
+      visibility: 1,
+      eclipsedFrac: 0,
+      inUmbra: false,
+      inPenumbra: false,
+      occluderId: null,
+      occluderName: null
+    });
+  }
+
+  const px = Number(probePosM?.[0]) || 0;
+  const py = Number(probePosM?.[1]) || 0;
+  const pz = Number(probePosM?.[2]) || 0;
+  let totalFlux = 0;
+  let visFlux = 0;
+  let domOcc = null;
+  let domWeight = 0;
+
+  for (const s of stars) {
+    const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
+    const lumW = getStarLuminosityW(s, rStar);
+    const sp = Array.isArray(s.posM) ? s.posM : [0, 0, 0];
+    const distM = Math.hypot(px - (Number(sp[0]) || 0), py - (Number(sp[1]) || 0), pz - (Number(sp[2]) || 0));
+    const rEff = Math.max(rStar, distM);
+    const starFlux = lumW / (4 * Math.PI * rEff * rEff);
+    const ev = evaluateStarEclipseVisibility(px, py, pz, s, occluders);
+    totalFlux += starFlux;
+    visFlux += starFlux * ev.visibility;
+    const w = starFlux * ev.occFrac;
+    if (ev.occluder && w > domWeight) {
+      domWeight = w;
+      domOcc = ev.occluder;
+    }
+  }
+
+  const visibility = totalFlux > 0 ? Math.max(0, Math.min(1, visFlux / totalFlux)) : 1;
+  const eclipsedFrac = Math.max(0, Math.min(1, 1 - visibility));
+  return Object.freeze({
+    visibility,
+    eclipsedFrac,
+    inUmbra: visibility <= 0.02,
+    inPenumbra: visibility > 0.02 && visibility < 0.95,
+    occluderId: domOcc?.id || null,
+    occluderName: domOcc ? (domOcc.name || domOcc.id) : null
+  });
+}
+
 /**
  * Computes total bolometric stellar irradiance [W/m^2] at `probePosM` by summing
- * inverse-square flux across all stars (`b.isStar`) in `bodies`.
+ * inverse-square flux across all stars (`b.isStar`) in `bodies`, optionally occluded
+ * by geometric planetary umbra/penumbra eclipses.
  */
-export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
-  const stars = Array.isArray(bodies) ? bodies.filter((b) => b && b.isStar) : [];
+export function computeLocalStellarFluxWM2(probePosM, bodies = [], { includeEclipse = true } = {}) {
+  const list = Array.isArray(bodies) ? bodies : [];
+  const stars = list.filter((b) => b && b.isStar);
   if (stars.length === 0) return 1361.0;
+  const occluders = includeEclipse
+    ? list.filter((b) => b && !b.isStar && (Number(b.radiusM) || 0) > 1e3)
+    : [];
 
   const px = Number(probePosM?.[0]) || 0;
   const py = Number(probePosM?.[1]) || 0;
@@ -23,19 +163,12 @@ export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
 
   for (const s of stars) {
     const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
-    let lumW = 0;
-    if (Number(s.luminositySolar) > 0 && Number.isFinite(Number(s.luminositySolar))) {
-      lumW = Number(s.luminositySolar) * L_SUN_W;
-    } else if (Number(s.effectiveTempK) > 0 && Number.isFinite(Number(s.effectiveTempK))) {
-      const t = Number(s.effectiveTempK);
-      lumW = 4 * Math.PI * rStar * rStar * SIGMA_SB_SI * Math.pow(t, 4);
-    } else {
-      lumW = L_SUN_W;
-    }
+    const lumW = getStarLuminosityW(s, rStar);
     const sp = Array.isArray(s.posM) ? s.posM : [0, 0, 0];
     const distM = Math.hypot(px - (Number(sp[0]) || 0), py - (Number(sp[1]) || 0), pz - (Number(sp[2]) || 0));
     const rEff = Math.max(rStar, distM);
-    total += lumW / (4 * Math.PI * rEff * rEff);
+    const vis = occluders.length > 0 ? evaluateStarEclipseVisibility(px, py, pz, s, occluders).visibility : 1;
+    total += (lumW / (4 * Math.PI * rEff * rEff)) * vis;
   }
 
   return Math.max(0, Math.min(1e8, total));
@@ -48,9 +181,11 @@ export function computeLocalStellarFluxWM2(probePosM, bodies = []) {
 export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
   areaM2 = 4,
   massKg = 10_000,
-  reflectivity = 0.65
+  reflectivity = 0.65,
+  includeEclipse = true
 } = {}) {
-  const stars = Array.isArray(bodies) ? bodies.filter((b) => b && b.isStar) : [];
+  const list = Array.isArray(bodies) ? bodies : [];
+  const stars = list.filter((b) => b && b.isStar);
   if (stars.length === 0) {
     return Object.freeze({
       accelMS2: Object.freeze([0, 0, 0]),
@@ -59,6 +194,9 @@ export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
       radPressurePa: 0
     });
   }
+  const occluders = includeEclipse
+    ? list.filter((b) => b && !b.isStar && (Number(b.radiusM) || 0) > 1e3)
+    : [];
 
   const area = Math.max(0, Number(areaM2) || 0);
   const mass = Math.max(1, Number(massKg) || 10_000);
@@ -74,15 +212,7 @@ export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
 
   for (const s of stars) {
     const rStar = Math.max(1e6, Number(s.radiusM) || 6.96e8);
-    let lumW = 0;
-    if (Number(s.luminositySolar) > 0 && Number.isFinite(Number(s.luminositySolar))) {
-      lumW = Number(s.luminositySolar) * L_SUN_W;
-    } else if (Number(s.effectiveTempK) > 0 && Number.isFinite(Number(s.effectiveTempK))) {
-      const t = Number(s.effectiveTempK);
-      lumW = 4 * Math.PI * rStar * rStar * SIGMA_SB_SI * Math.pow(t, 4);
-    } else {
-      lumW = L_SUN_W;
-    }
+    const lumW = getStarLuminosityW(s, rStar);
     const sp = Array.isArray(s.posM) ? s.posM : [0, 0, 0];
     const dx = px - (Number(sp[0]) || 0);
     const dy = py - (Number(sp[1]) || 0);
@@ -92,7 +222,8 @@ export function computeSolarRadiationPressureAccel(probePosM, bodies = [], {
     const ux = distM > 1e-6 ? dx / distM : 1;
     const uy = distM > 1e-6 ? dy / distM : 0;
     const uz = distM > 1e-6 ? dz / distM : 0;
-    const flux = Math.min(1e8, lumW / (4 * Math.PI * rEff * rEff));
+    const vis = occluders.length > 0 ? evaluateStarEclipseVisibility(px, py, pz, s, occluders).visibility : 1;
+    const flux = Math.min(1e8, (lumW / (4 * Math.PI * rEff * rEff)) * vis);
     const pRad = ((1 + refl) * flux) / C_LIGHT_SI;
     const fStar = pRad * area;
     ax += ux * (fStar / mass);
@@ -450,6 +581,7 @@ export function buildProbeTelemetryBundle({
   const refPosM = (isSurfacePhase && Array.isArray(landedBody?.posM))
     ? landedBody.posM
     : (probeState?.posM || [0, 0, 0]);
+  const eclipse = computeStellarEclipseState(refPosM, bodies);
   const localSolarFluxWM2 = computeLocalStellarFluxWM2(refPosM, bodies);
   const capabilities = typeof capabilitiesForFluxFn === 'function'
     ? capabilitiesForFluxFn(localSolarFluxWM2)
@@ -501,6 +633,7 @@ export function buildProbeTelemetryBundle({
 
   return Object.freeze({
     localSolarFluxWM2,
+    eclipse,
     capabilities,
     orbitalTelemetry,
     probeThermal,

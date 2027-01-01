@@ -69,6 +69,18 @@ test('Stoichiometric harvest -> Workshop Planetary Geology Lander refit -> flush
   await page.getByTestId('close-workshop').click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
 
+  // Live planetary umbra eclipse check behind the largest non-star body in the system
+  const enteredShadow = await page.evaluate(() => window.__manifestDestiny.enterBodyShadowForTest());
+  expect(enteredShadow).toBe(true);
+  await page.waitForTimeout(250);
+  const eclState = await page.evaluate(() => window.__manifestDestiny.getState());
+  expect(eclState.eclipse.inUmbra).toBe(true);
+  expect(eclState.localSolarFluxWM2).toBe(0);
+  expect(eclState.capabilities.solarPowerW).toBe(0);
+  await expect(page.getByTestId('probe-thermal-readout')).toContainText('(Umbra)');
+  const thermalColor = await page.getByTestId('probe-thermal-readout').evaluate((el) => getComputedStyle(el).color);
+  expect(thermalColor).toBe('rgb(147, 197, 253)');
+
   await page.getByTestId(`nav-${rockyBody.id}`).click();
   await page.getByTestId('land-on-planet').click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PLANET_SURFACE', { timeout: 30_000 });

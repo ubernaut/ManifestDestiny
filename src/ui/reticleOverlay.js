@@ -167,6 +167,13 @@ export function createReticleOverlay(canvasEl) {
         h: (radarR + 8) * 2 + 18
       });
     }
+    // Reserve landed/hovering craft hull on PLANET_SURFACE so distant outcrop tags clear the probe
+    if (probeMarker?.isSurface && probeMarker?.posChart) {
+      const sp = toScreen(vp, probeMarker.posChart, widthCss, heightCss);
+      if (sp) {
+        placedBoxes.push({ x: sp.x - 95, y: sp.y - 68, w: 190, h: 136 });
+      }
+    }
 
     function drawTag(text, x, y, color = '#dbeeff', borderColor = null, force = false) {
       const padX = 4;
@@ -437,7 +444,7 @@ export function createReticleOverlay(canvasEl) {
       ctx.save();
       ctx.globalAlpha = craftFade;
 
-      if (probeMarker) {
+      if (probeMarker && !probeMarker.isSurface) {
         const pt = toScreen(vp, probeMarker.posChart, widthCss, heightCss);
         if (pt) {
           ctx.strokeStyle = 'rgba(78, 200, 255, 0.95)';

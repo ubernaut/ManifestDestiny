@@ -53,7 +53,7 @@ function formatThermalTitle(probeThermal, solarRadiationAccel) {
   return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
 }
 
-export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel) {
+export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel, eclipse = null) {
   const flux = Math.max(0, Number(localSolarFluxWM2) || 0);
   let fluxStr;
   if (flux >= 1e6) {
@@ -64,13 +64,26 @@ export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solar
     fluxStr = `${Math.round(flux)} W/m²`;
   }
   const tK = Math.round(probeThermal?.equilibriumTempK || 275);
-  const status = probeThermal?.status || 'Nominal';
-  const color = status === 'Thermal Alert'
+  let status = probeThermal?.status || 'Nominal';
+  let color = status === 'Thermal Alert'
     ? '#ff7b88'
     : (status === 'Warm' ? '#fbbf24' : '');
+  let extraTitle = '';
+  if (status !== 'Thermal Alert') {
+    if (eclipse?.inUmbra) {
+      status = 'Umbra';
+      color = '#93c5fd';
+      extraTitle = ` · Eclipsed by ${eclipse.occluderName || 'Planet'} (100% umbra)`;
+    } else if (eclipse?.inPenumbra) {
+      const pct = Math.round((Number(eclipse.eclipsedFrac) || 0) * 100);
+      status = `Eclipse ${pct}%`;
+      color = '#93c5fd';
+      extraTitle = ` · Partial eclipse by ${eclipse.occluderName || 'Planet'} (${pct}%)`;
+    }
+  }
   return {
     text: `${fluxStr} · ${tK} K (${status})`,
-    title: `T_hull ${tK} K · ${formatThermalTitle(probeThermal, solarRadiationAccel)}`,
+    title: `T_hull ${tK} K · ${formatThermalTitle(probeThermal, solarRadiationAccel)}${extraTitle}`,
     color
   };
 }
@@ -755,7 +768,7 @@ export function createHudController({
     return card;
   }
 
-  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel }) {
+  function renderProbePanels({ bodies, selectedBodyId, probeState, capabilities, inventorySnap, structures, systemId, peerCount, remotePeers, fleetSummary, followProbeCamera, comms, targetRangeLabel, orbitalTelemetry, localSolarFluxWM2, probeThermal, propulsionBudget, hohmannTransfer, solarRadiationAccel, eclipse }) {
     leftPanel.replaceChildren();
     leftPanel.append(el('h2', '', 'VNProbe Flight'));
     const stats = el('div', 'ws-card');
@@ -765,7 +778,7 @@ export function createHudController({
     massLine.id = 'md-probe-live-mass';
     const powerLine = el('div', 'item-sub', formatProbePowerLine(capabilities, probeState));
     powerLine.id = 'md-probe-live-power';
-    const thermalDisp = formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel);
+    const thermalDisp = formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel, eclipse);
     const thermalLine = el('div', 'item-sub', thermalDisp.text);
     thermalLine.id = 'md-probe-live-thermal';
     thermalLine.title = thermalDisp.title;
@@ -1234,7 +1247,8 @@ export function createHudController({
           probeThermal: ctx.probeThermal || null,
           propulsionBudget: ctx.propulsionBudget || null,
           hohmannTransfer: ctx.hohmannTransfer || null,
-          solarRadiationAccel: ctx.solarRadiationAccel || null
+          solarRadiationAccel: ctx.solarRadiationAccel || null,
+          eclipse: ctx.eclipse || null
         });
       } else if (phase === GAME_PHASES.WORKSHOP_BUILD && leftChanged) {
         rightPanel.replaceChildren(workshopMountEl);
@@ -1274,7 +1288,7 @@ export function createHudController({
       }
       const tEl = document.getElementById('md-probe-live-thermal');
       if (tEl) {
-        const td = formatProbeThermalDisplay(ctx.localSolarFluxWM2, ctx.probeThermal, ctx.solarRadiationAccel);
+        const td = formatProbeThermalDisplay(ctx.localSolarFluxWM2, ctx.probeThermal, ctx.solarRadiationAccel, ctx.eclipse);
         tEl.textContent = td.text;
         tEl.title = td.title;
         tEl.style.color = td.color;

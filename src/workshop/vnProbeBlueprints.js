@@ -476,7 +476,7 @@ export function deriveProbeCapabilitiesFromAssembly(rawAssembly, {
 
     // Power: crystalline silicon / semiconductor panels scale with inverse-square solar flux
     if (p.material === 'Si' || p.material === 'GaAs') {
-      solarPowerW += faceAreaM2 * Math.max(12.0, localSolarFluxWM2) * 0.24;
+      solarPowerW += faceAreaM2 * Math.max(0.0, Number(localSolarFluxWM2) || 0) * 0.24;
       solarAreaM2 += faceAreaM2;
     }
     // Nuclear power: actinide/fissile isotopes (U-235, Pu-239, UO2, Th)
