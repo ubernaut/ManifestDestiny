@@ -15,8 +15,12 @@ import { stepProbeHeadingYaw } from './probePhysics.js';
  * Formats a clean, numbered, parenthetical-free astronomical name for a
  * newly deployed surface outpost beacon.
  */
+function stripBodyParenthetical(name) {
+  return String(name || 'World').replace(/\s*\([^)]*\)\s*/g, '').trim() || 'World';
+}
+
 export function buildDefaultSurfaceBeaconName(bodySpec, landingSite = null, seq = 1) {
-  const raw = String(bodySpec?.name || 'World').replace(/\s*\([^)]*\)\s*/g, '').trim() || 'World';
+  const raw = stripBodyParenthetical(bodySpec?.name);
   const n = Math.max(1, Math.floor(Number(seq) || 1));
   return `${raw} Outpost #${n}`.slice(0, 40);
 }
@@ -193,7 +197,7 @@ export function buildCoreAssayRecord({
     workshopMaterials: Object.freeze([...(lead.workshopMaterials || ['Si'])]),
     biome: resolveSurfaceBiomeLabel(localSample, landingSite, geology, bodySpec),
     outcropLabel: activeOutcrop?.shortLabel || null,
-    coordsLabel: `${bodySpec?.name || 'World'} (${px}m, ${pz}m)`,
+    coordsLabel: `${stripBodyParenthetical(bodySpec?.name)} (${px}m, ${pz}m)`,
     tempK: Math.round(Number(tempK) || 288)
   });
 }
@@ -476,7 +480,7 @@ export function createPlanetSurfaceSim(device, {
       moveX = 0;
       moveZ = 0;
       thrustUp = 1;
-    } else if (moveX !== 0 || moveZ !== 0 || thrustUp > 0.1) {
+    } else if (moveX !== 0 || moveZ !== 0 || Math.abs(thrustUp) > 0.1) {
       autoLanding = false;
       autopilotOutcropId = null;
       customWaypoint = null;
@@ -580,6 +584,7 @@ export function createPlanetSurfaceSim(device, {
   }
 
   function setTargetOutcrop(outcropId) {
+    if (ascentActive) return null;
     if (!outcropId) {
       autopilotOutcropId = null;
       return null;
@@ -595,6 +600,7 @@ export function createPlanetSurfaceSim(device, {
   }
 
   function setTargetWaypoint(x, z, label = 'Survey Waypoint') {
+    if (ascentActive) return null;
     const wx = Number(x) || 0;
     const wz = Number(z) || 0;
     const wy = evalH(wx, wz);

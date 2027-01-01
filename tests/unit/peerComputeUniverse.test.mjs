@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createInMemoryUniverseBus,
   createPeerComputeUniverse,
+  resolveRelayTransportMode,
   sanitizeCallsign,
   sanitizeRoomId
 } from '../../src/net/peerComputeUniverse.js';
@@ -179,4 +180,21 @@ test('sanitizeCallsign, sanitizeRoomId, and setCallsign update presence and comm
   assert.equal(msg.callsign, 'Voyager-7');
 
   await Promise.all([peerA.stop(), peerB.stop()]);
+});
+
+test('resolveRelayTransportMode distinguishes relay vs mesh and stop resets peer transport state', async () => {
+  assert.equal(resolveRelayTransportMode(0), 'relay-online');
+  assert.equal(resolveRelayTransportMode(-1), 'relay-online');
+  assert.equal(resolveRelayTransportMode(Number.NaN), 'relay-online');
+  assert.equal(resolveRelayTransportMode(1), 'p2p-mesh');
+  assert.equal(resolveRelayTransportMode(4), 'p2p-mesh');
+
+  const bus = createInMemoryUniverseBus();
+  const peer = createPeerComputeUniverse({ peerId: 'p-stop', callsign: 'StopTest', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false });
+  await peer.start();
+  assert.equal(peer.getSnapshot().transportMode, 'test-bus');
+  await peer.stop();
+  const stopped = peer.getSnapshot();
+  assert.equal(stopped.transportMode, 'solo');
+  assert.equal(stopped.connectedPeers, 0);
 });

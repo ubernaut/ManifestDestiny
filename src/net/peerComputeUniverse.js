@@ -200,6 +200,10 @@ export function sanitizeRoomId(raw) {
     .slice(0, 48);
 }
 
+export function resolveRelayTransportMode(connectedPeerCount) {
+  return (Number(connectedPeerCount) || 0) > 0 ? 'p2p-mesh' : 'relay-online';
+}
+
 function generatePeerId() {
   const rand = Math.random().toString(36).slice(2, 10);
   return `vn-${Date.now().toString(36)}-${rand}`;
@@ -608,7 +612,7 @@ export function createPeerComputeUniverse({
           const prevPeers = connectedPeers;
           const peers = networkManager?.getConnectedPeers?.() || [];
           connectedPeers = Array.isArray(peers) ? peers.length : 0;
-          transportMode = connectedPeers > 0 ? 'p2p-mesh' : 'relay-online';
+          transportMode = resolveRelayTransportMode(connectedPeers);
           if (connectedPeers > prevPeers) {
             requestSync();
           }
@@ -617,7 +621,9 @@ export function createPeerComputeUniverse({
 
         await kernel.start();
         await stateManager?.requestProviderSync?.();
-        transportMode = 'relay-online';
+        const initialPeers = networkManager?.getConnectedPeers?.() || [];
+        connectedPeers = Array.isArray(initialPeers) ? initialPeers.length : connectedPeers;
+        transportMode = resolveRelayTransportMode(connectedPeers);
       } catch (err) {
         console.warn('[ManifestDestiny] PeerCompute relay unavailable, using local fallback:', err?.message || err);
         if (transportMode === 'solo') transportMode = 'offline';
@@ -658,6 +664,10 @@ export function createPeerComputeUniverse({
       try { await kernel.stop(); } catch { /* ignore shutdown errors */ }
       kernel = null;
     }
+    stateManager = null;
+    networkManager = null;
+    connectedPeers = 0;
+    transportMode = 'solo';
   }
 
   function setCallsign(nextRaw) {

@@ -174,6 +174,15 @@ test('buildCoreAssayRecord summarizes active outcrop enrichment and mineral meta
   assert.equal(assay.formula, 'Vein Enrichment 2.5×');
   assert.match(assay.coordsLabel, /Norma-367 b-I \(15m, -8m\)/);
   assert.ok(assay.workshopMaterials.includes('Mg'));
+
+  const strippedAssay = buildCoreAssayRecord({
+    bodySpec: { name: 'Aurelia-395 c (Cryo Dwarf)' },
+    landingSite: { biome: 'Glacial Basin' },
+    geology: { minerals: [{ name: 'Water Ice', formula: 'H2O', workshopMaterials: ['H', 'O'] }] },
+    probeXZ: [14.6, -8.2],
+    tempK: 120
+  });
+  assert.equal(strippedAssay.coordsLabel, 'Aurelia-395 c (15m, -8m)');
 });
 
 test('computeSurfaceSkyBodies preserves angular scale and frames parent giant + host star overhead', () => {

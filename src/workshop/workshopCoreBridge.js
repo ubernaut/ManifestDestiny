@@ -59,8 +59,9 @@ export function createWorkshopCoreBridge({
   syncInventoryCapacity();
 
   function notify() {
+    const capabilities = syncInventoryCapacity();
     if (typeof onAssemblyChanged === 'function') {
-      onAssemblyChanged({ assembly, compiled, capabilities: syncInventoryCapacity() });
+      onAssemblyChanged({ assembly, compiled, capabilities });
     }
   }
 

@@ -151,3 +151,23 @@ test('childProbeFleet skips depleted ore bodies and formatFleetTooltip reports i
   assert.match(activeTip, /Beta Belt 2/);
   assert.match(activeTip, /auto-retargets on depletion/);
 });
+
+test('createWorkshopCoreBridge syncs inventory maxCapacityKg even without onAssemblyChanged listener', () => {
+  const inv = createElementalInventory({
+    Ti: 10_000,
+    Al: 10_000,
+    Fe: 10_000,
+    Si: 10_000,
+    Cu: 10_000,
+    C: 10_000,
+    Ni: 10_000
+  }, { maxCapacityKg: 1_000 });
+  const bridge = createWorkshopCoreBridge({ inventory: inv });
+  const initialCap = inv.snapshot().maxCapacityKg;
+  const fabRes = bridge.tryFabricateBlueprint('cargo-hopper-tank');
+  assert.equal(fabRes.ok, true, `Expected cargo-hopper-tank fabrication to succeed, got ${fabRes.reason}`);
+  assert.ok(inv.snapshot().maxCapacityKg > initialCap, `Expected capacity to rise above ${initialCap}, got ${inv.snapshot().maxCapacityKg}`);
+  const undoRes = bridge.tryUndo();
+  assert.equal(undoRes.ok, true, `Expected undo to succeed, got ${undoRes.reason}`);
+  assert.equal(inv.snapshot().maxCapacityKg, initialCap);
+});

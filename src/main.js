@@ -1597,10 +1597,12 @@ async function boot() {
       }
       const gHit = raycastTerrainHeight(lastRenderFrame.eye, ray.dir, surfaceSim.evalHeightAt);
       if (gHit) {
-        surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
-        audio.playMoteSelectPing();
-        hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
-        hud.update(buildHudContext(true));
+        const wp = surfaceSim.setTargetWaypoint(gHit.x, gHit.z, 'Nav Waypoint');
+        if (wp) {
+          audio.playMoteSelectPing();
+          hud.showToast(`Waypoint set (${Math.round(gHit.x)}m, ${Math.round(gHit.z)}m)`, 'info', 2200);
+          hud.update(buildHudContext(true));
+        }
       }
       return;
     }
