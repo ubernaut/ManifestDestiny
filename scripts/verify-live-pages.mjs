@@ -22,9 +22,20 @@ async function main() {
   if (assets.length === 0) {
     throw new Error('No ./assets/* references found in live index.html');
   }
-  for (const rel of assets) {
+  const checked = new Set();
+  const queue = [...assets];
+  while (queue.length > 0) {
+    const rel = queue.shift();
+    if (checked.has(rel)) continue;
+    checked.add(rel);
     const body = await checkUrl(`${BASE_URL}${rel}`);
     console.log(`[verify-live-pages] OK ${rel} (${(body.length / 1024).toFixed(1)} KiB)`);
+    if (rel.endsWith('.js')) {
+      for (const m of body.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/([^"']+\.js)["']/g)) {
+        const chunkRel = `assets/${m[1].replace(/^\.\//, '')}`;
+        if (!checked.has(chunkRel)) queue.push(chunkRel);
+      }
+    }
   }
   const relayJson = await checkUrl(`${BASE_URL}relay-config.json`);
   const parsed = JSON.parse(relayJson);

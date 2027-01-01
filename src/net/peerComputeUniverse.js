@@ -217,6 +217,7 @@ export function createPeerComputeUniverse({
   let broadcastChannel = null;
   let unsubTestBus = null;
   let heartbeatTimer = null;
+  let onlineListenerBound = false;
   let transportMode = testBus ? 'test-bus' : 'solo';
   let connectedPeers = 0;
   let localPresence = {
@@ -489,6 +490,16 @@ export function createPeerComputeUniverse({
     });
   }
 
+  function requestSync() {
+    publishPresence();
+    fanoutMessage({ type: 'sync-request' });
+    stateManager?.requestProviderSync?.().catch(() => {});
+  }
+
+  function handleOnline() {
+    requestSync();
+  }
+
   async function start() {
     if (testBus) {
       unsubTestBus = testBus.subscribe(handleBusMessage);
@@ -566,9 +577,13 @@ export function createPeerComputeUniverse({
         }
 
         kernel.onPeerConnectionChange?.(() => {
+          const prevPeers = connectedPeers;
           const peers = networkManager?.getConnectedPeers?.() || [];
           connectedPeers = Array.isArray(peers) ? peers.length : 0;
           transportMode = connectedPeers > 0 ? 'p2p-mesh' : 'relay-online';
+          if (connectedPeers > prevPeers) {
+            requestSync();
+          }
           notify();
         });
 
@@ -581,8 +596,11 @@ export function createPeerComputeUniverse({
       }
     }
 
-    publishPresence();
-    fanoutMessage({ type: 'sync-request' });
+    requestSync();
+    if (!testBus && typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !onlineListenerBound) {
+      window.addEventListener('online', handleOnline);
+      onlineListenerBound = true;
+    }
     if (!testBus && typeof setInterval === 'function') {
       heartbeatTimer = setInterval(() => publishPresence(), 5_000);
     }
@@ -591,6 +609,10 @@ export function createPeerComputeUniverse({
   }
 
   async function stop() {
+    if (onlineListenerBound && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', handleOnline);
+      onlineListenerBound = false;
+    }
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
@@ -621,6 +643,7 @@ export function createPeerComputeUniverse({
     publishBlueprint,
     publishAssay,
     publishComms,
+    requestSync,
     getDepletionsMap,
     getLivePresenceMap,
     chooseMostPopulatedSpiralGalaxy,

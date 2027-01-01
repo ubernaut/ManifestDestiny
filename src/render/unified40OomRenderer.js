@@ -880,15 +880,21 @@ fn surfCubeCell(dir : vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(in : VOut) -> @location(0) vec4<f32> {
-  let y = clamp((in.uv.y - 0.15) * 1.25, 0.0, 1.0);
+  let ndc = in.uv * 2.0 - 1.0;
+  let tanHalf = tan(max(0.1, uFrame.cosmo.z) * 0.5);
+  let aspect = max(0.1, uFrame.cosmo.w);
+  let fwd = normalize(cross(uFrame.up.xyz, uFrame.right.xyz));
+  let rd = normalize(fwd + uFrame.right.xyz * (ndc.x * aspect * tanHalf) + uFrame.up.xyz * (ndc.y * tanHalf));
   let opt = clamp(uSky.zenithOpt.w, 0.0, 1.0);
-  var col = mix(uSky.horizonSun.rgb, uSky.zenithOpt.rgb, pow(y, 0.65));
-  if (opt < 0.15) {
-    let ndc = in.uv * 2.0 - 1.0;
-    let tanHalf = tan(max(0.1, uFrame.cosmo.z) * 0.5);
-    let aspect = max(0.1, uFrame.cosmo.w);
-    let fwd = normalize(cross(uFrame.up.xyz, uFrame.right.xyz));
-    let rd = normalize(fwd + uFrame.right.xyz * (ndc.x * aspect * tanHalf) + uFrame.up.xyz * (ndc.y * tanHalf));
+  let elev = clamp(rd.y, -0.25, 1.0);
+  let skyMix = pow(clamp(elev * 1.15, 0.0, 1.0), 0.58);
+  var col = mix(uSky.horizonSun.rgb, uSky.zenithOpt.rgb, skyMix);
+  let sunCos = max(0.0, dot(rd, normalize(uSky.sunDir.xyz)));
+  let mieHalo = (pow(sunCos, 12.0) * 0.28 + pow(sunCos, 96.0) * 0.55) * clamp(opt * 1.35, 0.0, 1.0);
+  let horizBand = exp(-abs(elev) * 9.5) * clamp(opt * 1.1, 0.0, 0.85);
+  col += mix(uSky.horizonSun.rgb, vec3<f32>(1.0, 0.90, 0.72), 0.55) * (mieHalo + horizBand * 0.22);
+  let starVis = (1.0 - smoothstep(0.05, 0.35, opt)) * smoothstep(-0.02, 0.16, rd.y);
+  if (starVis > 0.01) {
     let face = surfCubeCell(rd);
     let fSeed = vec2<f32>(face.z * 29.3, face.z * 11.7);
     let sc = face.xy * vec2<f32>(78.0, 78.0);
@@ -899,7 +905,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
       let j = vec2<f32>(sh21(sp + fSeed + 1.3), sh21(sp + fSeed + 7.1)) * 0.45 - 0.225;
       let d = length(sf - j);
       let s = smoothstep(0.18, 0.02, d) * ((r - 0.988) / 0.012);
-      col += vec3<f32>(0.85, 0.92, 1.0) * s * (1.0 - opt * 6.0) * 1.15;
+      col += vec3<f32>(0.85, 0.92, 1.0) * s * starVis * 1.15;
     }
   }
   return vec4<f32>(col, 1.0);

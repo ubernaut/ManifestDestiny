@@ -95,3 +95,35 @@ test('publishAssay syncs shared mineral discoveries across peers and replays to 
   assert.equal(peerLate.getSnapshot().assays['assay-1'].formula, 'SiC');
   await Promise.all([peerA.stop(), peerB.stop(), peerLate.stop()]);
 });
+
+test('requestSync replays presence and CRDT namespaces while preserving monotone and earliest-claim invariants', async () => {
+  const bus = createInMemoryUniverseBus();
+  let clockMs = 3_000_000;
+  const nowFn = () => clockMs;
+  const peerA = createPeerComputeUniverse({ peerId: 'ra', callsign: 'Alpha', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+  const peerB = createPeerComputeUniverse({ peerId: 'rb', callsign: 'Beta', testBus: bus, enableNodeKernel: false, enableBroadcastChannel: false, nowFn });
+  await Promise.all([peerA.start(), peerB.start()]);
+
+  peerA.publishPresence({ galaxyId: 'gal-0', systemId: 'sys-r' });
+  peerA.claimSystem('sys-r', 'gal-0');
+  peerA.publishStructure('beacon-r', { systemId: 'sys-r', name: 'Relay R' });
+  peerA.publishDepletion('body-r', 8_500);
+  peerA.publishBlueprint('bp-r', { name: 'Scout R', assembly: { id: 'bp-r', name: 'Scout R', parts: [] } });
+  peerA.publishAssay('assay-r', { mineralName: 'Ilmenite', formula: 'FeTiO3', biome: 'Basalt' });
+
+  // Competing later claim and lower depletion on peerB must NOT overwrite peerA's invariants
+  clockMs += 500;
+  peerB.claimSystem('sys-r', 'gal-0');
+  peerB.publishDepletion('body-r', 1_200);
+  peerB.requestSync();
+
+  const snapB = peerB.getSnapshot();
+  assert.equal(snapB.presence.ra.systemId, 'sys-r');
+  assert.equal(snapB.claims['sys-r'].ownerPeerId, 'ra');
+  assert.equal(snapB.structures['beacon-r'].name, 'Relay R');
+  assert.equal(snapB.depletions['body-r'], 8_500);
+  assert.equal(snapB.blueprints['bp-r'].name, 'Scout R');
+  assert.equal(snapB.assays['assay-r'].formula, 'FeTiO3');
+
+  await Promise.all([peerA.stop(), peerB.stop()]);
+});

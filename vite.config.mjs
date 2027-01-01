@@ -139,6 +139,17 @@ export default defineConfig({
     outDir: 'docs',
     emptyOutDir: true,
     target: 'esnext',
-    modulePreload: false
+    modulePreload: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-peercompute', test: /peercompute|libp2p|@chainsafe|@multiformats|@libp2p|yjs|it-|uint8arrays/, priority: 20 },
+            { name: 'vendor-three', test: /[\\/]three[\\/]/, priority: 15 },
+            { name: 'vendor-ulg2', test: /ulg2-manifest-destiny/, priority: 10 }
+          ]
+        }
+      }
+    }
   }
 });

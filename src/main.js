@@ -685,7 +685,7 @@ async function boot() {
     }
     net.claimSystem(sysSum.systemId, activeGalaxy?.id);
     audio.playWarpWhoosh();
-    continuousCam.flyTo({ log10SpanM: 1.15, yaw: 0.22, pitch: 0.14, durationS: 0.9 });
+    continuousCam.flyTo({ log10SpanM: 1.15, yaw: 0.22, pitch: 0.08, durationS: 0.9 });
     net.publishPresence({
       galaxyId: activeGalaxy?.id,
       systemId: sysSum.systemId,
@@ -2393,7 +2393,7 @@ async function boot() {
         Math.max(sState.groundHeightM + 1.8, pPos[1] + sp * distSurf),
         pPos[2] + cp * cy * distSurf
       ];
-      const tgtSurf = [pPos[0], pPos[1] + 0.3, pPos[2]];
+      const tgtSurf = [pPos[0], pPos[1] + 0.65, pPos[2]];
 
       // Build glowing mineral crystal outcrops, local & remote beacons, drill dust & soft shadow
       const surfBoxes = [];

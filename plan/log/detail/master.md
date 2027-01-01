@@ -317,6 +317,22 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **68/68 passing**; `npm run build:pages` OK (`docs/` verified, `7555.7 KiB`); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`**, **`15c-field-workshop-on-surface.png`**, and **`06-probe-4m-true-scale.png`**.
 - **Next (Milestone 24 candidates):** Live Workshop build/refit verification for `planetary-core-drill` / `surface-geology-lander` + visual audit of lander geometry on terrain; carbon (`SiC`/graphite) world SPH visual audit; surface atmospheric horizon haze & ring-arc polish; WebGPU resource-disposal/memory stress audit & Vite chunk-splitting review.
 
+### Milestone 24 — World-Space Atmospheric Sky Scattering, PeerCompute `requestSync()`, Vite 8 Code-Splitting & Live On-Surface Fabrication (Deploy #23)
+
+- **World-space surface sky scattering & full giant framing (`src/render/unified40OomRenderer.js`, `src/main.js`):**
+  - Moved camera ray `rd` computation unconditionally outside the vacuum check in `SURFACE_SKY_WGSL`, adding elevation-based gradient blending, Mie/Rayleigh forward solar scattering, twilight horizon glow scaled by `opticalDepth`, and smooth star visibility fading above the horizon (`smoothstep(0.05, 0.35, opt)` × `smoothstep(-0.02, 0.16, rd.y)`).
+  - Lowered landing arrival `pitch` (`0.14 → 0.08`) and raised `tgtSurf` aim (`+0.3 → +0.65 m`) so the entire banded `Norma-367 b` gas giant disk clears the topbar completely on desktop while staying crisp on mobile.
+- **PeerCompute reconnection resilience (`src/net/peerComputeUniverse.js`, `tests/unit/peerComputeUniverse.test.mjs`):**
+  - Added and exported `requestSync()` (publishes presence, sends `sync-request`, calls `stateManager.requestProviderSync()`), triggered immediately when `connectedPeers > prevPeers` and on `window` `'online'` events (unsubscribed cleanly in `stop()`).
+  - Added unit test verifying replay across all CRDT namespaces while preserving monotone depletion and earliest-claim immutability.
+- **Vite 8 Rolldown vendor code-splitting (`vite.config.mjs`, `scripts/verify-live-pages.mjs`):**
+  - Configured `build.rolldownOptions.output.codeSplitting.groups`, reducing entry `index-*.js` from **7,213.82 kB → 282.35 kB (`91.64 kB` gzip)** alongside `vendor-peercompute` (`2,463.79 kB`) and `vendor-ulg2` (`4,961.71 kB`) with zero TDZ/WebGPU runtime issues.
+  - Upgraded `verify-live-pages.mjs` to recursively follow relative static chunk imports (`from"./..."` / `import"./..."`) and assert HTTP 200 on every split chunk.
+- **Live on-surface Field Workshop E2E (`tests/e2e/fullGameFlow.e2e.mjs`):**
+  - Verified `preset-surface-geology-lander` visibility, strict surface deficit block on `fab-planetary-core-drill`, and live fabrication of `fab-solar-collector-wing` (`workshopParts` +1, cargo mass decreased, `capabilities.solarPowerW` increased while total bus `powerW` remained honestly floored at `25 kW`, visually mounting the new silicon wing onto the hovering probe in `15c-field-workshop-on-surface.png`).
+- **Verification:** `npm test` **69/69 passing**; `npm run build:pages` OK (`docs/` verified, `1.03s`, `7556.5 KiB` across split chunks); `npm run test:e2e` **3/3 passing**; visually audited **`15-planet-surface-landed.png`**, **`15b-mobile-surface-layout.png`**, and **`15c-field-workshop-on-surface.png`**.
+- **Next (Milestone 25 candidates):** Surface-sky screenshot audit on an **atmospheric** habitable world (showing Mie/Rayleigh twilight glow!); carbon (`SiC`/graphite) world SPH visual audit; `surface-geology-lander` visual preview/terrain clearance audit; further PeerCompute offline/reconnect UX indicator & WebGPU memory/disposal stress check.
+
 
 
 
