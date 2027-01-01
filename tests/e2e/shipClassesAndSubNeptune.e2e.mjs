@@ -77,6 +77,13 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
   expect(harvCheck.cargoCapacityKg).toBeGreaterThan(450_000);
   expect(harvCheck.miningRateKgS).toBeGreaterThan(300);
 
+  await expect(page.getByTestId('preset-spec-fusion-tug')).toContainText('MW');
+  await expect(page.getByTestId('preset-spec-deep-core-harvester')).toContainText('t bay');
+  await page.getByTestId('ws-bp-filter-eng').click();
+  await expect(page.locator('[data-testid^="fab-"]')).toHaveCount(4);
+  await page.getByTestId('ws-bp-filter-all').click();
+  await expect(page.locator('[data-testid^="fab-"]')).toHaveCount(9);
+
   await page.getByTestId('close-workshop').click();
   await page.waitForFunction(() => window.__manifestDestiny.getState().sm.phase === 'PROBE_PLAY', { timeout: 15_000 });
 

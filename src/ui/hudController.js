@@ -1581,6 +1581,7 @@ export function createHudController({
       nebStage.textContent = nebularState.stageLabel;
       nebFill.style.width = `${(nebularState.progress * 100).toFixed(1)}%`;
       nebStats.textContent = `Snow line: ${nebularState.snowLineAu.toFixed(2)} AU · ${nebularState.parcelCount} parcels · ${nebularState.planetCandidateCount} cores · ${nebularState.timeScale === 0 ? 'PAUSED' : `${nebularState.timeScale}×`}`;
+      nebStats.title = `Condensation Fronts — Tar (425 K): ${(nebularState.snowLineAu * 0.16).toFixed(2)} AU · H₂O Snow (170 K): ${nebularState.snowLineAu.toFixed(2)} AU · CO₂ Ice (75 K): ${(nebularState.snowLineAu * 5.14).toFixed(2)} AU`;
       for (const [m, node] of Object.entries(nebSpeedBtns)) {
         node.classList.toggle('primary', Math.abs(Number(m) - nebularState.timeScale) < 0.05);
       }

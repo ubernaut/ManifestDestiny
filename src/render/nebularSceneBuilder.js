@@ -84,14 +84,17 @@ export function buildNebularSceneOverlays({
         seed: ns.seed || i * 1.9
       });
     }
-    const snowR = nState.snowLineAu * auToChart;
-    if (snowR > 0.08 && snowR < 220.0) {
-      snowLineVerts.push(...buildOrbitRingVertsFn(
-        snowR,
-        [0.35, 0.92, 1.0, 0.45 * currentWeights.nebula],
-        96,
-        [-focusChartOff[0], -focusChartOff[1], -focusChartOff[2]]
-      ));
+    const nebCenter = [-focusChartOff[0], -focusChartOff[1], -focusChartOff[2]];
+    const fronts = [
+      { au: nState.snowLineAu * 0.16, color: [1.0, 0.58, 0.24, 0.32 * currentWeights.nebula], segs: 72 },
+      { au: nState.snowLineAu, color: [0.35, 0.92, 1.0, 0.48 * currentWeights.nebula], segs: 96 },
+      { au: nState.snowLineAu * 5.14, color: [0.64, 0.52, 1.0, 0.28 * currentWeights.nebula], segs: 96 }
+    ];
+    for (const f of fronts) {
+      const rChart = f.au * auToChart;
+      if (rChart > 0.08 && rChart < 220.0) {
+        snowLineVerts.push(...buildOrbitRingVertsFn(rChart, f.color, f.segs, nebCenter));
+      }
     }
   }
 

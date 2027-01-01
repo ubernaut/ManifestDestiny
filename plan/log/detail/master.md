@@ -909,6 +909,14 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **165/165 passing** (`2.20s`); `npm run build:pages` OK (`docs/` verified, `1.48s`, `7668.1 KiB`, `index-BXepiJdc.js` `396.67 kB` / `129.95 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually audited **`test-results/screenshots/08f-fusion-tug-radiator-cooled.png`**, **`08h-alon-recon-scout-workshop.png`**, and **`15c-field-workshop-on-surface.png`** (razor-sharp single-line blueprint filter headers!).
 - **Next (Milestone 83 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 18m remaining) — e.g. Workshop scrolled refit-card screenshot check, pure helper extraction from `src/main.js`, `README.md` / `?` Manual sync, or astrophysics telemetry polish.
 
+## Milestone 83 — Multi-Front Nebular Condensation Rings, Single-Line DAG Telemetry & Workshop Refit E2E Coverage (Deploy #80)
+- **Changes:**
+  - `src/render/nebularSceneBuilder.js`, `src/ui/hudController.js`: Replaced the single H₂O snow-line ring with 3 `T(r) ∝ r^-1/2` condensation front rings (Tar `425 K` amber at `0.16×`, H₂O Snow `170 K` cyan at `1×`, CO₂ Ice `75 K` violet at `5.14×`) and added a matching `Condensation Fronts` hover tooltip on `nebStats`.
+  - `src/workshop/workshopUiController.js`: Shortened `formatLiveDagTelemetry` to `DAG #${step} · ${simT.toFixed(2)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies` (`<= 42` chars), fixing the orphan `bodies` wrap.
+  - `tests/unit/nebularSceneBuilder.test.mjs`, `tests/unit/shipPresetsAndCosmicPick.test.mjs`, `tests/e2e/shipClassesAndSubNeptune.e2e.mjs`: Updated ring count (`14 -> 42`) and DAG string assertions, and added live E2E checks for `preset-spec-fusion-tug` (`MW`), `preset-spec-deep-core-harvester` (`t bay`), and `ws-bp-filter-eng` (`4` / `9`).
+- **Verification:** `npm test` **165/165 passing** (`1.84s`); `npm run build:pages` OK (`docs/` verified, `1.42s`, `7668.5 KiB`, `index-CbwL0FVw.js` `397.04 kB` / `130.09 kB` gzip, `index-DiZ4_I97.css` `12.46 kB`); `npm run test:e2e` **6/6 passing** (`2.6m`, `0` errors); visually audited **`test-results/screenshots/03-nebular-genesis.png`** (sleek translucent amber/cyan/violet condensation rings!) and **`10-workshop-multiphysics.png`** (single-line `DAG #1 · 0.02s · Peak 298 K · 3 bodies` + unclipped `Fabricate Module`!).
+- **Next (Milestone 84 candidates):** Continue iterative polish and refactoring through `>= 2027-01-01T09:24:18-09:00` (~2h 10m remaining) — e.g. Workshop `presetList` refit screenshot & layout audit, pure helper extraction from `src/main.js`, `README.md` / `?` Manual sync for Milestones 78–83, and subtle visual/physics polish.
+
 
 
 

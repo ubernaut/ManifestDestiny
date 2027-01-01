@@ -77,7 +77,7 @@ export function formatLiveDagTelemetry(tel, assembly = null, fallbackBodies = 1)
   const rawPeak = Number(tel.maxSolidTempK ?? tel.bodyPeakTempK ?? tel.fvmPeakTempK ?? tel.peakTempK ?? 0);
   const peakT = rawPeak > partMaxT ? rawPeak : (rawPeak > 40 ? rawPeak : partMaxT);
   const bodies = Number(tel.bodyCount ?? fallbackBodies ?? 1);
-  return `LIVE DAG · step ${step} · t=${simT.toFixed(3)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
+  return `DAG #${step} · ${simT.toFixed(2)}s · Peak ${Math.round(peakT)} K · ${bodies} bodies`;
 }
 
 export function formatWorkshopPowerSummary(caps) {

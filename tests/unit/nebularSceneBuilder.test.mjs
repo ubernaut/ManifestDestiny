@@ -37,7 +37,7 @@ test('buildNebularSceneOverlays builds disk cloud, MHD jets, corona glow, proto-
   assert.equal(res.spheres.length, 2);
   assert.equal(res.spheres[0].emissive, 1.45);
   assert.ok(res.nebulaCoreGlow && res.nebulaCoreGlow.alpha > 0.7);
-  assert.equal(res.snowLineVerts.length, 14);
+  assert.equal(res.snowLineVerts.length, 42);
 });
 
 test('buildNebularSceneOverlays sets linearAuBlend=1 for residual nebula without active nebularSim', () => {

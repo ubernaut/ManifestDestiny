@@ -80,7 +80,8 @@ test('formatLiveDagTelemetry avoids reporting ambient 20K deep-space temp over w
   const asm = { parts: [{ tempK: 280 }, { tempK: 420 }] };
   const coldAmbient = formatLiveDagTelemetry({ stepCount: 4, simTimeS: 0.064, fvmPeakTempK: 20, bodyCount: 1 }, asm, 1);
   assert.match(coldAmbient, /Peak 420 K/);
-  assert.match(coldAmbient, /step 4/);
+  assert.match(coldAmbient, /DAG #4/);
+  assert.ok(coldAmbient.length <= 42, `Expected single-line DAG <= 42 chars, got ${coldAmbient.length}: ${coldAmbient}`);
 
   const hotSim = formatLiveDagTelemetry({ stepCount: 12, simTimeS: 0.192, maxSolidTempK: 980, bodyCount: 2 }, asm, 1);
   assert.match(hotSim, /Peak 980 K/);
