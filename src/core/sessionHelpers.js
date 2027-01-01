@@ -77,3 +77,90 @@ export function buildColonySnapshot({
     landedCount: sizeOf(landedBodyKeys)
   });
 }
+
+/**
+ * Pure snapshot builder backing `window.__manifestDestiny.getState()`, keeping
+ * `src/main.js` focused on runtime orchestration and enabling direct unit tests.
+ */
+export function buildDebugStateSnapshot({
+  smState,
+  cosmologyState,
+  nebulaState = null,
+  systemSummary = null,
+  activeGalaxyId = null,
+  coolingProgress = 0,
+  inspectionState = null,
+  probeState = null,
+  telemetry = null,
+  inventorySnap = null,
+  workshopParts = 0,
+  workshopPhysicsPlaying = false,
+  workshopPhysicsTelemetry = null,
+  bodies = [],
+  netSnap = {},
+  childProbes = [],
+  peakHarvestedKg = 0,
+  inventoryMassKg = 0,
+  discoveredAssays = [],
+  exploredBodyKeys = [],
+  landedBodyKeys = [],
+  mission = null
+} = {}) {
+  const safeProbe = probeState || {};
+  const transferProgress = safeProbe.transferPlan
+    ? clamp(safeProbe.transferPlan.elapsedS / Math.max(0.1, safeProbe.transferPlan.durationS), 0, 1)
+    : 0;
+  return {
+    sm: smState,
+    cosmology: cosmologyState,
+    nebula: nebulaState || null,
+    system: systemSummary || null,
+    activeGalaxy: activeGalaxyId || null,
+    coolingProgress: coolingProgress ?? 0,
+    inspection: inspectionState,
+    probe: {
+      ...safeProbe,
+      posM: Array.isArray(safeProbe.posM) ? [...safeProbe.posM] : [0, 0, 0],
+      velMS: Array.isArray(safeProbe.velMS) ? [...safeProbe.velMS] : [0, 0, 0],
+      autopilotApproach: Boolean(safeProbe.autopilotApproach),
+      transferProgress
+    },
+    orbitalTelemetry: telemetry?.orbitalTelemetry || null,
+    inventory: inventorySnap,
+    workshopParts,
+    workshopPhysicsPlaying,
+    workshopPhysicsTelemetry,
+    capabilities: telemetry?.capabilities || null,
+    localSolarFluxWM2: telemetry?.localSolarFluxWM2 ?? 0,
+    eclipse: telemetry?.eclipse || null,
+    orbitEclipse: telemetry?.orbitEclipse || null,
+    probeThermal: telemetry?.probeThermal || null,
+    propulsionBudget: telemetry?.propulsionBudget || null,
+    hohmannTransfer: telemetry?.hohmannTransfer || null,
+    surfaceAtmoProfile: telemetry?.surfaceAtmoProfile || null,
+    surfaceLaunchBudget: telemetry?.surfaceLaunchBudget || null,
+    solarRadiationAccel: telemetry?.solarRadiationAccel || null,
+    bodiesSummary: (Array.isArray(bodies) ? bodies : []).map((b) => ({
+      id: b.id,
+      name: b.name || b.id,
+      planetClass: b.planetClass || b.kind || '',
+      isStar: Boolean(b.isStar),
+      radiusKm: Math.round(Number(b.radiusKm) || (Number(b.radiusM) || 0) / 1000),
+      surfacePressurePa: Math.round(Number(b.surfacePressurePa) || 0),
+      tempK: Math.round(Number(b.tempK) || 0)
+    })),
+    net: netSnap,
+    colony: buildColonySnapshot({
+      probePowerW: telemetry?.capabilities?.powerW || 0,
+      childProbes,
+      netSnap,
+      peakHarvestedKg,
+      inventoryMassKg,
+      discoveredAssays,
+      exploredBodyKeys,
+      landedBodyKeys
+    }),
+    discoveredAssays: Array.isArray(discoveredAssays) ? [...discoveredAssays] : [],
+    mission
+  };
+}

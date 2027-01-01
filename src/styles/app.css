@@ -869,7 +869,9 @@ html, body {
     width: min(260px, 90vw);
   }
   .mesh-popover {
-    width: min(268px, 92vw);
+    left: 0;
+    right: auto;
+    width: min(300px, calc(100vw - 12px));
   }
   .control-hint {
     display: none;

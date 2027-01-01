@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeColonyProgression, formatPowerW } from '../../src/core/colonyProgression.js';
-import { buildColonySnapshot } from '../../src/core/sessionHelpers.js';
+import { buildColonySnapshot, buildDebugStateSnapshot } from '../../src/core/sessionHelpers.js';
 
 test('formatPowerW renders SI prefixes cleanly from W to PW', () => {
   assert.equal(formatPowerW(420), '420 W');
@@ -58,4 +58,43 @@ test('buildColonySnapshot aggregates Set/Array survey counts and Math.max harves
   assert.equal(snap.exploredCount, 3);
   assert.equal(snap.landedCount, 1);
   assert.equal(snap.tierLabel, 'Self-Replicating Swarm');
+});
+
+test('buildDebugStateSnapshot preserves schema, clamps transferProgress, exposes surfaceLaunchBudget, and avoids mutating inputs', () => {
+  const posM = [1, 2, 3];
+  const velMS = [4, 5, 6];
+  const assays = [{ id: 'a1' }];
+  const launchBudget = { vOrbMS: 7800, gravityLossMS: 900, atmoLossMS: 330, totalDeltaVMS: 9030, twrOk: true, canReachOrbit: true };
+  const snap = buildDebugStateSnapshot({
+    smState: { phase: 'PLANET_SURFACE', selectedBodyId: 'b1' },
+    cosmologyState: { ageGyr: 16 },
+    systemSummary: { systemId: 'sys-1' },
+    activeGalaxyId: 'gal-0',
+    coolingProgress: 1,
+    probeState: { posM, velMS, autopilotApproach: true, transferPlan: { elapsedS: 25, durationS: 10 } },
+    telemetry: {
+      capabilities: { powerW: 50_000 },
+      localSolarFluxWM2: 1200,
+      surfaceLaunchBudget: launchBudget
+    },
+    bodies: [{ id: 'b1', name: 'Terra', planetClass: 'terrestrial', isStar: false, radiusM: 6_371_000, surfacePressurePa: 101_325.4, tempK: 288.6 }],
+    netSnap: { structures: {}, claims: {}, assays: {}, activePeerCount: 1 },
+    childProbes: [{ id: 'c1' }],
+    peakHarvestedKg: 2000,
+    inventoryMassKg: 1000,
+    discoveredAssays: assays,
+    exploredBodyKeys: new Set(['sys-1:b1']),
+    landedBodyKeys: new Set(['sys-1:b1'])
+  });
+  assert.equal(snap.probe.transferProgress, 1);
+  assert.equal(snap.surfaceLaunchBudget, launchBudget);
+  assert.deepEqual(snap.bodiesSummary, [{ id: 'b1', name: 'Terra', planetClass: 'terrestrial', isStar: false, radiusKm: 6371, surfacePressurePa: 101325, tempK: 289 }]);
+  assert.equal(snap.colony.childProbeCount, 1);
+  assert.equal(snap.colony.landedCount, 1);
+  snap.probe.posM[0] = 999;
+  snap.probe.velMS[0] = 999;
+  snap.discoveredAssays.push({ id: 'a2' });
+  assert.equal(posM[0], 1);
+  assert.equal(velMS[0], 4);
+  assert.equal(assays.length, 1);
 });

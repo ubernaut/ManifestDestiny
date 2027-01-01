@@ -84,6 +84,7 @@ import { computeSecondaryStarLight } from './core/multiStarLighting.js';
 import { createHudController, formatBodyOrbitLabel, formatHabitableZoneRange, formatStarSpectralCode } from './ui/hudController.js';
 import {
   buildColonySnapshot,
+  buildDebugStateSnapshot,
   buildProbeStandOffPosM,
   buildTrueScaleOrbitRingVerts,
   computeHabitableZoneFramingLog10Span,
@@ -808,6 +809,11 @@ async function boot() {
   function launchToOrbitFromSurface() {
     if (!surfaceSim || surfaceTransition?.mode === 'launch') return;
     const pressurePa = Number(surfaceSim.getSurfaceRenderState()?.pressurePa) || 0;
+    const surfBody = systemSim?.getBodyById(sm.getState().selectedBodyId);
+    const launchBudget = computeCurrentTelemetryBundle().surfaceLaunchBudget;
+    const launchNote = launchBudget
+      ? ` (Δv ${launchBudget.totalDeltaVMS < 1000 ? `${Math.round(launchBudget.totalDeltaVMS)} m/s` : `${(launchBudget.totalDeltaVMS / 1000).toFixed(2)} km/s`})`
+      : '';
     surfaceSim.triggerAscentBurn?.();
     audio.setMiningHum(false);
     audio.setWindAmbience(0, 0);
@@ -825,7 +831,7 @@ async function boot() {
         audio.playWarpWhoosh();
         sm.transition(GAME_PHASES.PROBE_PLAY);
         continuousCam.flyTo({ log10SpanM: 1.15, pitch: 0.16, durationS: 0.85 });
-        hudRef?.showToast('Launched to orbit above surface!', 'success', 2600);
+        hudRef?.showToast(`Launched to orbit above ${surfBody?.name || 'surface'}${launchNote}!`, 'success', 2800);
         hudRef?.update(buildHudContext(true));
       }
     };
@@ -1697,60 +1703,30 @@ async function boot() {
   window.__manifestDestiny = {
     getState: () => {
       const tel = computeCurrentTelemetryBundle();
-      return {
-        sm: sm.getState(),
-        cosmology: cosmologySim.getState(),
-        nebula: nebularSim?.getState() || null,
-        system: systemSim?.getSystemSummary() || null,
-        activeGalaxy: activeGalaxy?.id || null,
+      return buildDebugStateSnapshot({
+        smState: sm.getState(),
+        cosmologyState: cosmologySim.getState(),
+        nebulaState: nebularSim?.getState() || null,
+        systemSummary: systemSim?.getSystemSummary() || null,
+        activeGalaxyId: activeGalaxy?.id || null,
         coolingProgress: systemSim?.getCoolingProgress() ?? 0,
-        inspection: planetInspector.getState(),
-        probe: {
-          ...probeState,
-          posM: [...probeState.posM],
-          velMS: [...probeState.velMS],
-          autopilotApproach: Boolean(probeState.autopilotApproach),
-          transferProgress: probeState.transferPlan
-            ? clamp(probeState.transferPlan.elapsedS / Math.max(0.1, probeState.transferPlan.durationS), 0, 1)
-            : 0
-        },
-        orbitalTelemetry: tel.orbitalTelemetry,
-        inventory: inventory.snapshot(),
+        inspectionState: planetInspector.getState(),
+        probeState,
+        telemetry: tel,
+        inventorySnap: inventory.snapshot(),
         workshopParts: workshopBridge.getAssembly().parts.length,
         workshopPhysicsPlaying: workshopBridge.isPhysicsPlaying(),
         workshopPhysicsTelemetry: workshopBridge.getPhysicsTelemetry(),
-        capabilities: tel.capabilities,
-        localSolarFluxWM2: tel.localSolarFluxWM2,
-        eclipse: tel.eclipse,
-        orbitEclipse: tel.orbitEclipse,
-        probeThermal: tel.probeThermal,
-        propulsionBudget: tel.propulsionBudget,
-        hohmannTransfer: tel.hohmannTransfer,
-        surfaceAtmoProfile: tel.surfaceAtmoProfile,
-        solarRadiationAccel: tel.solarRadiationAccel,
-        bodiesSummary: (systemSim?.getBodies() || []).map((b) => ({
-          id: b.id,
-          name: b.name || b.id,
-          planetClass: b.planetClass || b.kind || '',
-          isStar: Boolean(b.isStar),
-          radiusKm: Math.round(Number(b.radiusKm) || (Number(b.radiusM) || 0) / 1000),
-          surfacePressurePa: Math.round(Number(b.surfacePressurePa) || 0),
-          tempK: Math.round(Number(b.tempK) || 0)
-        })),
-        net: net.getSnapshot(),
-        colony: buildColonySnapshot({
-          probePowerW: tel.capabilities.powerW,
-          childProbes: childFleet.listProbes(),
-          netSnap: net.getSnapshot(),
-          peakHarvestedKg: missionFlags.peakHarvestedKg,
-          inventoryMassKg: inventory.totalMassKg(),
-          discoveredAssays,
-          exploredBodyKeys,
-          landedBodyKeys
-        }),
-        discoveredAssays: [...discoveredAssays],
+        bodies: systemSim?.getBodies() || [],
+        netSnap: net.getSnapshot(),
+        childProbes: childFleet.listProbes(),
+        peakHarvestedKg: missionFlags.peakHarvestedKg,
+        inventoryMassKg: inventory.totalMassKg(),
+        discoveredAssays,
+        exploredBodyKeys,
+        landedBodyKeys,
         mission: computeMissionState()
-      };
+      });
     },
     getCameraState: () => {
       const s = continuousCam.getSnapshot();

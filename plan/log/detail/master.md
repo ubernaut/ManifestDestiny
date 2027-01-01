@@ -857,6 +857,15 @@ Build Manifest Destiny as a top-to-bottom rewrite using the `ulg2` Workshop 40-O
 - **Verification:** `npm test` **159/159 passing** (`1.86s`); `npm run build:pages` OK (`docs/` verified, `1.22s`, `7660.1 KiB`, `index-C8Iae8k1.js` `388.44 kB` / `127.43 kB` gzip, `index-VZ0s50ip.css` `12.24 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/15d-atmospheric-surface-landing.png`** (`120m · 13m/s` amber pill spotless!), **`15f-geology-lander-touchdown.png`** (`120m` steel-blue pill spotless!), and **`04-system-preview-true-scale.png`** (`All | HZ | Solid | Rich` cleanly integrated above unclipped 720p fold!).
 - **Next (Milestone 77 candidates):** Mobile `390×844` `.mesh-popover` visual audit + screenshot, extract **pure debug/state-snapshot helper module** from `src/main.js` (`~2,668` lines), or add compact `t_wait` indicator inside `SYSTEM_PREVIEW` / `PROBE_PLAY` UI polish.
 
+## Milestone 77 — Mobile Mesh Popover Alignment, Ascent Δv Toast, Debug Snapshot Extraction & Docs Refresh (Deploy #74)
+- **Changes:**
+  - `src/styles/app.css`: Anchored mobile `<=900px` `.mesh-popover` flush left (`left: 0; right: auto; width: min(300px, calc(100vw - 12px))`) to prevent horizontal edge clipping when `.net-pill` wraps.
+  - `src/core/sessionHelpers.js`, `src/main.js`: Extracted pure `buildDebugStateSnapshot` (preserving full schema, adding `surfaceLaunchBudget`, copying arrays/assays cleanly, clamping `transferProgress`, trimming `src/main.js` to `~2,644` lines) and updated `launchToOrbitFromSurface()` toast to display target body name and first-principles ascent `Δv`.
+  - `src/ui/hudController.js`, `README.md`: Refreshed the `?` Flight & Physics Manual and `README.md` covering Milestones 71–77 (multi-star snow-line/HZ previews, `All | HZ | Solid | Rich` filter, `VIS|NIR` spectrograph, Surface Radar wind vane + contrast pill, ascent `Δv` budget, Hohmann countdown & off-screen chevrons, Undo/Redo + `Ctrl+Z/Y`/`Del` hotkeys, 160 tests, ~390 kB entry chunk).
+  - `tests/e2e/fullGameFlow.e2e.mjs`, `tests/unit/colonyProgression.test.mjs`: Added `390×844` `.mesh-popover` bounding-box assertion + `12e-mobile-mesh-popover.png` screenshot and unit test for `buildDebugStateSnapshot`.
+- **Verification:** `npm test` **160/160 passing** (`1.64s`); `npm run build:pages` OK (`docs/` verified, `1.25s`, `7661.7 KiB`, `index-BEBmKn72.js` `390.08 kB` / `127.96 kB` gzip, `index-292BTekc.css` `12.27 kB`); `npm run test:e2e` **6/6 passing** (`2.4m`, `0` errors); visually audited **`test-results/screenshots/12e-mobile-mesh-popover.png`** (razor-sharp flush-left mobile popover + live sync/callsign/room controls + emerald invite toast!) and **`12-mobile-layout.png`**.
+- **Next (Milestone 78 candidates):** Audit remaining desktop/mobile Workshop & `PROBE_PLAY` screenshots (`09`, `12b`, `12c`, `12d`, `08e`), add `PROBE_PLAY` quick-filter or compact next-window cue when off-window, or refine audio/visual polish across phases.
+
 
 
 

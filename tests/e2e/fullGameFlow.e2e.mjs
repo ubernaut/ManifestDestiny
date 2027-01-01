@@ -680,6 +680,18 @@ test('full Milestone 5 loop: GPU mote click -> continuous zero-hard-cut 40-OOM z
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(395);
   await page.screenshot({ path: `${shotDir}/12-mobile-layout.png` });
+  await page.getByTestId('copy-invite').click();
+  await expect(page.getByTestId('mesh-popover')).toBeVisible();
+  const popRect = await page.getByTestId('mesh-popover').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  });
+  expect(popRect.left, `mesh-popover clipped left: ${JSON.stringify(popRect)}`).toBeGreaterThanOrEqual(0);
+  expect(popRect.right, `mesh-popover clipped right: ${JSON.stringify(popRect)}`).toBeLessThanOrEqual(390);
+  expect(popRect.bottom, `mesh-popover clipped bottom: ${JSON.stringify(popRect)}`).toBeLessThanOrEqual(844);
+  await page.screenshot({ path: `${shotDir}/12e-mobile-mesh-popover.png` });
+  await page.getByTestId('mesh-popover-close').click();
+  await expect(page.getByTestId('mesh-popover')).toBeHidden();
   const netTitle = await page.locator('#md-net-status').getAttribute('title');
   expect(netTitle || '').toContain('PeerCompute');
   expect(netTitle || '').toContain('Sync #');
