@@ -612,3 +612,21 @@ test('computeJeansAtmosphericRetention matches Earth, Moon, Titan, Jupiter, and 
   assert.equal(jup.retainedSpecies.includes('H2'), true);
   assert.equal(jup.retainedSpecies.includes('He'), true);
 });
+
+test('computeHohmannTransferTelemetry switches to planetocentric frame inside a moon system', () => {
+  const star = { id: 's', isStar: true, index: 0, massKg: 0.4 * 1.98847e30, posM: [0, 0, 0], radiusM: 3e8 };
+  const giant = { id: 'b', isStar: false, index: 1, parent: 0, name: 'Aurelia-395 b', massKg: 1.2e27, posM: [5.5e10, 0, 0], radiusM: 5.5e7 };
+  const moon = { id: 'b-I', isStar: false, index: 2, parent: 1, name: 'Aurelia-395 b-I', massKg: 7e22, posM: [5.5e10 + 4.0e8, 0, 0], radiusM: 2.0e6 };
+  const bodies = [star, giant, moon];
+
+  const moonH = computeHohmannTransferTelemetry([5.5e10 + 1.2e8, 0, 0], moon, star, bodies);
+  assert.ok(moonH);
+  assert.equal(moonH.frame, 'planetocentric');
+  assert.equal(moonH.centerBodyName, 'Aurelia-395 b');
+  assert.ok(moonH.dvTotalMS > 0 && moonH.transferTimeDays > 0 && moonH.transferTimeDays < 2);
+
+  // Far heliocentric probe falls back cleanly to heliocentric frame
+  const farH = computeHohmannTransferTelemetry([1.5e11, 0, 0], moon, star, bodies);
+  assert.ok(farH);
+  assert.equal(farH.frame, 'heliocentric');
+});

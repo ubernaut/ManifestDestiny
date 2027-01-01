@@ -1,0 +1,335 @@
+// Pure DOM-free HUD formatters, sorters, and mobile tab descriptors.
+// Extracted from src/ui/hudController.js for maintainability and direct unit testing.
+import { GAME_PHASES } from '../core/gameStateMachine.js';
+import { formatDurationS } from '../core/orbitalTelemetry.js';
+import { formatTargetRangeM } from '../core/orbitalTrajectories.js';
+import { formatMassKg } from '../sim/resourceEconomy.js';
+
+function formatOrbitAltKm(altM) {
+  if (!Number.isFinite(altM)) return '∞';
+  const km = altM / 1000;
+  if (Math.abs(km) >= 1e5) return `${(km / 1000).toFixed(1)} Mm`;
+  return `${Math.round(km).toLocaleString()} km`;
+}
+
+export function formatHohmannTimeShort(hohmannTransfer) {
+  const tS = Number(hohmannTransfer?.transferTimeS) || 0;
+  const tD = Number(hohmannTransfer?.transferTimeDays) || (tS / 86400);
+  if (tS > 0 && tS < 3600) return `${Math.max(1, Math.round(tS / 60))} m`;
+  if (tD < 2) return `${Math.max(1, Math.round(tS / 3600))} h`;
+  if (tD >= 400) return `${(tD / 365.25).toFixed(1)} yr`;
+  return `${Math.round(tD)} d`;
+}
+
+export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = null, orbitEclipse = null) {
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    if (hohmannTransfer) {
+      const timeStr = formatHohmannTimeShort(hohmannTransfer);
+      const title = hohmannTransfer.frame === 'planetocentric'
+        ? `Planetocentric Hohmann transfer around ${hohmannTransfer.centerBodyName || 'parent body'} with automatic circular capture`
+        : 'Curved heliocentric transfer with automatic circular capture';
+      return {
+        text: `Hohmann · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${timeStr})`,
+        title,
+        color: '#7dd3fc'
+      };
+    }
+    return {
+      text: 'Hohmann Cruise · Auto-Capture',
+      title: 'Curved heliocentric transfer with automatic circular capture',
+      color: '#7dd3fc'
+    };
+  }
+  const shortRegime = ot.regime === 'Hyperbolic Escape' ? 'Escape' : 'Bound';
+  const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
+    ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)}`
+    : `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${shortRegime}`;
+  let title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
+  if (orbitEclipse?.hasEclipseOnOrbit) {
+    if (orbitEclipse.currentlyEclipsed) {
+      title += ` · In Shadow (exits in ${formatDurationS(orbitEclipse.timeToExitEclipseS)})`;
+    } else {
+      title += ` · Shadow ${Math.round(orbitEclipse.eclipseFractionOfOrbit * 100)}% (${formatDurationS(orbitEclipse.eclipseDurationS)}, next in ${formatDurationS(orbitEclipse.timeToNextEclipseS)})`;
+    }
+  }
+  const color = (probeState?.freeOrbit && ot.eccentricity < 0.05 && ot.regime === 'Bound Orbit')
+    ? '#4ade80'
+    : (ot.regime === 'Hyperbolic Escape' ? '#fbbf24' : '');
+  return { text, title, color };
+}
+
+function formatThermalTitle(probeThermal, solarRadiationAccel) {
+  const absW = Math.round(probeThermal?.absorbedSolarW || 0);
+  const wasteW = Math.round(probeThermal?.wasteHeatW || 0);
+  const fUn = ((solarRadiationAccel?.forceN || 0) * 1e6).toFixed(1);
+  const aUm = ((solarRadiationAccel?.accelMagMS2 || 0) * 1e6).toFixed(3);
+  return `Absorbed ${absW} W · Waste ${wasteW} W · SRP ${fUn} µN (${aUm} µm/s²)`;
+}
+
+export function formatProbeThermalDisplay(localSolarFluxWM2, probeThermal, solarRadiationAccel, eclipse = null) {
+  const flux = Math.max(0, Number(localSolarFluxWM2) || 0);
+  let fluxStr;
+  if (flux >= 1e6) {
+    fluxStr = `${(flux / 1e6).toFixed(2)} MW/m²`;
+  } else if (flux >= 1000) {
+    fluxStr = `${(flux / 1000).toFixed(1)} kW/m²`;
+  } else {
+    fluxStr = `${Math.round(flux)} W/m²`;
+  }
+  const tK = Math.round(probeThermal?.equilibriumTempK || 275);
+  let status = probeThermal?.status || 'Nominal';
+  let color = status === 'Thermal Alert'
+    ? '#ff7b88'
+    : (status === 'Warm' ? '#fbbf24' : '');
+  let extraTitle = '';
+  if (status === 'Thermal Alert' && flux < 50 && (Number(probeThermal?.wasteHeatW) || 0) > 10_000) {
+    extraTitle = eclipse?.inUmbra
+      ? ` · Reactor waste heat (in ${eclipse.occluderName || 'Planet'} umbra)`
+      : ' · Reactor waste heat';
+  } else if (status !== 'Thermal Alert') {
+    if (eclipse?.inUmbra) {
+      status = 'Umbra';
+      color = '#93c5fd';
+      extraTitle = ` · Eclipsed by ${eclipse.occluderName || 'Planet'} (100% umbra)`;
+    } else if (eclipse?.inPenumbra) {
+      const pct = Math.round((Number(eclipse.eclipsedFrac) || 0) * 100);
+      status = `Eclipse ${pct}%`;
+      color = '#93c5fd';
+      extraTitle = ` · Partial eclipse by ${eclipse.occluderName || 'Planet'} (${pct}%)`;
+    }
+  }
+  return {
+    text: `${fluxStr} · ${tK} K (${status})`,
+    title: `T_hull ${tK} K · ${formatThermalTitle(probeThermal, solarRadiationAccel)}${extraTitle}`,
+    color
+  };
+}
+
+export function formatFleetReadout(fleetSummary) {
+  const count = fleetSummary?.count || 0;
+  const activeMiners = fleetSummary?.activeMiners || 0;
+  const mined = fleetSummary?.totalFleetHarvestedKg || 0;
+  const rate = fleetSummary?.totalHarvestRateKgS || 0;
+  if (count > 0 && activeMiners > 0 && mined > 10) {
+    return `Child Probes: ${count} · ${formatMassKg(mined)}${rate > 1 ? ` (+${Math.round(rate)}/s)` : ''}`;
+  }
+  return `Child Probes: ${count} (${activeMiners} mining${rate > 1 ? ` · +${Math.round(rate)}/s` : ''})`;
+}
+
+export function formatBodyOrbitLabel(body) {
+  if (!body) return '';
+  if (body.isStar) return 'Star';
+  if ((Number(body.parent) || 0) > 0 || String(body.planetClass || '').toLowerCase().includes('moon')) {
+    return 'Moon';
+  }
+  return `${(Number(body.aAu) || 0).toFixed(2)} AU`;
+}
+
+export function sortStarCatalog(starSystems = [], sortMode = 'default') {
+  const list = Array.isArray(starSystems) ? starSystems.map((s, idx) => ({ s, idx })) : [];
+  list.sort((a, b) => {
+    if (sortMode === 'mass') {
+      return (Number(b.s?.stars?.[0]?.massSolar) || 0) - (Number(a.s?.stars?.[0]?.massSolar) || 0);
+    }
+    if (sortMode === 'metal') {
+      const fa = Number(a.s?.stars?.[0]?.feH ?? a.s?.metallicityFeH ?? -99);
+      const fb = Number(b.s?.stars?.[0]?.feH ?? b.s?.metallicityFeH ?? -99);
+      return fb - fa;
+    }
+    if (sortMode === 'multi') {
+      const ma = String(a.s?.architecture || 'single') !== 'single' ? 1 : 0;
+      const mb = String(b.s?.architecture || 'single') !== 'single' ? 1 : 0;
+      if (mb !== ma) return mb - ma;
+      return (Number(b.s?.stars?.[0]?.massSolar) || 0) - (Number(a.s?.stars?.[0]?.massSolar) || 0);
+    }
+    const ra = Number(a.s?.rosterIndex ?? a.idx);
+    const rb = Number(b.s?.rosterIndex ?? b.idx);
+    return ra - rb;
+  });
+  return list.map((x) => x.s);
+}
+
+export function formatBodyClassLabel(body) {
+  if (body?.isStar) {
+    return body.spectralClass ? `${body.spectralClass} star` : 'host star';
+  }
+  return body?.planetClass || 'world';
+}
+
+export function formatHabitableZoneRange(hz) {
+  if (!hz || !(hz.innerAu > 0) || !(hz.outerAu > 0)) return '—';
+  const fmtAu = (au) => (au < 0.1 ? au.toFixed(3) : (au < 10 ? au.toFixed(2) : au.toFixed(1)));
+  return `${fmtAu(hz.innerAu)}–${fmtAu(hz.outerAu)} AU`;
+}
+
+export function formatBodyDynamicsLine(dyn) {
+  if (!dyn || !Number.isFinite(dyn.vOrbMS)) return null;
+  const fmtDist = (m) => (m >= 1e9 ? `${(m / 1e9).toFixed(1)} Gm` : (m >= 1e6 ? `${(m / 1e6).toFixed(1)} Mm` : `${Math.round(m / 1e3)} km`));
+  const vStr = (dyn.vOrbMS / 1000).toFixed(1);
+  const hillStr = fmtDist(dyn.hillRadiusM || 0);
+  const rocheR = (Number(dyn.rocheInRadii) || 0).toFixed(1);
+  const rocheKm = Math.round((Number(dyn.rocheLimitM) || 0) / 1000).toLocaleString();
+  const lockGyr = Number(dyn.tidalLockTimeGyr);
+  const lockTimeStr = !Number.isFinite(lockGyr)
+    ? '∞'
+    : (lockGyr < 0.001 ? '<1 Myr' : (lockGyr < 1 ? `${Math.round(lockGyr * 1000)} Myr` : (lockGyr >= 1000 ? `${lockGyr.toExponential(1)} Gyr` : `${lockGyr.toFixed(1)} Gyr`)));
+  const lockDesc = dyn.tidallyLocked ? 'Tidally Locked (1:1)' : 'Free Rotator';
+  return {
+    text: `${vStr} km/s · Hill ${hillStr} · R_R ${rocheR}R`,
+    title: `Orbital Period ${formatDurationS(dyn.periodS)} · Hill Sphere ${hillStr} (${Math.round(dyn.hillInRadii || 0)} R) · Fluid Roche Limit ${rocheKm} km (${rocheR} R) · ${lockDesc} (t_lock ${lockTimeStr})`,
+    tidallyLocked: Boolean(dyn.tidallyLocked)
+  };
+}
+
+export function formatPeerSyncTooltip(netSnap, nowMs = Date.now()) {
+  const lastMs = Number(netSnap?.lastSyncAtMs) || 0;
+  let ageStr = 'pending';
+  if (lastMs > 0) {
+    const ageSec = Math.max(0, Math.round((nowMs - lastMs) / 1000));
+    if (ageSec < 2) ageStr = 'just now';
+    else if (ageSec < 60) ageStr = `${ageSec}s ago`;
+    else ageStr = `${Math.floor(ageSec / 60)}m ago`;
+  }
+  return `PeerCompute ${netSnap?.transportMode || 'solo'} · Room ${netSnap?.roomId || 'default'} · Peer ${netSnap?.callsign || 'local'} · ${Number(netSnap?.activePeerCount) || 1} online · Sync #${Number(netSnap?.syncCount) || 0} (${ageStr}) · Click to force sync`;
+}
+
+export function formatRemotePeerSubLabel(remotePeer, systemId, probePosM) {
+  if (remotePeer?.systemId === systemId) {
+    if (Array.isArray(remotePeer?.probePosM) && Array.isArray(probePosM)) {
+      const distM = Math.hypot(
+        (Number(remotePeer.probePosM[0]) || 0) - (Number(probePosM[0]) || 0),
+        (Number(remotePeer.probePosM[1]) || 0) - (Number(probePosM[1]) || 0),
+        (Number(remotePeer.probePosM[2]) || 0) - (Number(probePosM[2]) || 0)
+      );
+      return `In system · ${formatTargetRangeM(distM)}`;
+    }
+    return 'In this system';
+  }
+  return remotePeer?.galaxyId || 'Other system';
+}
+
+export function getMobilePanelTabSpec(phase) {
+  if (phase === GAME_PHASES.GALAXY_SELECT) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Galaxies', rightLabel: 'Star Info', defaultTab: 'right' });
+  }
+  if (phase === GAME_PHASES.SYSTEM_PREVIEW) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Bodies', rightLabel: 'Inspector', defaultTab: 'right' });
+  }
+  if (phase === GAME_PHASES.PROBE_PLAY) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Flight', rightLabel: 'Cargo', defaultTab: 'left' });
+  }
+  if (phase === GAME_PHASES.PLANET_SURFACE) {
+    return Object.freeze({ showTabs: true, leftLabel: 'Surface', rightLabel: 'Cargo', defaultTab: 'left' });
+  }
+  if (phase === GAME_PHASES.WORKSHOP_BUILD) {
+    return Object.freeze({ showTabs: true, leftLabel: null, rightLabel: 'Workshop', defaultTab: 'right' });
+  }
+  return Object.freeze({ showTabs: false, leftLabel: null, rightLabel: null, defaultTab: 'clear' });
+}
+
+export function formatStarSpectralCode(starSystem) {
+  const p = starSystem?.stars?.[0] || {};
+  return p.spectralCode || p.spectralType || 'G2V';
+}
+
+export function formatSurfaceStatusLine(surfaceState) {
+  const alt = Number(surfaceState?.altitudeAglM) || 0;
+  const st = surfaceState?.autopilotOutcropId
+    ? 'AUTOPILOT'
+    : (surfaceState?.landed ? 'LANDED' : (surfaceState?.autoLanding ? 'DESCENDING' : 'HOVERING'));
+  const px = Math.round(surfaceState?.probeWorldPos?.[0] || 0);
+  const pz = Math.round(surfaceState?.probeWorldPos?.[2] || 0);
+  return `${st} · Alt: ${alt.toFixed(1)} m · (${px}, ${pz}) m`;
+}
+
+export function formatSurfaceSiteLine(surfaceState) {
+  const rawSite = String(surfaceState?.landingSite?.name || 'Surveyed Plain').trim();
+  const compact = rawSite
+    .replace(/\s+Borealis\b/gi, ' N.')
+    .replace(/\s+Australis\b/gi, ' S.')
+    .replace(/\s+Equatorialis\b/gi, ' Eq.');
+  const siteLabel = compact.length > 18 ? `${compact.slice(0, 17).trim()}…` : compact;
+  const slope = Number.isFinite(Number(surfaceState?.terrainSlopeDeg)) ? Math.max(0, Number(surfaceState.terrainSlopeDeg)) : 0;
+  const steep = slope >= 18;
+  return {
+    text: `Site: ${siteLabel} · Slope ${slope.toFixed(1)}°`,
+    color: steep ? '#fbbf24' : '',
+    steep
+  };
+}
+
+export function formatCargoBayRatioLine(inventorySnap) {
+  const total = Math.max(0, Number(inventorySnap?.totalMassKg) || 0);
+  const cap = Math.max(1, Number(inventorySnap?.maxCapacityKg) || 1);
+  const rawPct = (total / cap) * 100;
+  const overCap = total > cap + 1e-3;
+  return {
+    text: overCap
+      ? `${formatMassKg(total)} / ${formatMassKg(cap)} (${Math.round(rawPct)}% · Over Cap)`
+      : `${formatMassKg(total)} / ${formatMassKg(cap)} (${Math.min(100, rawPct).toFixed(1)}%)`,
+    pctClamped: Math.min(100, rawPct),
+    overCap,
+    color: overCap ? '#fbbf24' : ''
+  };
+}
+
+export function formatSurfacePressureLine(surfaceState, surfaceAtmoProfile) {
+  if ((surfaceState?.pressurePa || 0) < 200 || !surfaceAtmoProfile) {
+    return 'P = 0.000 atm · Vacuum';
+  }
+  const atm = surfaceAtmoProfile.pressurePa / 101325;
+  const atmStr = atm >= 10 ? atm.toFixed(1) : atm.toFixed(2);
+  const rho = Number(surfaceAtmoProfile.rhoSurfaceKgM3) || 0;
+  const rhoStr = rho >= 100 ? Math.round(rho).toString() : rho.toFixed(1);
+  const hKm = (surfaceAtmoProfile.scaleHeightM / 1000).toFixed(1);
+  return `P ${atmStr} atm · ρ ${rhoStr} kg/m³ · H ${hKm} km`;
+}
+
+export function formatProbePowerLine(capabilities, probeState) {
+  const powerW = Number(capabilities?.powerW) || 0;
+  const solarW = Number(capabilities?.solarPowerW) || 0;
+  const nucW = Number(capabilities?.nuclearPowerW) || 0;
+  const pStr = powerW >= 1e6
+    ? `${(powerW / 1e6).toFixed(1)} MW`
+    : (powerW >= 100_000 ? `${(powerW / 1000).toFixed(0)} kW` : `${(powerW / 1000).toFixed(1)} kW`);
+  let detail;
+  if (nucW > 0) {
+    const nucStr = nucW >= 1e6 ? `${(nucW / 1e6).toFixed(1)}M` : `${(nucW / 1000).toFixed(0)}`;
+    if (solarW < Math.max(500, nucW * 0.01)) {
+      detail = `Nuc ${nucStr}`;
+    } else {
+      const solBrief = solarW >= 1e6
+        ? `${(solarW / 1e6).toFixed(1)}M`
+        : (solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}k` : `${(solarW / 1000).toFixed(1)}`);
+      detail = `${solBrief}·Nuc ${nucStr}`;
+    }
+  } else {
+    const solStr = solarW >= 100_000 ? `${(solarW / 1000).toFixed(0)}` : `${(solarW / 1000).toFixed(1)}`;
+    detail = `Solar ${solStr}`;
+  }
+  const base = `Power: ${pStr} (${detail})`;
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    return `${base} · Warp`;
+  }
+  const speedKms = Math.hypot(...(probeState?.velMS || [0, 0, 0])) / 1000;
+  return `${base} · ${speedKms.toFixed(1)} km/s`;
+}
+
+export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer, probeState) {
+  if (!selBody || !targetRangeLabel) return '';
+  if (probeState?.autopilotApproach && probeState?.transferPlan) {
+    const plan = probeState.transferPlan;
+    const pct = Math.round(Math.max(0, Math.min(1, plan.elapsedS / Math.max(0.1, plan.durationS))) * 100);
+    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
+    return `${pct}% → ${shortName} · ${targetRangeLabel}`;
+  }
+  const hStr = hohmannTransfer
+    ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${formatHohmannTimeShort(hohmannTransfer)})`
+    : '';
+  const rawFull = `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`;
+  if (rawFull.length > 38) {
+    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
+    return `Target: ${shortName} · ${targetRangeLabel}${hStr}`;
+  }
+  return rawFull;
+}

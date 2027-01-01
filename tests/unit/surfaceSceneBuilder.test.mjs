@@ -12,9 +12,10 @@ import {
   formatProbePowerLine,
   formatProbeTargetLine,
   formatProbeThermalDisplay,
+  formatRemotePeerSubLabel,
   formatSurfaceSiteLine,
   getMobilePanelTabSpec
-} from '../../src/ui/hudController.js';
+} from '../../src/ui/hudFormatters.js';
 import { buildDefaultSurfaceBeaconName, computeTerrainSlopeDeg } from '../../src/sim/planetSurfaceSim.js';
 
 test('formatProbePowerLine switches to compact Warp without superluminal speed', () => {
@@ -72,6 +73,17 @@ test('formatProbeTargetLine and formatOrbitalDisplay emit crisp single-line tran
   assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 0.001, periapsisAltM: 4e5, orbitalPeriodS: 5500, regime: 'Bound Orbit' }, { freeOrbit: true }).color, '#4ade80');
   assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 1.2, periapsisAltM: 4e5, orbitalPeriodS: Infinity, regime: 'Hyperbolic Escape' }, { freeOrbit: false }).color, '#fbbf24');
   assert.equal(formatOrbitalDisplay({ vCircMS: 7670, vEscMS: 10850, eccentricity: 0.35, periapsisAltM: 4e5, orbitalPeriodS: 6000, regime: 'Bound Orbit' }, { freeOrbit: false }).color, '');
+  const moonTransfer = formatOrbitalDisplay(
+    { vCircMS: 0, vEscMS: 0, eccentricity: 2, periapsisAltM: -1, regime: 'Hyperbolic Escape' },
+    transferState,
+    { frame: 'planetocentric', centerBodyName: 'Aurelia-395 b', dvTotalMS: 4200, transferTimeS: 21_600, transferTimeDays: 0.25 }
+  );
+  assert.equal(moonTransfer.text, 'Hohmann · Δv_H 4.2 km/s (6 h)');
+  assert.match(moonTransfer.title, /Planetocentric Hohmann transfer around Aurelia-395 b/);
+
+  assert.equal(formatRemotePeerSubLabel({ systemId: 's1', probePosM: [15e6, 0, 0], galaxyId: 'g0' }, 's1', [0, 0, 0]), 'In system · 15.0 Mm');
+  assert.equal(formatRemotePeerSubLabel({ systemId: 's1', galaxyId: 'g0' }, 's1', null), 'In this system');
+  assert.equal(formatRemotePeerSubLabel({ systemId: 's2', galaxyId: 'gal-spiral-1' }, 's1', [0, 0, 0]), 'gal-spiral-1');
 
   const idle = formatProbeTargetLine({ id: 'p-1', name: 'Mars' }, '0.52 AU', { dvTotalMS: 5593, transferTimeDays: 258.9 }, {
     autopilotApproach: false,

@@ -316,28 +316,49 @@ export function computeProbePropulsionBudget({
  * Computes ideal coplanar two-burn Hohmann transfer Δv and time-of-flight
  * between `probePosM` and `targetBody` orbiting `primaryStar`.
  */
-export function computeHohmannTransferTelemetry(probePosM, targetBody, primaryStar) {
-  if (!primaryStar || !targetBody || targetBody.isStar) return null;
-  const starMass = Number(primaryStar.massKg) || 0;
-  if (starMass <= 0 || !Number.isFinite(starMass)) return null;
-
-  const sPos = Array.isArray(primaryStar.posM) ? primaryStar.posM : [0, 0, 0];
+export function computeHohmannTransferTelemetry(probePosM, targetBody, primaryStar, bodies = []) {
+  if (!targetBody || targetBody.isStar) return null;
   const pPos = Array.isArray(probePosM) ? probePosM : [0, 0, 0];
   const tPos = Array.isArray(targetBody.posM) ? targetBody.posM : [0, 0, 0];
 
+  let centerBody = primaryStar;
+  let frame = 'heliocentric';
+  let rMin = 1e7;
+
+  const parentIdx = Number(targetBody.parent) || 0;
+  if (parentIdx > 0 && Array.isArray(bodies)) {
+    const parentBody = bodies[parentIdx] || bodies.find((b) => b && b.index === parentIdx) || null;
+    if (parentBody && !parentBody.isStar && Number(parentBody.massKg) > 0) {
+      const pp = Array.isArray(parentBody.posM) ? parentBody.posM : [0, 0, 0];
+      const r1P = Math.hypot((Number(pPos[0]) || 0) - (Number(pp[0]) || 0), (Number(pPos[1]) || 0) - (Number(pp[1]) || 0), (Number(pPos[2]) || 0) - (Number(pp[2]) || 0));
+      const r2P = Math.hypot((Number(tPos[0]) || 0) - (Number(pp[0]) || 0), (Number(tPos[1]) || 0) - (Number(pp[1]) || 0), (Number(tPos[2]) || 0) - (Number(pp[2]) || 0));
+      const bodyFloor = Math.max(Number(parentBody.radiusM) || 0, 1e5);
+      if (r1P > bodyFloor && r2P > bodyFloor && r1P <= Math.max(r2P * 4.5, 4e9)) {
+        centerBody = parentBody;
+        frame = 'planetocentric';
+        rMin = 1e5;
+      }
+    }
+  }
+
+  if (!centerBody) return null;
+  const centerMass = Number(centerBody.massKg) || 0;
+  if (centerMass <= 0 || !Number.isFinite(centerMass)) return null;
+
+  const cPos = Array.isArray(centerBody.posM) ? centerBody.posM : [0, 0, 0];
   const r1 = Math.hypot(
-    (Number(pPos[0]) || 0) - (Number(sPos[0]) || 0),
-    (Number(pPos[1]) || 0) - (Number(sPos[1]) || 0),
-    (Number(pPos[2]) || 0) - (Number(sPos[2]) || 0)
+    (Number(pPos[0]) || 0) - (Number(cPos[0]) || 0),
+    (Number(pPos[1]) || 0) - (Number(cPos[1]) || 0),
+    (Number(pPos[2]) || 0) - (Number(cPos[2]) || 0)
   );
   const r2 = Math.hypot(
-    (Number(tPos[0]) || 0) - (Number(sPos[0]) || 0),
-    (Number(tPos[1]) || 0) - (Number(sPos[1]) || 0),
-    (Number(tPos[2]) || 0) - (Number(sPos[2]) || 0)
+    (Number(tPos[0]) || 0) - (Number(cPos[0]) || 0),
+    (Number(tPos[1]) || 0) - (Number(cPos[1]) || 0),
+    (Number(tPos[2]) || 0) - (Number(cPos[2]) || 0)
   );
-  if (r1 < 1e7 || r2 < 1e7 || Math.abs(r2 - r1) / Math.max(r1, r2) < 0.02) return null;
+  if (r1 < rMin || r2 < rMin || Math.abs(r2 - r1) / Math.max(r1, r2) < 0.02) return null;
 
-  const mu = G_SI * starMass;
+  const mu = G_SI * centerMass;
   const aTransferM = 0.5 * (r1 + r2);
   const dv1MS = Math.abs(Math.sqrt(mu / r1) * (Math.sqrt((2 * r2) / (r1 + r2)) - 1));
   const dv2MS = Math.abs(Math.sqrt(mu / r2) * (1 - Math.sqrt((2 * r1) / (r1 + r2))));
@@ -346,6 +367,8 @@ export function computeHohmannTransferTelemetry(probePosM, targetBody, primarySt
   const transferTimeDays = transferTimeS / 86400;
 
   return Object.freeze({
+    frame,
+    centerBodyName: centerBody.name || centerBody.id || 'Host Body',
     r1M: r1,
     r2M: r2,
     aTransferM,
@@ -597,7 +620,7 @@ export function buildProbeTelemetryBundle({
     ? computeProbeOrbitalTelemetry(probeState, targetBody)
     : null;
   const hohmannTransfer = (probeState && targetBody && primaryStar)
-    ? computeHohmannTransferTelemetry(probeState.posM, targetBody, primaryStar)
+    ? computeHohmannTransferTelemetry(probeState.posM, targetBody, primaryStar, bodies)
     : null;
   const surfaceAtmoProfile = surfaceState
     ? computeAtmosphericEntryProfile({
