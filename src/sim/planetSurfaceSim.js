@@ -9,6 +9,28 @@ import {
 import { clamp, hashStringToSeed, mulberry32 } from '../core/deterministicRng.js';
 import { G_SI, M_EARTH_KG } from '../core/universeConstants.js';
 import { applySiteMineralEnrichment } from './planetaryGeologyEngine.js';
+import { stepProbeHeadingYaw } from './probePhysics.js';
+
+/**
+ * Estimates local terrain slope angle [deg] via symmetric central differences
+ * across `evalHeightFn(x, z)`.
+ */
+export function computeTerrainSlopeDeg(evalHeightFn, x, z, stepM = 1.5) {
+  if (typeof evalHeightFn !== 'function') return 0;
+  const d = Math.max(0.25, Number(stepM) || 1.5);
+  const px = Number(x) || 0;
+  const pz = Number(z) || 0;
+  const hx0 = Number(evalHeightFn(px - d, pz));
+  const hx1 = Number(evalHeightFn(px + d, pz));
+  const hz0 = Number(evalHeightFn(px, pz - d));
+  const hz1 = Number(evalHeightFn(px, pz + d));
+  if (!Number.isFinite(hx0) || !Number.isFinite(hx1) || !Number.isFinite(hz0) || !Number.isFinite(hz1)) {
+    return 0;
+  }
+  const dhdx = (hx1 - hx0) / (2 * d);
+  const dhdz = (hz1 - hz0) / (2 * d);
+  return clamp(Math.atan(Math.hypot(dhdx, dhdz)) * (180 / Math.PI), 0, 89.9);
+}
 
 export function computeSurfaceGravityMS2(bodySpec = {}, fallbackG = 9.81) {
   const radiusM = Number(bodySpec?.radiusM) > 0
@@ -405,6 +427,7 @@ export function createPlanetSurfaceSim(device, {
   let velX = 0;
   let velY = 0;
   let velZ = 0;
+  let headingYaw = 0;
   let altitudeAglM = 42.0; // Starts in smooth powered retro-burn descent!
   let autoLanding = true;
   let landed = false;
@@ -518,6 +541,9 @@ export function createPlanetSurfaceSim(device, {
     velZ = velZ * drag + moveZ * speedMax * (1 - drag);
     posX += velX * dt;
     posZ += velZ * dt;
+    if (Math.hypot(velX, velZ) > 0.35) {
+      headingYaw = stepProbeHeadingYaw(headingYaw, Math.atan2(velX, velZ), dt, 7.5);
+    }
 
     if (env.hasSolidCrust) {
       lastGroundH = evaluatePlanetaryTerrainHeight(posX, posZ, env);
@@ -675,6 +701,8 @@ export function createPlanetSurfaceSim(device, {
       plumeBuf: session.getResidentPlumesBuffer?.() || null,
       plumeCount: 512,
       probeWorldPos,
+      headingYaw,
+      terrainSlopeDeg: computeTerrainSlopeDeg(evalH, posX, posZ, 1.5),
       groundHeightM: lastGroundH,
       groundPt,
       altitudeAglM,

@@ -95,6 +95,27 @@ export function formatWorkshopThermalSummary(caps, fluxWM2 = 1361) {
   };
 }
 
+export function formatWorkshopCargoSummary(invSnap, propBudget) {
+  const total = Math.max(0, Number(invSnap?.totalMassKg) || 0);
+  const cap = Math.max(1, Number(invSnap?.maxCapacityKg) || 1);
+  const overCap = total > cap + 1e-3;
+  const dvStr = ((Number(propBudget?.deltaVMS) || 0) / 1000).toFixed(1);
+  if (overCap) {
+    return {
+      text: `Cargo ${formatMassKg(total)}/${formatMassKg(cap)} (OVER) · Δv ${dvStr} km/s`,
+      color: '#fbbf24',
+      title: 'Cargo exceeds bay capacity — fabricate modules or add an Aluminum Cargo Hopper to resume harvesting',
+      overCap: true
+    };
+  }
+  return {
+    text: `Cargo ${formatMassKg(total)}/${formatMassKg(cap)} · Δv ${dvStr} km/s · Isp ${Math.round(Number(propBudget?.ispS) || 0)}s`,
+    color: '',
+    title: '',
+    overCap: false
+  };
+}
+
 export function createWorkshopUiController({
   bridge,
   inventory,
@@ -191,13 +212,18 @@ export function createWorkshopUiController({
     const thermSummaryEl = el('div', 'item-sub', thermSummary.text);
     thermSummaryEl.dataset.testid = 'ws-thermal-summary';
     thermSummaryEl.style.color = thermSummary.color;
+    const cargoSummary = formatWorkshopCargoSummary(invSnap, propBudget);
+    const cargoSummaryEl = el('div', 'item-sub', cargoSummary.text);
+    cargoSummaryEl.dataset.testid = 'ws-cargo-summary';
+    if (cargoSummary.color) cargoSummaryEl.style.color = cargoSummary.color;
+    if (cargoSummary.title) cargoSummaryEl.title = cargoSummary.title;
     summary.append(
       nameRow,
       el('div', 'item-sub', `Parts: ${assembly.parts.length} · Mass: ${formatMassKg(caps.totalMassKg)}`),
       el('div', 'item-sub', `Thrust: ${(caps.thrustN / 1000).toFixed(0)} kN · Mine: ${caps.miningRateKgS.toFixed(0)} kg/s`),
       powerSummaryEl,
       thermSummaryEl,
-      el('div', 'item-sub', `Cargo ${formatMassKg(invSnap.totalMassKg)}/${formatMassKg(invSnap.maxCapacityKg)} · Δv ${(propBudget.deltaVMS / 1000).toFixed(1)} km/s · Isp ${Math.round(propBudget.ispS)}s`)
+      cargoSummaryEl
     );
     const shareRow = el('div', 'btn-row');
     const shareBtn = el('button', 'btn', 'Share Mesh');

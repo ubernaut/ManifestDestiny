@@ -2332,7 +2332,13 @@ async function boot() {
         lineVerts: drillLines,
         workshopOverlay: {
           alpha: 1.0,
-          camera: computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf),
+          camera: computeSurfaceWorkshopCamera(
+            pPos,
+            eyeSurf,
+            tgtSurf,
+            WORKSHOP_OVERLAY_FOV_Y_RAD,
+            workshopMode ? 0 : (sState.headingYaw || 0)
+          ),
           compiled: workshopBridge.getCompiled(),
           session: workshopMode ? workshopBridge.getPhysicsSession() : null,
           selectedSubIdx: workshopMode ? workshopUi.getSelectedPartIndex() : -1,

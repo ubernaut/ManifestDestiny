@@ -9,7 +9,7 @@ export const WORKSHOP_OVERLAY_FOV_Y_RAD = 0.72;
  * Derives Workshop overlay camera parameters matching the exact surface terrain eyeSurf/tgtSurf
  * view vector around probe origin `pPos`, preventing vertical float from target offset or ground clamp.
  */
-export function computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf, fovYRad = WORKSHOP_OVERLAY_FOV_Y_RAD) {
+export function computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf, fovYRad = WORKSHOP_OVERLAY_FOV_Y_RAD, headingYaw = 0) {
   const px = Number(pPos?.[0]) || 0;
   const py = Number(pPos?.[1]) || 0;
   const pz = Number(pPos?.[2]) || 0;
@@ -23,8 +23,9 @@ export function computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf, fovYRad = W
   const dy = ey - ty;
   const dz = ez - tz;
   const distance = Math.max(0.5, Math.hypot(dx, dy, dz));
+  const yawOffset = Number.isFinite(Number(headingYaw)) ? Number(headingYaw) : 0;
   return {
-    yaw: Math.atan2(dx, dz),
+    yaw: Math.atan2(dx, dz) - yawOffset,
     pitch: Math.asin(clamp(dy / distance, -0.99, 0.99)),
     distance,
     target: [tx - px, ty - py, tz - pz],

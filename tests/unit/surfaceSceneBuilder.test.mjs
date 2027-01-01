@@ -6,11 +6,14 @@ import {
   computeSurfaceWorkshopCamera
 } from '../../src/render/surfaceSceneBuilder.js';
 import {
+  formatCargoBayRatioLine,
   formatOrbitalDisplay,
   formatProbePowerLine,
   formatProbeTargetLine,
-  formatProbeThermalDisplay
+  formatProbeThermalDisplay,
+  formatSurfaceSiteLine
 } from '../../src/ui/hudController.js';
+import { computeTerrainSlopeDeg } from '../../src/sim/planetSurfaceSim.js';
 
 test('formatProbePowerLine switches to compact Warp without superluminal speed', () => {
   const caps = { powerW: 15_070, solarPowerW: 70, nuclearPowerW: 0 };
@@ -144,4 +147,54 @@ test('computeSurfaceWorkshopCamera reproduces eyeSurf - pPos even with target of
   for (let i = 0; i < 3; i += 1) {
     assert.ok(Math.abs(reconstructedEyeRel[i] - (eyeSurf[i] - pPos[i])) < 1e-6, `Axis ${i} mismatch`);
   }
+
+  // headingYaw offset rotates craft around +Y while keeping pitch, distance, and target locked
+  const rotated = computeSurfaceWorkshopCamera(pPos, eyeSurf, tgtSurf, WORKSHOP_OVERLAY_FOV_Y_RAD, Math.PI / 3);
+  assert.ok(Math.abs(rotated.yaw - (wCam.yaw - Math.PI / 3)) < 1e-6);
+  assert.equal(rotated.pitch, wCam.pitch);
+  assert.equal(rotated.distance, wCam.distance);
+  assert.deepEqual(rotated.target, wCam.target);
+});
+
+test('computeTerrainSlopeDeg computes exact flat, 45°, and diagonal slopes', () => {
+  assert.equal(computeTerrainSlopeDeg(() => 10, 0, 0), 0);
+  const slope45 = computeTerrainSlopeDeg((x) => x, 5, -3);
+  assert.ok(Math.abs(slope45 - 45.0) < 1e-6, `Expected 45°, got ${slope45}`);
+  const diag = computeTerrainSlopeDeg((x, z) => 0.3 * x + 0.4 * z, 0, 0);
+  const expDiag = Math.atan(0.5) * (180 / Math.PI);
+  assert.ok(Math.abs(diag - expDiag) < 1e-6, `Expected ${expDiag}°, got ${diag}`);
+});
+
+test('formatSurfaceSiteLine, formatProbeTargetLine, formatOrbitalDisplay, and formatCargoBayRatioLine stay compact', () => {
+  const flatSite = formatSurfaceSiteLine({ landingSite: { name: 'Highland NE-1 Borealis' }, terrainSlopeDeg: 4.2 });
+  assert.equal(flatSite.text, 'Site: Highland NE-1 N. · Slope 4.2°');
+  assert.equal(flatSite.steep, false);
+  assert.ok(flatSite.text.length <= 38);
+
+  const steepSite = formatSurfaceSiteLine({ landingSite: { name: 'Ridge Alpha Australis' }, terrainSlopeDeg: 22.7 });
+  assert.equal(steepSite.steep, true);
+  assert.equal(steepSite.color, '#fbbf24');
+  assert.ok(steepSite.text.length <= 38);
+
+  const subNepTarget = formatProbeTargetLine({ id: 'sn', name: 'Lyra-577 e (Sub-Neptune)' }, '28.3 Mm', null, { autopilotApproach: false });
+  assert.equal(subNepTarget, 'Target: Lyra-577 e · 28.3 Mm');
+  assert.ok(subNepTarget.length <= 38);
+
+  const boundLine = formatOrbitalDisplay({ vCircMS: 8350, vEscMS: 11800, eccentricity: 1.0, periapsisAltM: -1, regime: 'Bound Orbit' });
+  assert.equal(boundLine.text, 'v_c 8.35 · v_e 11.80 km/s · Bound');
+  assert.ok(boundLine.text.length <= 38);
+
+  const escLine = formatOrbitalDisplay({ vCircMS: 8350, vEscMS: 11800, eccentricity: 1.4, periapsisAltM: -1, regime: 'Hyperbolic Escape' });
+  assert.equal(escLine.text, 'v_c 8.35 · v_e 11.80 km/s · Escape');
+  assert.ok(escLine.text.length <= 38);
+
+  const normCargo = formatCargoBayRatioLine({ totalMassKg: 50_000, maxCapacityKg: 100_000 });
+  assert.equal(normCargo.overCap, false);
+  assert.equal(normCargo.pctClamped, 50);
+
+  const overCargo = formatCargoBayRatioLine({ totalMassKg: 122_360, maxCapacityKg: 98_110 });
+  assert.equal(overCargo.overCap, true);
+  assert.equal(overCargo.color, '#fbbf24');
+  assert.equal(overCargo.pctClamped, 100);
+  assert.match(overCargo.text, /Over Cap/);
 });

@@ -15,6 +15,7 @@ import { createElementalInventory } from '../../src/sim/resourceEconomy.js';
 import { createWorkshopCoreBridge } from '../../src/workshop/workshopCoreBridge.js';
 import {
   formatLiveDagTelemetry,
+  formatWorkshopCargoSummary,
   formatWorkshopPowerSummary,
   formatWorkshopThermalSummary,
   sortBlueprintsByAffordability
@@ -150,4 +151,17 @@ test('thermal-radiator-fin boosts IR radiator area far above sunlit area and coo
   assert.equal(nomSum.color, '#93c5fd');
   assert.match(nomSum.text, /\(Nominal\)/);
   assert.ok(alertSum.text.length <= 42 && warmSum.text.length <= 42 && nomSum.text.length <= 42);
+
+  const normCargo = formatWorkshopCargoSummary({ totalMassKg: 25_000, maxCapacityKg: 100_000 }, { deltaVMS: 12_400, ispS: 1835 });
+  assert.equal(normCargo.overCap, false);
+  assert.equal(normCargo.color, '');
+  assert.match(normCargo.text, /Isp 1835s/);
+  assert.ok(normCargo.text.length <= 54);
+
+  const overCargo = formatWorkshopCargoSummary({ totalMassKg: 122_360, maxCapacityKg: 98_110 }, { deltaVMS: 38_400, ispS: 1835 });
+  assert.equal(overCargo.overCap, true);
+  assert.equal(overCargo.color, '#fbbf24');
+  assert.match(overCargo.text, /\(OVER\)/);
+  assert.ok(overCargo.title.includes('Aluminum Cargo Hopper'));
+  assert.ok(overCargo.text.length <= 48);
 });

@@ -39,9 +39,10 @@ export function formatOrbitalDisplay(ot, probeState = null, hohmannTransfer = nu
       title: 'Curved heliocentric transfer with automatic circular capture'
     };
   }
+  const shortRegime = ot.regime === 'Hyperbolic Escape' ? 'Escape' : 'Bound';
   const text = (ot.eccentricity < 0.98 && ot.periapsisAltM >= 0)
     ? `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · e=${ot.eccentricity.toFixed(2)}`
-    : `v_circ ${(ot.vCircMS / 1000).toFixed(2)} km/s · v_esc ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${ot.regime}`;
+    : `v_c ${(ot.vCircMS / 1000).toFixed(2)} · v_e ${(ot.vEscMS / 1000).toFixed(2)} km/s · ${shortRegime}`;
   const title = `Pe ${formatOrbitAltKm(ot.periapsisAltM)} · Ap ${Number.isFinite(ot.apoapsisAltM) ? formatOrbitAltKm(ot.apoapsisAltM) : '∞'} · T ${formatDurationS(ot.orbitalPeriodS)} · e=${ot.eccentricity.toFixed(3)}`;
   return { text, title };
 }
@@ -147,6 +148,37 @@ export function formatSurfaceStatusLine(surfaceState) {
   return `${st} · Alt: ${alt.toFixed(1)} m · (${px}, ${pz}) m`;
 }
 
+export function formatSurfaceSiteLine(surfaceState) {
+  const rawSite = String(surfaceState?.landingSite?.name || 'Surveyed Plain').trim();
+  const compact = rawSite
+    .replace(/\s+Borealis\b/gi, ' N.')
+    .replace(/\s+Australis\b/gi, ' S.')
+    .replace(/\s+Equatorialis\b/gi, ' Eq.');
+  const siteLabel = compact.length > 18 ? `${compact.slice(0, 17).trim()}…` : compact;
+  const slope = Number.isFinite(Number(surfaceState?.terrainSlopeDeg)) ? Math.max(0, Number(surfaceState.terrainSlopeDeg)) : 0;
+  const steep = slope >= 18;
+  return {
+    text: `Site: ${siteLabel} · Slope ${slope.toFixed(1)}°`,
+    color: steep ? '#fbbf24' : '',
+    steep
+  };
+}
+
+export function formatCargoBayRatioLine(inventorySnap) {
+  const total = Math.max(0, Number(inventorySnap?.totalMassKg) || 0);
+  const cap = Math.max(1, Number(inventorySnap?.maxCapacityKg) || 1);
+  const rawPct = (total / cap) * 100;
+  const overCap = total > cap + 1e-3;
+  return {
+    text: overCap
+      ? `${formatMassKg(total)} / ${formatMassKg(cap)} (${Math.round(rawPct)}% · Over Cap)`
+      : `${formatMassKg(total)} / ${formatMassKg(cap)} (${Math.min(100, rawPct).toFixed(1)}%)`,
+    pctClamped: Math.min(100, rawPct),
+    overCap,
+    color: overCap ? '#fbbf24' : ''
+  };
+}
+
 export function formatSurfacePressureLine(surfaceState, surfaceAtmoProfile) {
   if ((surfaceState?.pressurePa || 0) < 200 || !surfaceAtmoProfile) {
     return 'P = 0.000 atm · Vacuum';
@@ -200,7 +232,12 @@ export function formatProbeTargetLine(selBody, targetRangeLabel, hohmannTransfer
   const hStr = hohmannTransfer
     ? ` · Δv_H ${(hohmannTransfer.dvTotalMS / 1000).toFixed(1)} km/s (${hohmannTransfer.transferTimeDays >= 400 ? `${(hohmannTransfer.transferTimeDays / 365.25).toFixed(1)} yr` : `${Math.round(hohmannTransfer.transferTimeDays)} d`})`
     : '';
-  return `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`;
+  const rawFull = `Target: ${selBody.name || selBody.id} · ${targetRangeLabel}${hStr}`;
+  if (rawFull.length > 38) {
+    const shortName = String(selBody.name || selBody.id).replace(/\s*\([^)]*\)\s*/g, '').trim();
+    return `Target: ${shortName} · ${targetRangeLabel}${hStr}`;
+  }
+  return rawFull;
 }
 
 export function createHudController({
@@ -957,11 +994,14 @@ export function createHudController({
 
     rightPanel.replaceChildren();
     rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
-    const cargoPct = Math.min(100, (inventorySnap.totalMassKg / Math.max(1, inventorySnap.maxCapacityKg)) * 100);
-    rightPanel.append(el('div', 'item-sub', `${formatMassKg(inventorySnap.totalMassKg)} / ${formatMassKg(inventorySnap.maxCapacityKg)} (${cargoPct.toFixed(1)}%)`));
+    const cargoRatio = formatCargoBayRatioLine(inventorySnap);
+    const cargoRatioEl = el('div', 'item-sub', cargoRatio.text);
+    if (cargoRatio.color) cargoRatioEl.style.color = cargoRatio.color;
+    rightPanel.append(cargoRatioEl);
     const track = el('div', 'progress-track');
     const fill = el('div', 'progress-fill');
-    fill.style.width = `${cargoPct.toFixed(1)}%`;
+    fill.style.width = `${cargoRatio.pctClamped.toFixed(1)}%`;
+    if (cargoRatio.overCap) fill.style.background = '#fbbf24';
     track.append(fill);
     rightPanel.append(track);
 
@@ -999,12 +1039,16 @@ export function createHudController({
       const surfGravLine = el('div', 'item-sub', `g = ${(surfaceState?.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(surfaceState?.tempK || 288)} K${twrStr}`);
       surfGravLine.id = 'md-surf-live-grav';
       const pressureLine = formatSurfacePressureLine(surfaceState, surfaceAtmoProfile);
+      const siteFmt = formatSurfaceSiteLine(surfaceState);
+      const surfSiteLine = el('div', 'item-sub', siteFmt.text);
+      surfSiteLine.id = 'md-surf-live-site';
+      if (siteFmt.color) surfSiteLine.style.color = siteFmt.color;
       stats.append(
         el('div', 'item-top', bodySpec?.name || 'Planet Surface'),
         surfStatusLine,
         surfGravLine,
         el('div', 'item-sub', pressureLine),
-        el('div', 'item-sub', `Site: ${surfaceState?.landingSite?.name || 'Surveyed Plain'}`),
+        surfSiteLine,
         el('div', 'item-sub', `Biome: ${surfaceState?.biomeLabel || surfaceState?.localSample?.shortLabel || surfaceState?.landingSite?.biome || 'Regolith'}${(surfaceAtmoProfile?.windSpeedMS || 0) > 0.5 ? ` · Wind ${Math.round(surfaceAtmoProfile.windSpeedMS)} m/s` : ''}`),
         el('div', 'item-sub', surfaceState?.activeOutcrop
           ? `Outcrop Bonus: ${surfaceState.activeOutcrop.shortLabel} (ACTIVE!)`
@@ -1074,11 +1118,14 @@ export function createHudController({
     if (rebuildRight) {
       rightPanel.replaceChildren();
       rightPanel.append(el('h2', '', 'Elemental Cargo Bay'));
-      const cargoPct = Math.min(100, (inventorySnap.totalMassKg / Math.max(1, inventorySnap.maxCapacityKg)) * 100);
-      rightPanel.append(el('div', 'item-sub', `${formatMassKg(inventorySnap.totalMassKg)} / ${formatMassKg(inventorySnap.maxCapacityKg)} (${cargoPct.toFixed(1)}%)`));
+      const cargoRatio = formatCargoBayRatioLine(inventorySnap);
+      const cargoRatioEl = el('div', 'item-sub', cargoRatio.text);
+      if (cargoRatio.color) cargoRatioEl.style.color = cargoRatio.color;
+      rightPanel.append(cargoRatioEl);
       const track = el('div', 'progress-track');
       const fill = el('div', 'progress-fill');
-      fill.style.width = `${cargoPct.toFixed(1)}%`;
+      fill.style.width = `${cargoRatio.pctClamped.toFixed(1)}%`;
+      if (cargoRatio.overCap) fill.style.background = '#fbbf24';
       track.append(fill);
       rightPanel.append(track);
 
@@ -1308,6 +1355,12 @@ export function createHudController({
           ? ` · TWR ${ctx.propulsionBudget.twr >= 100 ? Math.round(ctx.propulsionBudget.twr) : ctx.propulsionBudget.twr.toFixed(1)}×`
           : '';
         gEl.textContent = `g = ${(ss.gravityMS2 || 9.81).toFixed(2)} m/s² · T = ${Math.round(ss.tempK || 288)} K${twrStr}`;
+      }
+      const siteEl = document.getElementById('md-surf-live-site');
+      if (siteEl) {
+        const sf = formatSurfaceSiteLine(ctx.surfaceState);
+        siteEl.textContent = sf.text;
+        siteEl.style.color = sf.color;
       }
     } else if (phase === GAME_PHASES.PROBE_PLAY) {
       const mEl = document.getElementById('md-probe-live-mass');

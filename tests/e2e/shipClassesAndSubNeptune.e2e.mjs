@@ -127,6 +127,7 @@ test('Deep-Core Harvester, Sub-Neptune/Ice Giant Envelope Skim & AlON Optical Re
     if (p) p.scrollTop = 0;
   });
   await page.waitForTimeout(250);
+  await expect(page.getByTestId('ws-cargo-summary')).toContainText('OVER');
   await page.screenshot({ path: 'test-results/screenshots/08h-alon-recon-scout-workshop.png' });
 
   expect(errors, `Ship classes & Sub-Neptune E2E runtime errors:\n${errors.join('\n')}`).toEqual([]);
